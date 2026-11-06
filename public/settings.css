@@ -138,3 +138,4 @@ input.bad { border-color: var(--bad); }
   .savebar { flex-wrap: wrap; }
   .savebar-msg { flex-basis: 100%; }
 }
+.err-inline { color: var(--bad); }

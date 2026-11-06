@@ -449,7 +449,19 @@
       set('spl.inputs', l.map(x => ({ id: x.id, name: x.name || '', device: x.device ?? '', channel: Number(x.channel) || 1, calibration: Number(x.calibration) || 0 })));
       if (rr) render();
     }, { max: 4, addLabel: '+ Add input', newRow: { id: nextId(), name: 'Input ' + (ins.length + 1), device: ins[0] ? ins[0].device : '', channel: (Number(ins[ins.length - 1] && ins[ins.length - 1].channel) || 1) + 1, calibration: 0 },
-         canRemove: () => ins.length > 1 });
+         canRemove: () => ins.length > 1,
+         extra: r => {
+           // Listen to this input's device for 3 seconds and report every channel's level
+           const b = h('button', { type: 'button', class: 'icon', title: 'Listen to this device for 3 seconds', onclick: async () => {
+             b.textContent = 'Listening…'; b.disabled = true;
+             const t = await api('test', { what: 'audio', config: { device: r.device ?? '', channel: r.channel } }).catch(e => ({ ok: false, message: e.message }));
+             b.textContent = 'Test'; b.disabled = false;
+             const out = b.closest('.rows-row').nextElementSibling;
+             const msg = out && out.classList.contains('test-out') ? out : b.closest('.rows-row').insertAdjacentElement('afterend', h('div', { class: 'test-out' }));
+             msg.className = 'test-out ' + (t.ok ? 'ok' : 'bad'); msg.textContent = (t.ok ? '✓ ' : '✗ ') + t.message;
+           } }, 'Test');
+           return b;
+         } });
   }
   function calibrator() {
     const box = h('div', { class: 'ctl' });
@@ -480,7 +492,7 @@
     const any = list.some(x => x.raw);
     return h('div', { class: 'live', 'data-live-spl': '' }, any
       ? [h('span', null, 'Live, uncalibrated:'), list.map(x => h('span', null, list.length > 1 ? x.name + ': ' : '',
-          x.raw ? ['A ', h('b', null, x.raw.A ?? '--'), ' / C ', h('b', null, x.raw.C ?? '--'), ' dBFS'] : h('span', { class: 'muted' }, 'no audio')))]
+          x.raw ? ['A ', h('b', null, x.raw.A ?? '--'), ' / C ', h('b', null, x.raw.C ?? '--'), ' dBFS'] : h('span', { class: 'err-inline' }, 'no audio' + (x.error ? ': ' + x.error : ''))))]
       : h('span', { class: 'muted' }, 'No live reading (the SPL meter isn’t running or isn’t getting audio).'));
   }
 

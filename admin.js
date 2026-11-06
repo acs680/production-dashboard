@@ -240,6 +240,14 @@ module.exports = function createAdmin(ctx) {
         });
         return { ok: true, message: `Connected to ${model || 'a Shure receiver'}` };
       }
+      if (what === 'audio') {
+        const r = await ctx.probeAudio(c.device, 3);
+        const ch = Math.max(1, parseInt(c.channel, 10) || 1);
+        const lines = r.levels.map((l, i) => `ch ${i + 1}: ${l == null ? 'silent' : l + ' dBFS'}${i + 1 === ch ? ' \u2190 this input' : ''}`);
+        if (ch > r.channels) return { ok: false, message: `This device only has ${r.channels} channel${r.channels === 1 ? '' : 's'}, but the input uses channel ${ch}. ${lines.join(', ')}` };
+        const mine = r.levels[ch - 1];
+        return { ok: mine != null, message: (mine == null ? `Channel ${ch} is silent. ` : `Channel ${ch} has signal. `) + `The device has ${r.channels} channels: ${lines.join(', ')}` };
+      }
       if (what === 'ffmpeg') {
         const out = await ctx.ffmpegVersion(c.ffmpegPath || 'ffmpeg');
         return { ok: true, message: out };

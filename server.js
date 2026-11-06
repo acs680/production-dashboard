@@ -26,7 +26,7 @@ const BUILD = String(Date.now());
 // ---------------------------------------------------------------- supervisor
 // The dashboard runs in a child process. When the Settings page saves, the child exits with code 75
 // and is started again with the new settings. If it ever crashes, it is restarted after 3 seconds.
-const CLI_ONLY = ARGS.some(a => /^--(list|check)/.test(a));
+const CLI_ONLY = ARGS.some(a => /^--(list|check|test-audio)/.test(a));
 if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
   const { fork } = require('child_process');
   let child = null, stopping = false;
@@ -1102,14 +1102,34 @@ function splPublish() {
 
 function startSpl() {
   if (!splCfg.enabled) return;
+  // One capture per device: inputs on the same device share it (each reads its own channel)
+  const byDevice = new Map();
   for (const inp of splInputs) {
-    const cap = new SPL.SplCapture({ ffmpegPath: splCfg.ffmpegPath, device: inp.device, channel: inp.channel }, inp.meter, s => {
-      Object.assign(inp.state, s);
-      const who = splInputs.length > 1 ? `SPL meter (${inp.name})` : 'SPL meter';
-      if (s.ok) console.log(`${who}: audio capture running`);
+    const k = String(inp.device ?? '');
+    if (!byDevice.has(k)) byDevice.set(k, []);
+    byDevice.get(k).push(inp);
+  }
+  for (const [device, group] of byDevice) {
+    // ffmpeg quietly outputs silence for a channel the device doesn't have, so first ask the device
+    // how many channels it has (1 second), and flag inputs set beyond that.
+    let deviceChannels = 0, layout = '';
+    const apply = s => {
+      for (const inp of group) {
+        if (s.ok && deviceChannels && inp.channel > deviceChannels)
+          Object.assign(inp.state, { ok: false, error: `The device only has ${deviceChannels} channel${deviceChannels === 1 ? '' : 's'} (${layout}); this input is set to channel ${inp.channel}. Use Test in Settings to see where the signal is.` });
+        else Object.assign(inp.state, s);
+      }
+      const who = splInputs.length > 1 ? `SPL meter (${group.map(x => x.name).join(', ')})` : 'SPL meter';
+      if (s.ok) console.log(`${who}: audio capture running` + (deviceChannels ? ` (device has ${deviceChannels} channels)` : ''));
       else console.warn(`${who}: ${s.error}`);
-    });
-    cap.start();
+      for (const inp of group) if (s.ok && !inp.state.ok) console.warn(`SPL meter (${inp.name}): ${inp.state.error}`);
+    };
+    const cap = new SPL.SplCapture({ ffmpegPath: splCfg.ffmpegPath, device, channels: group.map(x => x.channel) },
+      group.map(x => x.meter), apply);
+    SPL.probeDevice(splCfg.ffmpegPath || 'ffmpeg', device, 1)
+      .then(r => { deviceChannels = r.channels; layout = r.layout; })
+      .catch(() => {})                                   // if it can't be probed, the capture reports the error
+      .then(() => cap.start());
   }
   setInterval(splPublish, 200);
 }
@@ -1348,6 +1368,7 @@ const admin = require('./admin')({
   prodcomChannels: () => pcState.channels.map(c => c.name),
   shureChannels: () => ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
   audioDevices: async () => parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')),
+  probeAudio: (device, seconds) => SPL.probeDevice(splCfg.ffmpegPath || 'ffmpeg', device, seconds),
   ffmpegVersion: p => new Promise((resolve, reject) => {
     const proc = require('child_process').spawn(p, ['-version']);
     let out = '';
@@ -1497,6 +1518,16 @@ if (ARGS.includes('--list-service-types')) {
   checkTeams().then(() => process.exit(0), e => { console.error('\n' + e.message + '\n'); process.exit(1); });
 } else if (ARGS.includes('--check-plans')) {
   checkPlans().then(() => process.exit(0), e => { console.error('\n' + e.message + '\n'); process.exit(1); });
+} else if (ARGS.includes('--test-audio')) {
+  // node server.js --test-audio <device>   listen for 3 seconds and show each channel's level
+  const dev = ARGS[ARGS.indexOf('--test-audio') + 1] || '';
+  console.log(`\nListening to device "${dev || 'default'}" for 3 seconds... make some noise.\n`);
+  SPL.probeDevice(splCfg.ffmpegPath || 'ffmpeg', dev && !dev.startsWith('--') ? dev : '', 3).then(r => {
+    console.log(`The device has ${r.channels} channel${r.channels === 1 ? '' : 's'} (${r.layout}):`);
+    r.levels.forEach((l, i) => console.log(`  channel ${i + 1}: ${l == null ? 'silent (no signal)' : l + ' dBFS'}`));
+    console.log('');
+    process.exit(0);
+  }, e => { console.error('Could not listen to the device: ' + e.message + '\n'); process.exit(1); });
 } else if (ARGS.includes('--list-audio-devices')) {
   listAudioDevices().then(() => process.exit(0));
 } else {

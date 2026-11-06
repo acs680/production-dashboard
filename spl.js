@@ -184,32 +184,44 @@ function listDevices(ffmpegPath) {
   });
 }
 
+// One ffmpeg per audio device. It reads every channel the inputs on that device need and splits
+// them out, so two inputs on the same device (e.g. two Dante Virtual Soundcard channels) never
+// open the device twice. opts: { ffmpegPath, device, channels: [1-based channel per meter] }
 class SplCapture {
-  constructor(opts, meter, onState) {
-    this.o = opts; this.meter = meter; this.onState = onState;
+  constructor(opts, meters, onState) {
+    this.o = opts; this.meters = Array.isArray(meters) ? meters : [meters]; this.onState = onState;
+    this.channels = (opts.channels || [opts.channel]).map(c => Math.max(1, parseInt(c, 10) || 1));
     this.proc = null; this.lastErr = ''; this.running = false; this.leftover = null;
   }
 
   start() {
-    const o = this.o;
-    const ch = Math.max(1, parseInt(o.channel, 10) || 1) - 1;
+    const o = this.o, n = this.channels.length;
+    // pan=Nc|c0=c<a>|c1=c<b>...: output channel i = the device channel meter i listens to
+    const pan = `pan=${n === 1 ? 'mono' : n + 'c'}|` + this.channels.map((c, i) => `c${i}=c${c - 1}`).join('|');
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin',
       ...inputArgs(o.device),
-      '-af', `pan=mono|c0=c${ch}`, '-ar', String(FS), '-ac', '1', '-f', 'f32le', 'pipe:1'];
+      '-af', pan, '-ar', String(FS), '-ac', String(n), '-f', 'f32le', 'pipe:1'];
     let p;
     try { p = spawn(o.ffmpegPath || 'ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] }); }
     catch (e) { return this._failed(e.message); }
     this.proc = p; this.lastErr = '';
     p.on('error', e => this._failed(e.code === 'ENOENT'
       ? 'ffmpeg is not installed (or ffmpegPath is wrong). On a Mac: brew install ffmpeg' : e.message));
-    p.stderr.on('data', d => { this.lastErr = String(d).trim().split('\n').pop().slice(0, 200); });
+    p.stderr.on('data', d => { this.lastErr = friendlyError(String(d).trim().split('\n').pop().slice(0, 200), this.channels); });
+    const frame = 4 * n;
     p.stdout.on('data', buf => {
       if (this.leftover) { buf = Buffer.concat([this.leftover, buf]); this.leftover = null; }
-      const n = Math.floor(buf.length / 4);
-      if (buf.length % 4) this.leftover = buf.subarray(n * 4);
-      const ab = new ArrayBuffer(n * 4);
-      new Uint8Array(ab).set(buf.subarray(0, n * 4));
-      this.meter.process(new Float32Array(ab));
+      const frames = Math.floor(buf.length / frame);
+      if (buf.length % frame) this.leftover = buf.subarray(frames * frame);
+      const ab = new ArrayBuffer(frames * frame);
+      new Uint8Array(ab).set(buf.subarray(0, frames * frame));
+      const all = new Float32Array(ab);
+      if (n === 1) this.meters[0].process(all);
+      else for (let m = 0; m < n; m++) {                 // de-interleave channel m
+        const one = new Float32Array(frames);
+        for (let i = 0, j = m; i < frames; i++, j += n) one[i] = all[j];
+        this.meters[m].process(one);
+      }
       if (!this.running) { this.running = true; this.onState({ ok: true, error: '' }); }
     });
     p.on('close', code => {
@@ -219,7 +231,7 @@ class SplCapture {
     // Watchdog: restart if audio stops arriving
     clearInterval(this.dog);
     this.dog = setInterval(() => {
-      if (this.proc && this.running && Date.now() - this.meter.lastSample > 5000) {
+      if (this.proc && this.running && Date.now() - this.meters[0].lastSample > 5000) {
         this.lastErr = 'no audio arriving from the device';
         this.proc.kill('SIGKILL');
       }
@@ -235,4 +247,48 @@ class SplCapture {
   }
 }
 
-module.exports = { SplMeter, SplCapture, boxLabel, listDevices, weightingSections, response, FS };
+// Turn ffmpeg's terse errors into something a volunteer can act on
+function friendlyError(msg, channels) {
+  if (/pan|channel/i.test(msg) && /(not|invalid|out of range|exist)/i.test(msg))
+    return `The device doesn't have channel ${Math.max(...channels)}. Use Test to see its channels. (${msg})`;
+  if (/Input\/output error|Device or resource busy|could not|failed to/i.test(msg))
+    return `Can't open the audio device. Check the device choice and microphone permission. (${msg})`;
+  return msg;
+}
+
+// Listen to a device for a few seconds and report each channel's level.
+// Resolves { channels, levels: [dBFS or null per channel], layout }
+function probeDevice(ffmpegPath, device, seconds = 3) {
+  return new Promise((resolve, reject) => {
+    const args = ['-hide_banner', '-loglevel', 'info', '-nostdin', ...inputArgs(device),
+      '-t', String(seconds), '-f', 'f32le', 'pipe:1'];
+    let p;
+    try { p = spawn(ffmpegPath || 'ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] }); }
+    catch (e) { return reject(e); }
+    let err = '', chunks = [], size = 0;
+    const kill = setTimeout(() => p.kill('SIGKILL'), (seconds + 8) * 1000);
+    p.on('error', e => { clearTimeout(kill); reject(new Error(e.code === 'ENOENT' ? 'ffmpeg is not installed' : e.message)); });
+    p.stderr.on('data', d => { err += d; });
+    p.stdout.on('data', d => { if (size < 64e6) { chunks.push(d); size += d.length; } });
+    p.on('close', () => {
+      clearTimeout(kill);
+      // Find the channel count in ffmpeg's description of the input stream
+      const m = err.match(/Stream #0:\d+.*?Audio:[^\n]*?(\d+) Hz,\s*([^,\n]+)/);
+      const layout = m ? m[2].trim() : '';
+      const named = { mono: 1, stereo: 2, '2.1': 3, '3.0': 3, quad: 4, '4.0': 4, '4.1': 5, '5.0': 5, '5.1': 6, '6.0': 6,
+                      '6.1': 7, '7.0': 7, '7.1': 8, octagonal: 8, hexadecagonal: 16 };
+      const channels = named[layout.replace(/\(.*\)/, '')] || parseInt(layout, 10) || 0;
+      if (!size || !channels) {
+        const last = err.trim().split('\n').filter(l => !/^\s*(Input|Stream|Duration|Output|Metadata|Press)/.test(l)).pop() || 'no audio was captured';
+        return reject(new Error(friendlyError(last.slice(0, 200), [1])));
+      }
+      const buf = Buffer.concat(chunks), frames = Math.floor(buf.length / 4 / channels);
+      const sum = new Array(channels).fill(0);
+      for (let i = 0; i < frames; i++) for (let c = 0; c < channels; c++) { const v = buf.readFloatLE((i * channels + c) * 4); sum[c] += v * v; }
+      const levels = sum.map(e => { const ms = e / Math.max(1, frames); return ms > 1e-12 ? Math.round(10 * Math.log10(ms) * 10) / 10 : null; });
+      resolve({ channels, levels, layout });
+    });
+  });
+}
+
+module.exports = { SplMeter, SplCapture, probeDevice, boxLabel, listDevices, weightingSections, response, FS };

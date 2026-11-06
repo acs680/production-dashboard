@@ -273,6 +273,11 @@ under SPL meter → Audio inputs.)
   ]
 }
 ```
+Inputs on the same device share one capture, each reading its own channel. To see how many channels
+a device has and where the signal is, use **Test** next to the input in Settings, or run
+`node server.js --test-audio 2` (with your device number or name). If an input is set to a channel the
+device doesn't have, it shows "The device only has N channels" instead of a level.
+
 A box without `"input"` reads the first input. Without `"inputs"`, `device`, `channel` and `calibration`
 describe the one input, as before. With more than one input, each box on the TV shows its input's name,
 and the SPL status lists each input separately.
