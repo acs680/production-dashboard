@@ -19,6 +19,25 @@ One full-screen page for the TVs. It replaces the separate browser windows and t
                                            └──►  Planning Center API (internet)
 ```
 
+## Settings page (no file editing needed)
+Open `http://<server-IP>:8080/settings` in a browser on a laptop, phone or tablet on the church network.
+Every option in this README can be changed there with switches, lists and dropdowns. The dropdowns are
+filled from your real Planning Center, ProPresenter, ProdCom and audio devices.
+
+- **First visit:** you create the settings password. Anyone on the network can open the page, so pick
+  something only your team knows. Forgot it? Remove the `"admin"` section from `config.json` and open
+  the page again.
+- **Save & apply** writes `config.json` and restarts the dashboard in about a second. The TVs update by themselves.
+- **Test connection** buttons check ProPresenter, Planning Center, ProdCom, each Shure receiver and ffmpeg.
+- **SPL calibration:** type what your reference meter reads and click Set.
+- **Backups:** every save keeps the previous settings (the 30 most recent) in `config-backups/`.
+  Restore any of them under **Password & backups**.
+- Secrets (the Planning Center secret, the ProdCom key) are never shown again once saved. Leave the box
+  blank to keep the saved one.
+- Turn on **Show advanced settings** for rarely needed options such as polling intervals and ports.
+
+You can still edit `config.json` by hand if you prefer; the rest of this README describes each setting.
+
 ## 1. Install
 1. Choose an always-on computer on the church network. The ProPresenter computer works well.
 2. Install **Node.js LTS** from https://nodejs.org. No other packages are needed.

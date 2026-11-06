@@ -1,0 +1,312 @@
+/*
+ * Settings page backend (/settings).
+ * - Password protected: the first visit creates the password (stored hashed in config.json "admin").
+ * - Reads and saves config.json. Every save keeps a backup in config-backups/ and restarts the
+ *   dashboard so the change applies straight away.
+ * - Secrets (Planning Center secret, ProdCom key) are never sent to the browser.
+ * - Offers live lists (service types, teams, note categories, timers, channels, audio devices)
+ *   and connection tests for the settings form.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const net = require('net');
+const crypto = require('crypto');
+
+const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey']];
+const COOKIE = 'dash_admin';
+const SESSION_HOURS = 12;
+const MAX_BACKUPS = 30;
+
+module.exports = function createAdmin(ctx) {
+  const { cfgPath, readConfig, root } = ctx;
+  const backupDir = path.join(root, 'config-backups');
+
+  // ---------------------------------------------------------------- file helpers
+  function readUserCfg() {
+    if (!fs.existsSync(cfgPath)) return {};
+    return readConfig(fs.readFileSync(cfgPath, 'utf8'));
+  }
+  function backup() {
+    if (!fs.existsSync(cfgPath)) return null;
+    fs.mkdirSync(backupDir, { recursive: true });
+    const d = new Date(), p2 = n => String(n).padStart(2, '0');
+    const name = `config-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}.json`;
+    fs.copyFileSync(cfgPath, path.join(backupDir, name));
+    const all = listBackups();
+    for (const b of all.slice(MAX_BACKUPS)) { try { fs.unlinkSync(path.join(backupDir, b.name)); } catch { /* ignore */ } }
+    return name;
+  }
+  function listBackups() {
+    if (!fs.existsSync(backupDir)) return [];
+    return fs.readdirSync(backupDir).filter(f => /^config-[\d_-]+\.json$/.test(f))
+      .map(f => ({ name: f, at: fs.statSync(path.join(backupDir, f)).mtimeMs }))
+      .sort((a, b) => b.at - a.at);
+  }
+  function writeUserCfg(obj) {
+    const tmp = cfgPath + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + '\n');
+    fs.renameSync(tmp, cfgPath);
+  }
+
+  // ---------------------------------------------------------------- password + sessions
+  const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
+  function adminCfg() { try { return readUserCfg().admin || {}; } catch { return {}; } }
+  function hasPassword() { return !!adminCfg().passwordHash; }
+  function checkPassword(pw) {
+    const a = adminCfg();
+    if (!a.passwordHash || !a.salt) return false;
+    const h = Buffer.from(hashPw(pw, a.salt), 'hex'), want = Buffer.from(a.passwordHash, 'hex');
+    return h.length === want.length && crypto.timingSafeEqual(h, want);
+  }
+  function setPassword(pw) {
+    const u = readUserCfg();
+    const salt = crypto.randomBytes(16).toString('hex');
+    u.admin = { ...(u.admin || {}), salt, passwordHash: hashPw(pw, salt),
+                sessionKey: crypto.randomBytes(32).toString('hex') };   // new key logs out old sessions
+    if (fs.existsSync(cfgPath)) backup();
+    writeUserCfg(u);
+  }
+  // Sessions are signed tokens, so they survive the restart that follows a save
+  function makeToken() {
+    const exp = Date.now() + SESSION_HOURS * 3600e3;
+    const sig = crypto.createHmac('sha256', adminCfg().sessionKey || 'x').update(String(exp)).digest('hex');
+    return `${exp}.${sig}`;
+  }
+  function validToken(tok) {
+    const [exp, sig] = String(tok || '').split('.');
+    const key = adminCfg().sessionKey;
+    if (!key || !exp || !sig || Number(exp) < Date.now()) return false;
+    const want = crypto.createHmac('sha256', key).update(String(exp)).digest('hex');
+    return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+  }
+  function cookieToken(req) {
+    const m = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  const setCookie = (res, tok, maxAge) =>
+    res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(tok)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`);
+
+  // ---------------------------------------------------------------- config for the form
+  const get = (o, p) => p.reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o);
+  function setPath(o, p, v) { let x = o; for (const k of p.slice(0, -1)) x = x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}; x[p[p.length - 1]] = v; }
+
+  function formConfig() {
+    const user = readUserCfg();
+    const full = ctx.merge(ctx.defaults, user);
+    delete full.admin;
+    const secretsSet = {};
+    for (const p of SECRET_PATHS) { secretsSet[p.join('.')] = !!get(full, p); if (get(full, p) != null) setPath(full, p, ''); }
+    full.views = ctx.resolvedViews();
+    return { config: full, secretsSet, viewDefaults: ctx.viewDefaults(), viewBase: ctx.viewBase(), builtInViews: ctx.builtInViews(), demo: ctx.demo };
+  }
+
+  // ---------------------------------------------------------------- validation
+  function validate(c) {
+    const errs = [];
+    const num = (p, lo, hi, int = true) => {
+      const v = get(c, p);
+      if (v === undefined || v === null || v === '') return;
+      if (typeof v !== 'number' || Number.isNaN(v) || (int && !Number.isInteger(v)) || v < lo || v > hi)
+        errs.push({ path: p.join('.'), message: `must be a ${int ? 'whole ' : ''}number from ${lo} to ${hi}` });
+    };
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return [{ path: '', message: 'Settings are not in the expected format' }];
+    num(['port'], 1, 65535);
+    num(['propresenter', 'port'], 1, 65535); num(['propresenter', 'pollMs'], 100, 10000); num(['propresenter', 'warnSeconds'], 0, 3600);
+    num(['pco', 'holdHours'], 0, 48, false); num(['pco', 'refreshSeconds'], 10, 3600); num(['pco', 'liveRefreshSeconds'], 2, 600);
+    num(['pco', 'planPollMinutes'], 1, 1440);
+    num(['shure', 'port'], 1, 65535); num(['shure', 'pollSeconds'], 1, 600); num(['shure', 'lowBatteryBars'], 0, 5);
+    num(['prodcom', 'port'], 1, 65535); num(['prodcom', 'dashboardLines'], 1, 30); num(['prodcom', 'productionLines'], 1, 500);
+    num(['spl', 'channel'], 1, 128); num(['spl', 'calibration'], -50, 200, false); num(['spl', 'warnMargin'], 0, 30, false);
+    const hostOk = h => !h || /^[a-zA-Z0-9.\-:\[\]]+$/.test(String(h));
+    for (const p of [['propresenter', 'host'], ['prodcom', 'host']]) if (!hostOk(get(c, p))) errs.push({ path: p.join('.'), message: 'is not a valid address' });
+    (get(c, ['shure', 'receivers']) || []).forEach((r, i) => {
+      const h = typeof r === 'string' ? r : r && r.host;
+      if (!hostOk(h)) errs.push({ path: `shure.receivers.${i}`, message: `receiver "${h}" is not a valid address` });
+    });
+    const checkBoxes = (list, where) => {
+      if (list == null) return;
+      if (!Array.isArray(list)) return errs.push({ path: where, message: 'must be a list' });
+      if (list.length > 6) errs.push({ path: where, message: 'can have at most 6 boxes' });
+      list.forEach((b, i) => {
+        if (!['fast', 'slow', 'leq', 'max', 'peak'].includes(b.type)) errs.push({ path: `${where}.${i}`, message: 'has an unknown reading type' });
+        if (b.limit != null && b.limit !== '' && (typeof b.limit !== 'number' || b.limit < 0 || b.limit > 200)) errs.push({ path: `${where}.${i}`, message: 'limit must be a number from 0 to 200' });
+      });
+    };
+    checkBoxes(get(c, ['spl', 'boxes']), 'spl.boxes');
+    for (const [name, v] of Object.entries(c.views || {})) {
+      if (!/^[a-z0-9-]+$/.test(name)) errs.push({ path: `views.${name}`, message: 'page names can only use lowercase letters, numbers and dashes' });
+      if (['settings', 'api', 'events'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
+      if (v && v.splBoxes) checkBoxes(v.splBoxes, `views.${name}.splBoxes`);
+    }
+    return errs;
+  }
+
+  function save(posted) {
+    const errs = validate(posted);
+    if (errs.length) return { ok: false, errors: errs };
+    const old = readUserCfg();
+    const next = JSON.parse(JSON.stringify(posted));
+    // Blank secret = keep the saved one
+    for (const p of SECRET_PATHS) if (!get(next, p)) { const o = get(old, p); if (o) setPath(next, p, o); }
+    if (old.admin) next.admin = old.admin;
+    // Page settings: the "ownSplBoxes" flag is display-only
+    for (const v of Object.values(next.views || {})) delete v.ownSplBoxes;
+    const b = backup();
+    writeUserCfg(next);
+    ctx.requestRestart('settings saved');
+    return { ok: true, backup: b };
+  }
+
+  // ---------------------------------------------------------------- live lists for dropdowns
+  let optCache = null, optAt = 0;
+  async function options() {
+    if (optCache && Date.now() - optAt < 60e3) return optCache;
+    const o = { serviceTypes: [], teams: [], itemNoteCategories: [], planNoteCategories: [], timers: [],
+                prodcomChannels: [], shureChannels: [], audioDevices: [], notes: [] };
+    const add = (list, v) => { v = String(v || '').trim(); if (v && !list.some(x => x.toLowerCase() === v.toLowerCase())) list.push(v); };
+    const pco = ctx.latest.pco || {};
+    for (const t of pco.teams || []) add(o.teams, t.name);
+    for (const it of pco.items || []) for (const n of it.notes || []) add(o.itemNoteCategories, n.category);
+    for (const n of pco.planNotes || []) add(o.planNoteCategories, n.category);
+    if (ctx.canUsePco()) {
+      try { o.serviceTypes = (await ctx.pcoAll('/service_types?per_page=100')).data.map(s => ({ id: s.id, name: s.attributes.name })); }
+      catch (e) { o.notes.push('Planning Center: ' + e.message); }
+      for (const st of ctx.serviceTypeList().slice(0, 6)) {
+        await Promise.all([
+          ctx.pcoAll(`/service_types/${st}/teams?per_page=100`).then(r => r.data.forEach(t => add(o.teams, t.attributes.name))).catch(() => {}),
+          ctx.pcoAll(`/service_types/${st}/item_note_categories?per_page=100`).then(r => r.data.forEach(t => add(o.itemNoteCategories, t.attributes.name))).catch(() => {}),
+          ctx.pcoAll(`/service_types/${st}/plan_note_categories?per_page=100`).then(r => r.data.forEach(t => add(o.planNoteCategories, t.attributes.name))).catch(() => {}),
+        ]);
+      }
+    }
+    for (const n of ctx.timerNames()) add(o.timers, n);
+    for (const c of ctx.prodcomChannels()) add(o.prodcomChannels, c);
+    o.shureChannels = ctx.shureChannels();
+    try { o.audioDevices = await ctx.audioDevices(); } catch (e) { o.notes.push('Audio devices: ' + e.message); }
+    for (const k of ['teams', 'itemNoteCategories', 'planNoteCategories', 'timers', 'prodcomChannels']) o[k].sort((a, b) => a.localeCompare(b));
+    optCache = o; optAt = Date.now();
+    return o;
+  }
+
+  // ---------------------------------------------------------------- connection tests
+  async function test(what, c) {
+    const saved = readUserCfg();
+    const secret = p => get(c, p) || get(saved, p) || '';
+    try {
+      if (what === 'propresenter') {
+        const r = await ctx.fetchWithTimeout(`http://${c.host}:${c.port}/v1/timers`, {}, 3000);
+        if (!r.ok) return { ok: false, message: `ProPresenter answered with HTTP ${r.status}` };
+        const list = await r.json();
+        return { ok: true, message: `Connected. ${list.length} timer${list.length === 1 ? '' : 's'}: ${list.map(t => t.id && t.id.name).filter(Boolean).join(', ') || 'none'}` };
+      }
+      if (what === 'pco') {
+        const auth = 'Basic ' + Buffer.from(`${c.appId}:${secret(['pco', 'secret'])}`).toString('base64');
+        const r = await ctx.fetchWithTimeout(ctx.pcoApi + '/service_types?per_page=100', { headers: { Authorization: auth } }, 8000);
+        if (r.status === 401) return { ok: false, message: 'Planning Center rejected the Application ID or Secret (401)' };
+        if (!r.ok) return { ok: false, message: `Planning Center answered with HTTP ${r.status}` };
+        const j = await r.json();
+        return { ok: true, message: `Connected. Service types: ${j.data.map(s => `${s.attributes.name} (${s.id})`).join(', ')}` };
+      }
+      if (what === 'prodcom') {
+        const key = secret(['prodcom', 'apiKey']);
+        const r = await ctx.fetchWithTimeout(`http://${c.host}:${c.port}/api/v1/channels`, { headers: key ? { Authorization: `Bearer ${key}` } : {} }, 3000);
+        if (r.status === 401) return { ok: false, message: 'ProdCom wants an API key (or the key is wrong)' };
+        if (!r.ok) return { ok: false, message: `ProdCom answered with HTTP ${r.status}` };
+        const j = await r.json();
+        return { ok: true, message: `Connected. Channels: ${(j.data || []).map(x => x.name).join(', ') || 'none'}` };
+      }
+      if (what === 'shure') {
+        const model = await new Promise((resolve, reject) => {
+          const s = net.createConnection({ host: c.host, port: c.port || 2202 });
+          let buf = '';
+          const done = (e, v) => { s.destroy(); e ? reject(e) : resolve(v); };
+          s.setTimeout(3000, () => done(new Error('no answer within 3 seconds')));
+          s.on('connect', () => s.write('< GET MODEL >'));
+          s.on('data', d => { buf += d; const m = buf.match(/REP\s+MODEL\s+\{?([^}>]*)/); if (m) done(null, m[1].trim()); });
+          s.on('error', e => done(e));
+        });
+        return { ok: true, message: `Connected to ${model || 'a Shure receiver'}` };
+      }
+      if (what === 'ffmpeg') {
+        const out = await ctx.ffmpegVersion(c.ffmpegPath || 'ffmpeg');
+        return { ok: true, message: out };
+      }
+      return { ok: false, message: 'Unknown test' };
+    } catch (e) {
+      const why = e.name === 'AbortError' ? 'no answer within a few seconds' : (e.cause && e.cause.code) || e.message;
+      return { ok: false, message: `Couldn't connect: ${why}` };
+    }
+  }
+
+  // ---------------------------------------------------------------- HTTP
+  function body(req) {
+    return new Promise((resolve, reject) => {
+      let s = '';
+      req.on('data', d => { s += d; if (s.length > 2e6) { reject(new Error('too large')); req.destroy(); } });
+      req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); } });
+    });
+  }
+  const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+
+  // Returns true when the request was an admin request
+  async function handle(req, res, url) {
+    if (url.pathname === '/settings' || url.pathname === '/settings/') {
+      ctx.serveFile(res, 'settings.html');
+      return true;
+    }
+    if (!url.pathname.startsWith('/api/admin/')) return false;
+    const route = url.pathname.slice('/api/admin/'.length);
+    try {
+      if (req.method === 'POST' && req.headers['x-dashboard-admin'] !== '1') return json(res, 403, { error: 'Missing header' }), true;
+      if (route === 'status') return json(res, 200, { hasPassword: hasPassword(), loggedIn: validToken(cookieToken(req)) }), true;
+      if (route === 'setup' && req.method === 'POST') {
+        if (hasPassword()) return json(res, 409, { error: 'A password is already set' }), true;
+        const { password } = await body(req);
+        if (!password || String(password).length < 6) return json(res, 400, { error: 'Use at least 6 characters' }), true;
+        setPassword(password);
+        setCookie(res, makeToken(), SESSION_HOURS * 3600);
+        return json(res, 200, { ok: true }), true;
+      }
+      if (route === 'login' && req.method === 'POST') {
+        const { password } = await body(req);
+        if (!checkPassword(password)) { await new Promise(r => setTimeout(r, 1000)); return json(res, 401, { error: 'Wrong password' }), true; }
+        setCookie(res, makeToken(), SESSION_HOURS * 3600);
+        return json(res, 200, { ok: true }), true;
+      }
+      if (route === 'logout' && req.method === 'POST') { setCookie(res, '', 0); return json(res, 200, { ok: true }), true; }
+
+      // Everything below needs a signed-in session
+      if (!validToken(cookieToken(req))) return json(res, 401, { error: 'Please sign in' }), true;
+      if (route === 'config' && req.method === 'GET') return json(res, 200, formConfig()), true;
+      if (route === 'config' && req.method === 'POST') { const r = save((await body(req)).config); return json(res, r.ok ? 200 : 400, r), true; }
+      if (route === 'options') return json(res, 200, await options()), true;
+      if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {})), true; }
+      if (route === 'backups') return json(res, 200, { backups: listBackups() }), true;
+      if (route === 'restore' && req.method === 'POST') {
+        const { name } = await body(req);
+        if (!/^config-[\d_-]+\.json$/.test(String(name)) || !fs.existsSync(path.join(backupDir, name))) return json(res, 404, { error: 'Backup not found' }), true;
+        const restored = readConfig(fs.readFileSync(path.join(backupDir, name), 'utf8'));
+        const cur = readUserCfg();
+        if (cur.admin) restored.admin = cur.admin;       // keep the current password
+        backup();
+        writeUserCfg(restored);
+        ctx.requestRestart('backup restored');
+        return json(res, 200, { ok: true }), true;
+      }
+      if (route === 'password' && req.method === 'POST') {
+        const { current, next } = await body(req);
+        if (!checkPassword(current)) return json(res, 401, { error: 'Current password is wrong' }), true;
+        if (!next || String(next).length < 6) return json(res, 400, { error: 'Use at least 6 characters' }), true;
+        setPassword(next);
+        setCookie(res, makeToken(), SESSION_HOURS * 3600);
+        return json(res, 200, { ok: true }), true;
+      }
+      return json(res, 404, { error: 'Not found' }), true;
+    } catch (e) {
+      return json(res, 500, { error: e.message }), true;
+    }
+  }
+
+  return { handle, validate };
+};

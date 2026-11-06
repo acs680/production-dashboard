@@ -1,5 +1,8 @@
 # Your real settings: contains the Planning Center secret and other keys. Never commit it.
 config.json
+config.json.tmp
+# Settings page backups (they contain your secrets too)
+config-backups/
 config.json.bak*
 *.bak
 

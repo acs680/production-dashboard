@@ -23,6 +23,27 @@ const ARGS = process.argv.slice(2);
 const DEMO = ARGS.includes('--demo');
 const BUILD = String(Date.now());
 
+// ---------------------------------------------------------------- supervisor
+// The dashboard runs in a child process. When the Settings page saves, the child exits with code 75
+// and is started again with the new settings. If it ever crashes, it is restarted after 3 seconds.
+const CLI_ONLY = ARGS.some(a => /^--(list|check)/.test(a));
+if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
+  const { fork } = require('child_process');
+  let child = null, stopping = false;
+  const start = () => {
+    child = fork(__filename, ARGS, { env: { ...process.env, DASHBOARD_WORKER: '1' }, stdio: 'inherit' });
+    child.on('exit', code => {
+      if (stopping) return process.exit(0);
+      if (code === 75) { console.log('Restarting with the new settings...'); start(); }
+      else { console.log(`Dashboard stopped (exit code ${code}). Starting again in 3 seconds...`); setTimeout(start, 3000); }
+    });
+  };
+  const stop = () => { stopping = true; if (child) child.kill('SIGTERM'); setTimeout(() => process.exit(0), 1500); };
+  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+  start();
+  return;   // the rest of this file runs in the child
+}
+
 // ---------------------------------------------------------------- config
 const defaults = {
   port: 8080,
@@ -201,7 +222,7 @@ setInterval(() => {
 // ---------------------------------------------------------------- ProPresenter
 const pp = cfg.propresenter;
 const ppBase = `http://${pp.host}:${pp.port}`;
-let ppDefs = {}, ppDefsAt = 0, ppWasUp = null;
+let ppDefs = {}, ppDefsAt = 0, ppWasUp = null, ppAllTimerNames = [];
 
 async function ppGet(p) {
   const r = await fetchWithTimeout(ppBase + p, {}, 1500);
@@ -262,6 +283,7 @@ async function pollPP() {
 
     if (ppWasUp !== true) console.log(`ProPresenter connected at ${ppBase}`);
     ppWasUp = true;
+    ppAllTimerNames = timers.map(t => t.name);
     publish('pp', { connected: true, timers: wantedTimers(timers),
                     stageMessage: String(stageMessage || '').trim(), videoCountdown });
   } catch (e) {
@@ -996,7 +1018,8 @@ const VIEW_ALIASES = { production: 'producer' };
 const VIEWS = {};
 {
   const user = cfg.views && typeof cfg.views === 'object' ? cfg.views : {};
-  const names = [...new Set([...Object.keys(VIEW_DEFAULTS), ...Object.keys(user)])].filter(n => /^[a-z0-9-]+$/i.test(n));
+  const names = [...new Set([...Object.keys(VIEW_DEFAULTS), ...Object.keys(user)])]
+    .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events'].includes(n.toLowerCase()));
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
     for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers'])
@@ -1045,7 +1068,11 @@ function splPublish() {
   const views = {};
   for (const [name, v] of Object.entries(VIEWS)) if (v.splBoxesNorm) views[name] = readBoxes(v.splBoxesNorm);
   publish('spl', { enabled: true, ok: live, error: live ? '' : splState.error, uncalibrated: cal === 0,
-                   clipping: Date.now() - splMeter.clipAt < 2000, boxes: readBoxes(splBoxes), views });
+                   clipping: Date.now() - splMeter.clipAt < 2000, boxes: readBoxes(splBoxes), views,
+                   raw: live ? Object.fromEntries(['A', 'C', 'Z'].map(w => {
+                     const r = splMeter.read({ type: 'slow', weighting: w }, 0).db;
+                     return [w, r == null ? null : Math.round(r * 10) / 10];
+                   })) : null });
 }
 
 function startSpl() {
@@ -1242,8 +1269,67 @@ function startDemo() {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
                '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 
-const server = http.createServer((req, res) => {
+// ---------------------------------------------------------------- settings page
+function serveFile(res, rel) {
+  fs.readFile(path.join(ROOT, 'public', rel), (err, buf) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(rel)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(buf);
+  });
+}
+function parseAudioDevices(out) {
+  const list = [];
+  if (process.platform === 'darwin') {
+    let inAudio = false;
+    for (const line of out.split('\n')) {
+      if (/AVFoundation audio devices/i.test(line)) { inAudio = true; continue; }
+      if (/AVFoundation video devices/i.test(line)) { inAudio = false; continue; }
+      const m = inAudio && line.match(/\]\s*\[(\d+)\]\s*(.+)$/);
+      if (m) list.push({ value: m[1], label: `${m[2].trim()} (device ${m[1]})` });
+    }
+  } else if (process.platform === 'win32') {
+    for (const line of out.split('\n')) {
+      const m = line.match(/"([^"]+)"\s*\(audio\)/);
+      if (m) list.push({ value: m[1], label: m[1] });
+    }
+  } else {
+    for (const line of out.split('\n')) {
+      const m = line.match(/^\s*\*?\s*(\S+)\s+\[(.+)\]\s*$/);
+      if (m) list.push({ value: m[1], label: `${m[2]} (${m[1]})` });
+    }
+  }
+  return list;
+}
+const admin = require('./admin')({
+  root: ROOT, cfgPath, readConfig, merge, defaults, demo: DEMO, latest, fetchWithTimeout, pcoApi: PCO_API,
+  pcoAll, serviceTypeList, canUsePco: () => !!(pco.appId && pco.secret),
+  resolvedViews: () => Object.fromEntries(Object.entries(VIEWS).map(([n, v]) => {
+    const { splBoxesNorm, ...rest } = v; return [n, rest];
+  })),
+  viewDefaults: () => Object.fromEntries(Object.keys(VIEWS).map(n => [n, { ...VIEW_BASE, ...(VIEW_DEFAULTS[n] || {}) }])),
+  builtInViews: () => Object.keys(VIEW_DEFAULTS),
+  viewBase: () => VIEW_BASE,
+  timerNames: () => ppAllTimerNames,
+  prodcomChannels: () => pcState.channels.map(c => c.name),
+  shureChannels: () => ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
+  audioDevices: async () => parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')),
+  ffmpegVersion: p => new Promise((resolve, reject) => {
+    const proc = require('child_process').spawn(p, ['-version']);
+    let out = '';
+    proc.stdout.on('data', d => { out += d; });
+    proc.on('error', e => reject(new Error(e.code === 'ENOENT' ? 'ffmpeg is not installed (or the path is wrong)' : e.message)));
+    proc.on('close', () => resolve((out.split('\n')[0] || 'ffmpeg found').slice(0, 120)));
+  }),
+  serveFile,
+  requestRestart: why => {
+    console.log(`Settings: ${why}. Restarting the dashboard...`);
+    setTimeout(() => process.exit(75), 400);
+  },
+});
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (await admin.handle(req, res, url)) return;
   if (url.pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
                          Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -1371,13 +1457,13 @@ async function listServiceTypes() {
 }
 
 if (ARGS.includes('--list-service-types')) {
-  listServiceTypes().catch(e => { console.error(e.message); process.exit(1); });
+  listServiceTypes().then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });
 } else if (ARGS.includes('--check-teams')) {
   checkTeams().then(() => process.exit(0), e => { console.error('\n' + e.message + '\n'); process.exit(1); });
 } else if (ARGS.includes('--check-plans')) {
   checkPlans().then(() => process.exit(0), e => { console.error('\n' + e.message + '\n'); process.exit(1); });
 } else if (ARGS.includes('--list-audio-devices')) {
-  listAudioDevices();
+  listAudioDevices().then(() => process.exit(0));
 } else {
   server.listen(cfg.port, () => {
     console.log(`Dashboard running: http://localhost:${cfg.port}  (open http://<this-computer's-IP>:${cfg.port} on each TV)`);

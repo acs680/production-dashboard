@@ -1,0 +1,572 @@
+/* Dashboard Settings page. Every option in config.json is edited here; Save writes config.json
+   (keeping a backup) and the dashboard restarts with the new settings. */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const H = { 'X-Dashboard-Admin': '1', 'Content-Type': 'application/json' };
+  let data = null, work = null, opts = {}, section = 'general', page = 'worship', dirty = false, errors = [];
+  let splLive = null;
+
+  // ------------------------------------------------------------ small helpers
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const get = (p, o = work) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
+  function set(p, v) {
+    const ks = p.split('.'); let x = work;
+    for (const k of ks.slice(0, -1)) x = x[k] = x[k] && typeof x[k] === 'object' && !Array.isArray(x[k]) ? x[k] : {};
+    x[ks[ks.length - 1]] = v;
+    markDirty();
+  }
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else if (k === 'checked') el.checked = !!v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    return el;
+  }
+  async function api(path, body) {
+    const r = await fetch('/api/admin/' + path, body === undefined ? { headers: H } : { method: 'POST', headers: H, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && path !== 'login' && path !== 'password') { showGate(true); throw new Error('Please sign in'); }
+    if (!r.ok && !j.errors) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+  const keyOf = s => String(s == null ? '' : s).trim().toLowerCase();
+  let dlId = 0;
+  function datalist(values) {
+    const id = 'dl' + (++dlId);
+    return [id, h('datalist', { id }, (values || []).map(v => h('option', { value: typeof v === 'object' ? v.value : v }, typeof v === 'object' ? v.label : null)))];
+  }
+
+  // ------------------------------------------------------------ sign-in
+  function showGate(hasPassword) {
+    $('app').classList.add('hidden'); $('gate').classList.remove('hidden');
+    $('gateTitle').textContent = hasPassword ? 'Dashboard Settings' : 'Create a settings password';
+    $('gateText').textContent = hasPassword ? 'Enter the settings password.'
+      : 'This password protects the settings page. Anyone on the church network can open it, so pick something only your team knows.';
+    $('gatePw2Wrap').classList.toggle('hidden', hasPassword);
+    $('gatePw').autocomplete = hasPassword ? 'current-password' : 'new-password';
+    $('gateBtn').textContent = hasPassword ? 'Sign in' : 'Create password';
+    $('gateForm').dataset.mode = hasPassword ? 'login' : 'setup';
+    $('gatePw').focus();
+  }
+  $('gateForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const mode = $('gateForm').dataset.mode, pw = $('gatePw').value;
+    $('gateErr').textContent = '';
+    if (mode === 'setup' && pw !== $('gatePw2').value) { $('gateErr').textContent = "The two passwords don't match"; return; }
+    try {
+      const r = await fetch('/api/admin/' + mode, { method: 'POST', headers: H, body: JSON.stringify({ password: pw }) });
+      const j = await r.json();
+      if (!r.ok) { $('gateErr').textContent = j.error || 'Could not sign in'; return; }
+      $('gatePw').value = $('gatePw2').value = '';
+      await load();
+    } catch (err) { $('gateErr').textContent = err.message; }
+  });
+  $('logout').addEventListener('click', async () => {
+    if (dirty && !confirm('Sign out without saving your changes?')) return;
+    await api('logout', {}); dirty = false; showGate(true);
+  });
+
+  // ------------------------------------------------------------ load + save
+  async function load() {
+    data = await api('config');
+    work = clone(data.config);
+    dirty = false; errors = []; delete tagsUi.shureMapRows;
+    $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
+    render(); updateSaveBar();
+    api('options').then(o => { opts = o; render(); }).catch(() => {});
+    if (!splLive) connectLive();
+  }
+  function markDirty() { dirty = true; updateSaveBar(); }
+  function updateSaveBar() {
+    const bar = $('saveBar');
+    bar.classList.toggle('hidden', !dirty && !errors.length);
+    bar.classList.toggle('error', errors.length > 0);
+    $('saveMsg').textContent = errors.length
+      ? 'Please fix: ' + errors.map(e => `${label(e.path)} ${e.message}`).join('; ')
+      : 'You have unsaved changes';
+    renderNav();
+  }
+  function label(p) {
+    const k = Object.keys(FIELD_LABELS).filter(x => p === x || p.startsWith(x + '.')).sort((a, b) => b.length - a.length)[0];
+    if (k) return `"${FIELD_LABELS[k]}"` + (p.startsWith('views.') ? ` on the ${p.split('.')[1]} page` : '');
+    return p ? `"${p}"` : '';
+  }
+  $('discard').addEventListener('click', () => { if (confirm('Discard all unsaved changes?')) { work = clone(data.config); dirty = false; errors = []; delete tagsUi.shureMapRows; render(); updateSaveBar(); } });
+  $('save').addEventListener('click', async () => {
+    $('save').disabled = true;
+    try {
+      const r = await api('config', { config: cleanForSave(clone(work)) });
+      if (!r.ok) { errors = r.errors || [{ path: '', message: r.error || 'Could not save' }]; updateSaveBar(); render(); return; }
+      errors = []; dirty = false; updateSaveBar();
+      overlay('Saved. The dashboard is restarting with the new settings&hellip;<br><span class="muted">The TVs update by themselves in a few seconds.</span>');
+      await waitForRestart();
+      overlay(null);
+      await load();
+    } catch (e) { errors = [{ path: '', message: e.message }]; updateSaveBar(); }
+    finally { $('save').disabled = false; }
+  });
+  function cleanForSave(c) {
+    const nonEmpty = a => (Array.isArray(a) ? a : []).filter(x => typeof x === 'object' ? x && (x.name || x.host) : String(x).trim());
+    if (c.propresenter) c.propresenter.timers = nonEmpty(c.propresenter.timers);
+    if (c.shure) c.shure.receivers = nonEmpty(c.shure.receivers).map(r => ({ host: String(r.host).trim() }));
+    if (c.pco) { c.pco.planIds = nonEmpty(c.pco.planIds); c.pco.serviceTypeIds = nonEmpty(c.pco.serviceTypeIds); }
+    for (const v of Object.values(c.views || {}))
+      for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers']) if (k in v) v[k] = nonEmpty(v[k]);
+    return c;
+  }
+  async function waitForRestart() {
+    await new Promise(r => setTimeout(r, 1500));
+    for (let i = 0; i < 40; i++) {
+      try { const r = await fetch('/api/admin/status', { cache: 'no-store' }); if (r.ok) return; } catch { /* still restarting */ }
+      await new Promise(r => setTimeout(r, 500));
+    }
+  }
+  function overlay(html) { $('overlay').classList.toggle('hidden', !html); if (html) $('overlayText').innerHTML = html; }
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  $('advToggle').addEventListener('change', render);
+
+  // Live SPL readings for the calibration helper
+  function connectLive() {
+    try {
+      splLive = new EventSource('/events');
+      splLive.addEventListener('spl', e => {
+        const d = JSON.parse(e.data);
+        const el = document.querySelector('[data-live-spl]');
+        if (el) el.replaceWith(liveSpl(d));
+        window.__splRaw = d.raw;
+      });
+    } catch { /* optional */ }
+  }
+
+  // ------------------------------------------------------------ field controls
+  function toggle(path, onChange) {
+    const inp = h('input', { type: 'checkbox', checked: !!get(path), onchange: e => { set(path, e.target.checked); onChange ? onChange() : render(); } });
+    return h('label', { class: 'switch' }, inp, h('span', { class: 'track' }), h('span', null, get(path) ? 'On' : 'Off'));
+  }
+  function textInput(path, o = {}) {
+    const [id, dl] = o.suggest ? datalist(o.suggest) : [null, null];
+    const inp = h('input', { type: o.type || 'text', value: get(path) ?? '', placeholder: o.placeholder || '', list: id,
+      class: errors.some(e => e.path === path) ? 'bad' : null,
+      oninput: e => set(path, o.type === 'number' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value) });
+    if (o.type === 'number') { if (o.min != null) inp.min = o.min; if (o.max != null) inp.max = o.max; inp.step = o.step || 'any'; }
+    return h('div', { class: 'inline' }, inp, o.unit ? h('span', { class: 'unit' }, o.unit) : null, dl);
+  }
+  function select(path, choices, o = {}) {
+    const cur = get(path);
+    const list = choices.slice();
+    if (cur != null && cur !== '' && !list.some(c => String(c[0]) === String(cur))) list.push([cur, `${cur} (current)`]);
+    const sel = h('select', { onchange: e => { const c = list[e.target.selectedIndex]; set(path, c[0]); render(); } },
+      list.map(c => h('option', { selected: String(c[0]) === String(cur ?? '') ? true : null }, c[1])));
+    return o.wrap === false ? sel : h('div', { class: 'inline' }, sel);
+  }
+  function seg(choices, cur, onPick) {
+    return h('div', { class: 'seg' }, choices.map(([v, l]) =>
+      h('button', { type: 'button', class: JSON.stringify(v) === JSON.stringify(cur) ? 'on' : null, onclick: () => onPick(v) }, l)));
+  }
+  function secret(path) {
+    const isSet = data.secretsSet[path];
+    return h('div', { class: 'ctl' },
+      textInput(path, { type: 'password', placeholder: isSet ? '•••••••• saved. Leave blank to keep it' : 'Not set' }),
+      isSet ? h('span', { class: 'help' }, 'A value is saved. Type a new one only to replace it.') : null);
+  }
+  function testButton(what, getCfg) {
+    const out = h('div', { class: 'test-out hidden' });
+    const btn = h('button', { type: 'button', class: 'btn small', onclick: async () => {
+      btn.disabled = true; out.className = 'test-out'; out.textContent = 'Testing…';
+      try { const r = await api('test', { what, config: getCfg() }); out.className = 'test-out ' + (r.ok ? 'ok' : 'bad'); out.textContent = (r.ok ? '✓ ' : '✗ ') + r.message; }
+      catch (e) { out.className = 'test-out bad'; out.textContent = '✗ ' + e.message; }
+      btn.disabled = false;
+    } }, 'Test connection');
+    return h('div', { class: 'ctl' }, h('div', null, btn), out);
+  }
+
+  // A list of names. mode: 'plain' | 'allIfEmpty' ([] = all) | 'noneAllSome' ([] = none, ["*"] = all)
+  function tags(path, o = {}) {
+    const raw = get(path);
+    const list = (Array.isArray(raw) ? raw : []).map(x => typeof x === 'object' ? (x.name || x.id || '') : String(x)).filter(Boolean);
+    const mode = o.mode || 'plain';
+    const isAll = mode === 'allIfEmpty' ? (!list.length || list.includes('*')) : list.includes('*');
+    const box = h('div', { class: 'ctl' });
+    const uiKey = path;
+    if (mode === 'allIfEmpty') {
+      const some = (tagsUi[uiKey] === 'some') || (!isAll && list.length);
+      box.append(seg([['all', o.allLabel || 'All'], ['some', 'Only these']], some ? 'some' : 'all', v => {
+        tagsUi[uiKey] = v; if (v === 'all') set(path, []); render();
+      }));
+      if (!some) return box;
+      if (!list.length) box.append(h('div', { class: 'empty-hint' }, 'Add at least one. Until you do, all are shown.'));
+    } else if (mode === 'noneAllSome') {
+      const cur = !list.length ? (tagsUi[uiKey] === 'some' ? 'some' : 'none') : isAll ? 'all' : 'some';
+      box.append(seg([['none', o.noneLabel || 'None'], ['all', o.allLabel || 'All'], ['some', 'Only these']], cur, v => {
+        tagsUi[uiKey] = v; set(path, v === 'all' ? ['*'] : []); render();
+      }));
+      if (cur !== 'some') return box;
+      if (!list.length) box.append(h('div', { class: 'empty-hint' }, 'Add at least one. Until you do, none are shown.'));
+    }
+    const items = list.filter(x => x !== '*');
+    const save = arr => { set(path, arr); render(); };
+    const labelFor = v => { const s = (o.suggest || []).find(x => typeof x === 'object' && String(x.value) === String(v)); return s ? s.label : v; };
+    box.append(h('div', { class: 'tags' }, items.map((v, i) => h('span', { class: 'tag' },
+      o.ordered && items.length > 1 ? h('span', { class: 'ord' }, i + 1) : null, labelFor(v),
+      o.ordered && i > 0 ? h('button', { type: 'button', title: 'Move earlier', onclick: () => { const a = items.slice(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; save(a); } }, '←') : null,
+      o.ordered && i < items.length - 1 ? h('button', { type: 'button', title: 'Move later', onclick: () => { const a = items.slice(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; save(a); } }, '→') : null,
+      h('button', { type: 'button', title: 'Remove', onclick: () => save(items.filter((_, k) => k !== i)) }, '✕')))));
+    const [id, dl] = datalist(o.suggest);
+    const inp = h('input', { type: 'text', list: id, placeholder: o.placeholder || 'Type a name, then Add' });
+    const add = () => {
+      let v = inp.value.trim(); if (!v) return;
+      const s = (o.suggest || []).find(x => typeof x === 'object' && keyOf(x.label) === keyOf(v)); if (s) v = String(s.value);
+      if (!items.some(x => keyOf(x) === keyOf(v))) save(items.concat(v)); else inp.value = '';
+    };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    box.append(h('div', { class: 'inline' }, inp, h('button', { type: 'button', class: 'btn small', onclick: add }, 'Add'), dl));
+    const sugg = (o.suggest || []).filter(x => !items.some(i => keyOf(i) === keyOf(typeof x === 'object' ? x.value : x))).slice(0, 14);
+    if (sugg.length) box.append(h('div', { class: 'sugg' }, h('span', { class: 'muted' }, o.suggestLabel || 'From Planning Center:'),
+      sugg.map(x => h('button', { type: 'button', onclick: () => save(items.concat(String(typeof x === 'object' ? x.value : x))) }, '+ ' + (typeof x === 'object' ? x.label : x)))));
+    return box;
+  }
+  const tagsUi = {};
+
+  // Editable rows: cols = [{ key, label, type: text|number|select, options, width, suggest }]
+  function rows(list, cols, onChange, o = {}) {
+    const tpl = cols.map(c => c.width || '1fr').join(' ') + ' auto';
+    const box = h('div', { class: 'rows' });
+    if (list.length) box.append(h('div', { class: 'rows-head', style: `grid-template-columns:${tpl}` }, cols.map(c => h('span', null, c.label)), h('span')));
+    list.forEach((r, i) => {
+      const cells = cols.map(c => {
+        if (c.type === 'select') return h('select', { onchange: e => { r[c.key] = c.options[e.target.selectedIndex][0]; onChange(list, true); } },
+          c.options.map(([v, l]) => h('option', { selected: String(v) === String(r[c.key]) ? true : null }, l)));
+        const disabled = c.enabled && !c.enabled(r);
+        const [id, dl] = c.suggest ? datalist(c.suggest) : [null, null];
+        const inp = h('input', { type: c.type === 'number' ? 'number' : 'text', value: disabled ? '' : (r[c.key] ?? ''), placeholder: disabled ? '—' : (c.placeholder || ''),
+          disabled: disabled || null, list: id, step: 'any', 'aria-label': c.label,
+          oninput: e => { r[c.key] = c.type === 'number' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value; onChange(list, false); } });
+        return dl ? h('span', null, inp, dl) : inp;
+      });
+      const acts = h('span', { class: 'acts' },
+        o.extra ? o.extra(r) : null,
+        i > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move up', onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; onChange(list, true); } }, '↑') : null,
+        h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { list.splice(i, 1); onChange(list, true); } }, '✕'));
+      box.append(h('div', { class: 'rows-row', style: `grid-template-columns:${tpl}` }, cells, acts));
+    });
+    if (!o.max || list.length < o.max) box.append(h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { list.push(clone(o.newRow || {})); onChange(list, true); } }, o.addLabel || '+ Add')));
+    else box.append(h('div', { class: 'help' }, `That's the maximum of ${o.max}.`));
+    return box;
+  }
+
+  // ------------------------------------------------------------ sections
+  const BOX_COLS = [
+    { key: 'type', label: 'Reading', type: 'select', width: '1.3fr', options: [['fast', 'Fast'], ['slow', 'Slow'], ['leq', 'Leq (avg)'], ['max', 'Max'], ['peak', 'Peak']] },
+    { key: 'weighting', label: 'Weighting', type: 'select', width: '0.8fr', options: [['A', 'A'], ['C', 'C'], ['Z', 'Z (flat)']] },
+    { key: 'minutes', label: 'Minutes', type: 'number', width: '0.7fr', enabled: r => r.type === 'leq' || r.type === 'max' },
+    { key: 'limit', label: 'Limit (dB)', type: 'number', width: '0.8fr' },
+    { key: 'label', label: 'Name (optional)', width: '1.2fr', placeholder: 'e.g. Mains' },
+  ];
+  const cleanBoxes = list => list.map(b => {
+    const o = { type: b.type || 'fast', weighting: b.weighting || 'A' };
+    if (o.type === 'leq' || o.type === 'max') o.minutes = Number(b.minutes) || 15;
+    if (b.limit != null && b.limit !== '') o.limit = Number(b.limit);
+    if (b.label) o.label = b.label;
+    return o;
+  });
+  const svcTypeChoices = () => (opts.serviceTypes || []).map(s => ({ value: s.id, label: `${s.name} (${s.id})` }));
+  const adv = () => $('advToggle').checked;
+
+  // field(): label + help + control; advanced fields only show with "Show advanced settings"
+  function field(f) {
+    if (f.advanced && !adv()) return null;
+    if (f.showIf && !f.showIf()) return null;
+    if (f.path) FIELD_LABELS[f.path.replace(/^views\.[^.]+\./, 'views.*.')] = FIELD_LABELS[f.path] = f.label;
+    const err = f.path && errors.find(e => e.path === f.path || e.path.startsWith(f.path + '.'));
+    return h('div', { class: 'row' + (f.advanced ? ' adv-only' : '') },
+      h('div', { class: 'lbl' }, f.label, f.help ? h('div', { class: 'help' }, f.help) : null),
+      h('div', { class: 'ctl' }, f.render(), err ? h('div', { class: 'field-err' }, err.message) : null));
+  }
+  const card = (title, help, ...fields) => h('div', { class: 'card' }, h('h3', null, title), help ? h('div', { class: 'card-help' }, help) : null, fields.map(field));
+  const F = (path, label, help, render, more = {}) => ({ path, label, help, render, ...more });
+
+  const SECTIONS = [
+    { id: 'general', title: 'General', intro: 'Basic settings for the whole dashboard.', render: () => [
+      card('Dashboard',  null,
+        F('title', 'Dashboard name', 'Shown at the top of every page, e.g. "City Hills - Worship Dashboard".', () => textInput('title')),
+        F('showServiceCountdown', 'Built-in service countdown', 'The "Service · 9:00" clock worked out from the Planning Center service time. Turn off to hide it on every page.', () => toggle('showServiceCountdown')),
+        F('port', 'Web port', 'TVs open http://<this computer>:<port>. If you change it, change every TV’s address too.', () => textInput('port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
+    ] },
+    { id: 'propresenter', title: 'ProPresenter', intro: 'Countdown clocks and the stage message come from ProPresenter’s network API. In ProPresenter: Settings → Network → Enable Network.', render: () => [
+      card('Connection', null,
+        F('propresenter.host', 'Computer address', 'Use 127.0.0.1 if ProPresenter runs on this computer, otherwise its IP address.', () => textInput('propresenter.host', { placeholder: '127.0.0.1' })),
+        F('propresenter.port', 'Port', 'The port shown in ProPresenter’s Network settings.', () => textInput('propresenter.port', { type: 'number', min: 1, max: 65535 })),
+        F(null, 'Check it', null, () => testButton('propresenter', () => ({ host: get('propresenter.host'), port: get('propresenter.port') }))),
+        F('propresenter.pollMs', 'Check every', 'How often to read the timers.', () => textInput('propresenter.pollMs', { type: 'number', min: 100, max: 10000, unit: 'ms' }), { advanced: true })),
+      card('Timers', 'These apply to every page. Each page can narrow the list further under Pages.',
+        F('propresenter.timers', 'Timers to show', 'Pick which ProPresenter timers appear and in what order. You can give each one a different name on the dashboard.', () => {
+          const raw = get('propresenter.timers') || [];
+          const list = raw.map(t => typeof t === 'object' ? { name: t.name || '', label: t.label || '' } : { name: t, label: '' });
+          const box = h('div', { class: 'ctl' });
+          const some = tagsUi['ppTimers'] === 'some' || list.length > 0;
+          box.append(seg([['all', 'All timers'], ['some', 'Only these']], some ? 'some' : 'all', v => { tagsUi['ppTimers'] = v; if (v === 'all') set('propresenter.timers', []); render(); }));
+          if (some) box.append(rows(list, [
+            { key: 'name', label: 'ProPresenter timer', suggest: opts.timers, placeholder: 'Timer name' },
+            { key: 'label', label: 'Show it as (optional)', placeholder: 'Same name' }],
+            (l, rerender) => { set('propresenter.timers', l.map(r => r.label ? { name: r.name, label: r.label } : r.name)); if (rerender) render(); },
+            { addLabel: '+ Add timer', newRow: { name: '', label: '' } }));
+          return box;
+        }),
+        F('propresenter.warnSeconds', 'Turn amber in the last', 'Countdowns change color when this close to zero.', () => textInput('propresenter.warnSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' })),
+        F('propresenter.hideStopped', 'Hide stopped timers', null, () => toggle('propresenter.hideStopped')),
+        F('propresenter.showVideoCountdown', 'Video Remaining clock', 'Time left on the video that’s playing.', () => toggle('propresenter.showVideoCountdown')),
+        F('propresenter.showStageMessage', 'Stage message banner', 'Show ProPresenter’s stage message across the top.', () => toggle('propresenter.showStageMessage'))),
+    ] },
+    { id: 'pco', title: 'Planning Center', intro: 'Order of service, teams, notes and service times come from Planning Center Services.', render: () => [
+      card('Sign-in', 'Create a Personal Access Token at api.planningcenteronline.com/oauth/applications.',
+        F('pco.appId', 'Application ID', null, () => textInput('pco.appId')),
+        F('pco.secret', 'Secret', null, () => secret('pco.secret')),
+        F(null, 'Check it', null, () => testButton('pco', () => ({ appId: get('pco.appId'), secret: get('pco.secret') })))),
+      card('Which plan to show', 'The dashboard shows whichever plan has the next service, across all the service types and plans below.',
+        F('pco.serviceTypeId', 'Main service type', null, () => select('pco.serviceTypeId', [['', '(none)'], ...(opts.serviceTypes || []).map(s => [s.id, `${s.name} (${s.id})`])])),
+        F('pco.serviceTypeIds', 'Also watch these service types', 'Their upcoming plans are included too.', () => tags('pco.serviceTypeIds', { suggest: svcTypeChoices(), suggestLabel: 'Your service types:', placeholder: 'Service type name or ID' })),
+        F('pco.planIds', 'Also include these plans', 'Specific plans by ID, e.g. a special event. The ID is the number at the end of the plan’s address in Planning Center.', () => tags('pco.planIds', { placeholder: 'Plan ID, e.g. 81234567' })),
+        F('pco.holdHours', 'Keep showing a plan for', 'After its last service time, before moving to the next plan.', () => textInput('pco.holdHours', { type: 'number', min: 0, max: 48, unit: 'hours' })),
+        F('pco.planPollMinutes', 'Re-check plan dates every', null, () => textInput('pco.planPollMinutes', { type: 'number', min: 1, max: 1440, unit: 'minutes' }), { advanced: true }),
+        F('pco.refreshSeconds', 'Refresh the plan every', null, () => textInput('pco.refreshSeconds', { type: 'number', min: 10, max: 3600, unit: 'seconds' }), { advanced: true }),
+        F('pco.liveRefreshSeconds', 'Check Services Live every', null, () => textInput('pco.liveRefreshSeconds', { type: 'number', min: 2, max: 600, unit: 'seconds' }), { advanced: true })),
+      card('Teams', null,
+        F('pco.hideDeclined', 'Hide people who declined', null, () => toggle('pco.hideDeclined'))),
+    ] },
+    { id: 'mics', title: 'Mic assignments', intro: 'Where the dashboard finds who has which microphone.', render: () => [
+      card('Source', null,
+        F('mics.source', 'Read mic assignments from', null, () => select('mics.source', [['note', 'A plan note (one mic per line, like "HH 1: Hannah")'], ['team', 'A team whose positions are the mics'], ['positions', 'Positions with mic-like names, on any team'], ['none', 'Nowhere (hide the mic panel)']])),
+        F('mics.noteCategory', 'Plan note category', 'The plan note category that holds the mic list.', () => textInput('mics.noteCategory', { suggest: opts.planNoteCategories }), { showIf: () => get('mics.source') === 'note' }),
+        F('mics.team', 'Team', 'Each position on this team is a mic, e.g. "HH 1".', () => textInput('mics.team', { suggest: opts.teams }), { showIf: () => get('mics.source') === 'team' }),
+        F('mics.hideMicTeamFromScheduled', 'Hide that team from team lists', 'So the same names don’t appear twice.', () => toggle('mics.hideMicTeamFromScheduled'), { showIf: () => get('mics.source') === 'team' }),
+        F('mics.positionPattern', 'Words that mean "mic"', 'Positions whose names contain any of these words, separated by |.', () => textInput('mics.positionPattern'), { showIf: () => get('mics.source') === 'positions' })),
+    ] },
+    { id: 'shure', title: 'Shure wireless', intro: 'Battery and signal from QLXD and SLXD receivers on the network. Name each receiver channel like its mic label (e.g. "HH 1").', render: () => [
+      card('Receivers', null,
+        F('shure.receivers', 'Receivers', 'The IP address of each receiver. Use Test to check one.', () => {
+          const list = (get('shure.receivers') || []).map(r => ({ host: typeof r === 'string' ? r : (r && r.host) || '' }));
+          return rows(list, [{ key: 'host', label: 'Receiver IP address', placeholder: '192.168.1.50' }],
+            (l, rr) => { set('shure.receivers', l.map(r => ({ host: r.host }))); if (rr) render(); },
+            { addLabel: '+ Add receiver', newRow: { host: '' }, extra: r => {
+              const b = h('button', { type: 'button', class: 'icon', title: 'Test this receiver', onclick: async () => {
+                b.textContent = '…'; const t = await api('test', { what: 'shure', config: { host: r.host, port: get('shure.port') } }).catch(e => ({ ok: false, message: e.message }));
+                b.textContent = t.ok ? '✓' : '✗'; b.title = t.message; alert(t.message);
+              } }, 'Test'); return b; } });
+        }),
+        F('shure.showUnassigned', 'Show unassigned receivers', 'List receiver channels that aren’t in this week’s mic assignments under "Other wireless".', () => toggle('shure.showUnassigned')),
+        F('shure.lowBatteryBars', 'Low battery warning at', 'The row gets a red outline at or below this many bars.', () => textInput('shure.lowBatteryBars', { type: 'number', min: 0, max: 5, unit: 'bars' })),
+        F('shure.pollSeconds', 'Check every', null, () => textInput('shure.pollSeconds', { type: 'number', min: 1, max: 600, unit: 'seconds' }), { advanced: true }),
+        F('shure.port', 'Control port', 'Shure’s default is 2202.', () => textInput('shure.port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
+      card('Matching', 'Only needed when a receiver channel name can’t match the mic label.',
+        F('shure.map', 'Match mic labels to channels', null, () => {
+          const m = get('shure.map') || {};
+          const list = tagsUi.shureMapRows || (tagsUi.shureMapRows = Object.entries(m).map(([label, target]) => ({ label, target })));
+          return rows(list, [{ key: 'label', label: 'Mic label', placeholder: 'Pastor Headset' },
+                             { key: 'target', label: 'Receiver channel', placeholder: '192.168.1.51:1', suggest: (opts.shureChannels || []).map(c => ({ value: c.id, label: c.name })) }],
+            (l, rr) => { const o = {}; l.forEach(r => { if (r.label) o[r.label] = r.target || ''; }); set('shure.map', o); if (rr) render(); },
+            { addLabel: '+ Add match', newRow: { label: '', target: '' } });
+        })),
+    ] },
+    { id: 'prodcom', title: 'ProdCom', intro: 'Live intercom transcript from ProdCom’s Application API. In ProdCom: Settings → Application API → Enable.', render: () => [
+      card('Connection', null,
+        F('prodcom.enabled', 'Use ProdCom', null, () => toggle('prodcom.enabled')),
+        F('prodcom.host', 'Computer address', 'The Mac or iPad running ProdCom. 127.0.0.1 if it’s this computer.', () => textInput('prodcom.host'), { showIf: () => get('prodcom.enabled') }),
+        F('prodcom.port', 'Port', 'ProdCom’s default is 24480.', () => textInput('prodcom.port', { type: 'number', min: 1, max: 65535 }), { showIf: () => get('prodcom.enabled') }),
+        F('prodcom.apiKey', 'API key', 'Only if "Require Authentication" is on in ProdCom.', () => secret('prodcom.apiKey'), { showIf: () => get('prodcom.enabled') }),
+        F(null, 'Check it', null, () => testButton('prodcom', () => ({ host: get('prodcom.host'), port: get('prodcom.port'), apiKey: get('prodcom.apiKey') })), { showIf: () => get('prodcom.enabled') })),
+      card('Transcript', 'Which pages show the transcript is set under Pages.',
+        F('prodcom.channels', 'Channels sent to the TVs', 'Channels left out never reach any TV. Use this for private channels.', () => tags('prodcom.channels', { mode: 'allIfEmpty', allLabel: 'All channels', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' })),
+        F('prodcom.dashboardLines', 'Lines in the bottom strip', null, () => textInput('prodcom.dashboardLines', { type: 'number', min: 1, max: 30, unit: 'lines' })),
+        F('prodcom.productionLines', 'Lines in the big panel', null, () => textInput('prodcom.productionLines', { type: 'number', min: 1, max: 500, unit: 'lines' }))),
+    ] },
+    { id: 'spl', title: 'SPL meter', intro: 'Sound level from an audio input on this computer (line-in, USB interface or Dante Virtual Soundcard). Needs ffmpeg installed.', render: () => [
+      card('Audio input', null,
+        F('spl.enabled', 'Use the SPL meter', null, () => toggle('spl.enabled')),
+        F('spl.device', 'Audio device', (opts.audioDevices || []).length ? null : 'No devices found. Is ffmpeg installed? You can still type the device here.', () => {
+          const devs = opts.audioDevices || [];
+          return devs.length ? select('spl.device', [['', 'System default'], ...devs.map(d => [d.value, d.label])]) : textInput('spl.device', { placeholder: 'System default' });
+        }, { showIf: () => get('spl.enabled') }),
+        F('spl.channel', 'Input channel', 'The channel your measurement mic is on (for Dante, the DVS channel).', () => textInput('spl.channel', { type: 'number', min: 1, max: 128 }), { showIf: () => get('spl.enabled') }),
+        F('spl.ffmpegPath', 'ffmpeg location', 'Only if ffmpeg isn’t found automatically.', () => textInput('spl.ffmpegPath', { placeholder: 'ffmpeg' }), { advanced: true }),
+        F(null, 'Check ffmpeg', null, () => testButton('ffmpeg', () => ({ ffmpegPath: get('spl.ffmpegPath') })), { showIf: () => get('spl.enabled') })),
+      card('Calibration', 'Makes the numbers match a real SPL meter. Set the input gain first and don’t change it afterwards.',
+        F('spl.calibration', 'Calibration', '0 means not calibrated yet (readings show as dBFS).', () => textInput('spl.calibration', { type: 'number', min: -50, max: 200, unit: 'dB' })),
+        F(null, 'Calibrate now', 'Play pink noise (or use a 94 dB calibrator), type what your reference meter reads, and click Set.', calibrator),
+        F('spl.warnMargin', 'Turn amber this close to a limit', null, () => textInput('spl.warnMargin', { type: 'number', min: 0, max: 30, unit: 'dB' }))),
+      card('Boxes', 'Up to 6 level boxes. Pages use these unless they have their own (see Pages).',
+        F('spl.boxes', 'Level boxes', null, () => {
+          const list = clone(get('spl.boxes') || []);
+          return rows(list, BOX_COLS, (l, rr) => { set('spl.boxes', cleanBoxes(l)); if (rr) render(); },
+            { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
+        })),
+    ] },
+    { id: 'pages', title: 'Pages', intro: 'Each TV opens one page. Choose what each page shows.', render: renderPages },
+    { id: 'security', title: 'Password & backups', intro: 'Every save keeps a copy of the previous settings. Restore one if something goes wrong.', render: renderSecurity },
+  ];
+  // For error messages: setting path -> its label (filled as fields are shown)
+  const FIELD_LABELS = { port: 'Web port', 'propresenter.port': 'ProPresenter port', 'pco.holdHours': 'Keep showing a plan for',
+    'shure.receivers': 'Receivers', 'spl.boxes': 'Level boxes', 'spl.calibration': 'Calibration', 'prodcom.port': 'ProdCom port' };
+
+  function calibrator() {
+    const box = h('div', { class: 'ctl' });
+    box.append(liveSpl({ raw: window.__splRaw }));
+    const w = h('select', null, h('option', { value: 'A' }, 'dBA (A-weighted)'), h('option', { value: 'C', selected: true }, 'dBC (C-weighted)'), h('option', { value: 'Z' }, 'dBZ (flat)'));
+    const target = h('input', { type: 'number', step: '0.1', placeholder: 'e.g. 94.0' });
+    const msg = h('div', { class: 'help' });
+    box.append(h('div', { class: 'inline' }, h('span', null, 'My meter reads'), target, w,
+      h('button', { type: 'button', class: 'btn small', onclick: () => {
+        const raw = window.__splRaw && window.__splRaw[w.value];
+        if (raw == null) { msg.textContent = 'No live reading yet. Is the SPL meter running and getting audio?'; return; }
+        if (target.value === '') { msg.textContent = 'Type what the reference meter reads first.'; return; }
+        const cal = Math.round((Number(target.value) - raw) * 10) / 10;
+        set('spl.calibration', cal); render();
+        setTimeout(() => { const m = document.querySelector('[data-cal-msg]'); if (m) m.textContent = `Calibration set to ${cal} dB. Click Save & apply to use it.`; }, 0);
+      } }, 'Set')));
+    msg.setAttribute('data-cal-msg', '');
+    box.append(msg);
+    return box;
+  }
+  function liveSpl(d) {
+    const r = d && d.raw;
+    return h('div', { class: 'live', 'data-live-spl': '' }, r
+      ? [h('span', null, 'Live, uncalibrated: '), h('span', null, 'A ', h('b', null, r.A ?? '--'), ' dBFS'), h('span', null, 'C ', h('b', null, r.C ?? '--'), ' dBFS')]
+      : h('span', { class: 'muted' }, 'No live reading (the SPL meter isn’t running or isn’t getting audio).'));
+  }
+
+  // ------------------------------------------------------------ pages editor
+  const viewPath = k => `views.${page}.${k}`;
+  function renderPages() {
+    const views = work.views || (work.views = {});
+    const names = Object.keys(views);
+    if (!views[page]) page = names[0] || 'worship';
+    const nice = n => n === 'worship' ? 'Worship (main)' : (views[n].title || n.charAt(0).toUpperCase() + n.slice(1));
+    const out = [];
+    out.push(h('div', { class: 'pages' }, names.map(n => h('button', { type: 'button', class: n === page ? 'on' : null, onclick: () => { page = n; render(); } }, nice(n))),
+      h('button', { type: 'button', class: 'add', onclick: addPage }, '+ Add page')));
+    const v = views[page];
+    const builtIn = data.builtInViews.includes(page);
+    const addr = page === 'worship' ? '/' : '/' + page;
+    out.push(h('div', { class: 'page-head' },
+      h('span', null, 'Address:'), h('span', { class: 'addr' }, `http://<this computer>:${get('port')}${addr}`),
+      h('span', { class: 'grow' }),
+      h('a', { class: 'btn small', href: addr, target: '_blank', rel: 'noopener' }, 'Open page ↗'),
+      builtIn ? h('button', { type: 'button', class: 'btn small', onclick: () => { if (confirm(`Reset the ${nice(page)} page to its default settings?`)) { views[page] = clone(data.viewDefaults[page]); markDirty(); render(); } } }, 'Reset to defaults')
+              : h('button', { type: 'button', class: 'btn small danger', onclick: () => { if (confirm(`Delete the ${nice(page)} page?`)) { delete views[page]; page = 'worship'; markDirty(); render(); } } }, 'Delete page')));
+    const tmode = v.transcript === 'panel' ? 'panel' : v.transcript === 'strip' || v.transcript === true ? 'strip' : 'off';
+    out.push(
+      card('Header & clocks', null,
+        F(viewPath('title'), 'Page name', 'Shown after the dashboard name, e.g. "Sound".', () => textInput(viewPath('title'), { placeholder: page === 'worship' ? '(none)' : '' })),
+        F(viewPath('timers'), 'ProPresenter timers', 'Which timers this page shows, in this order.', () => tags(viewPath('timers'), { mode: 'allIfEmpty', allLabel: 'All', ordered: true, suggest: opts.timers, suggestLabel: 'From ProPresenter:' })),
+        F(viewPath('showServiceCountdown'), 'Service countdown', get('showServiceCountdown') === false ? 'Turned off for every page under General.' : null, () => toggle(viewPath('showServiceCountdown'))),
+        F(viewPath('showVideoCountdown'), 'Video Remaining clock', null, () => toggle(viewPath('showVideoCountdown'))),
+        F(viewPath('showStageMessage'), 'Stage message', null, () => toggle(viewPath('showStageMessage'))),
+        F(viewPath('showPlanTimes'), 'Plan times (rehearsal, services)', null, () => toggle(viewPath('showPlanTimes')))),
+      card('Order of service', null,
+        F(viewPath('showOrder'), 'Show the order of service', null, () => toggle(viewPath('showOrder'))),
+        F(viewPath('itemNotes'), 'Item notes', null, () => toggle(viewPath('itemNotes')), { showIf: () => v.showOrder !== false }),
+        F(viewPath('itemNoteCategories'), 'Item note categories', 'Which kinds of item notes, in this order.', () => tags(viewPath('itemNoteCategories'), { mode: 'allIfEmpty', allLabel: 'All categories', ordered: true, suggest: opts.itemNoteCategories }), { showIf: () => v.showOrder !== false && v.itemNotes !== false })),
+      card('Team', null,
+        F(viewPath('showTeam'), 'Show the team panel', null, () => toggle(viewPath('showTeam'))),
+        F(viewPath('teams'), 'Teams', 'Which teams, in this order.', () => tags(viewPath('teams'), { mode: 'allIfEmpty', allLabel: 'All teams', ordered: true, suggest: opts.teams }), { showIf: () => v.showTeam !== false }),
+        F(viewPath('teamTitle'), 'Panel heading', 'Leave blank for "Scheduled" (or "<Team> Team" when one team is chosen).', () => textInput(viewPath('teamTitle'), { placeholder: 'Scheduled' }), { showIf: () => v.showTeam !== false })),
+      card('Plan notes', 'Shown above the team panel, only when the plan has a matching note.',
+        F(viewPath('planNoteCategories'), 'Plan note categories', 'With "All", the Mic Assignments note is left out (it has its own panel).', () => tags(viewPath('planNoteCategories'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.planNoteCategories })),
+        F(viewPath('planNotesTitle'), 'Panel heading', null, () => textInput(viewPath('planNotesTitle'), { placeholder: 'Plan Notes' }), { showIf: () => (v.planNoteCategories || []).length > 0 })),
+      card('Mics', null,
+        F(viewPath('showMics'), 'Mic assignments panel', get('mics.source') === 'none' ? 'Mic assignments are turned off under Mic assignments.' : 'With Shure battery and signal, if set up.', () => toggle(viewPath('showMics')))),
+      card('SPL meter', get('spl.enabled') ? null : 'The SPL meter is turned off under SPL meter.',
+        F(viewPath('spl'), 'Show the SPL meter', null, () => toggle(viewPath('spl'))),
+        F(viewPath('splBoxes'), 'Boxes', null, () => {
+          const own = Array.isArray(v.splBoxes) && v.splBoxes.length > 0;
+          const box = h('div', { class: 'ctl' }, seg([[false, 'Same as SPL meter settings'], [true, 'This page’s own boxes']], own, val => {
+            set(viewPath('splBoxes'), val ? clone(get('spl.boxes') || []) : null); render(); }));
+          if (own) {
+            const list = clone(v.splBoxes);
+            box.append(rows(list, BOX_COLS, (l, rr) => { set(viewPath('splBoxes'), l.length ? cleanBoxes(l) : null); if (rr) render(); },
+              { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } }));
+          }
+          return box;
+        }, { showIf: () => v.spl })),
+      card('ProdCom transcript', get('prodcom.enabled') ? null : 'ProdCom is turned off under ProdCom.',
+        F(viewPath('transcript'), 'Transcript', null, () => seg([['off', 'Off'], ['strip', 'Strip along the bottom'], ['panel', 'Big panel']], tmode, val => {
+          set(viewPath('transcript'), val === 'off' ? false : val); render(); })),
+        F(viewPath('transcriptChannels'), 'Channels', null, () => tags(viewPath('transcriptChannels'), { mode: 'allIfEmpty', allLabel: 'All channels', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => tmode !== 'off' }),
+        F(viewPath('transcriptLines'), 'Lines', 'Leave blank to use the ProdCom setting.', () => textInput(viewPath('transcriptLines'), { type: 'number', min: 1, max: 500, unit: 'lines' }), { showIf: () => tmode !== 'off' })),
+    );
+    return out;
+  }
+  function addPage() {
+    const name = (prompt('Name for the new page (letters, numbers and dashes, e.g. "kids").\nIt will be at /<name>.') || '').trim().toLowerCase();
+    if (!name) return;
+    if (!/^[a-z0-9-]+$/.test(name)) return alert('Use only lowercase letters, numbers and dashes.');
+    if (['settings', 'api', 'events', 'production'].includes(name)) return alert(`"${name}" is reserved. Pick another name.`);
+    if (work.views[name]) return alert('A page with that name already exists.');
+    work.views[name] = { ...clone(data.viewBase), title: name.charAt(0).toUpperCase() + name.slice(1) };
+    page = name; markDirty(); render();
+  }
+
+  // ------------------------------------------------------------ password + backups
+  function renderSecurity() {
+    const cur = h('input', { type: 'password', autocomplete: 'current-password' });
+    const nw = h('input', { type: 'password', autocomplete: 'new-password' });
+    const nw2 = h('input', { type: 'password', autocomplete: 'new-password' });
+    const msg = h('div', { class: 'help' });
+    const pwCard = h('div', { class: 'card' }, h('h3', null, 'Change the settings password'),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Current password'), h('div', { class: 'ctl' }, cur)),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'New password'), h('div', { class: 'ctl' }, nw)),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'New password again'), h('div', { class: 'ctl' }, nw2, msg,
+        h('div', null, h('button', { type: 'button', class: 'btn small', onclick: async () => {
+          if (nw.value !== nw2.value) { msg.textContent = "The new passwords don't match."; return; }
+          const r = await fetch('/api/admin/password', { method: 'POST', headers: H, body: JSON.stringify({ current: cur.value, next: nw.value }) });
+          const j = await r.json(); msg.textContent = r.ok ? 'Password changed.' : (j.error || 'Could not change it');
+          if (r.ok) cur.value = nw.value = nw2.value = '';
+        } }, 'Change password')))),
+      h('div', { class: 'help' }, 'Forgot it? Remove the "admin" section from config.json and open this page again to create a new one.'));
+    const list = h('div', null, h('div', { class: 'muted' }, 'Loading…'));
+    api('backups').then(r => {
+      list.replaceChildren(...(r.backups.length ? r.backups.map(b => h('div', { class: 'backup-row' },
+        h('span', null, new Date(b.at).toLocaleString()),
+        h('button', { type: 'button', class: 'btn small', onclick: async () => {
+          if (!confirm(`Restore the settings from ${new Date(b.at).toLocaleString()}? Your current settings are backed up first.`)) return;
+          await api('restore', { name: b.name });
+          overlay('Restored. The dashboard is restarting&hellip;'); await waitForRestart(); overlay(null); await load();
+        } }, 'Restore'))) : [h('div', { class: 'muted' }, 'No backups yet. One is made every time you save.')]));
+    }).catch(e => list.replaceChildren(h('div', { class: 'err' }, e.message)));
+    return [pwCard, h('div', { class: 'card' }, h('h3', null, 'Backups'), h('div', { class: 'card-help' }, 'The 30 most recent saves are kept, newest first.'), list)];
+  }
+
+  // ------------------------------------------------------------ render
+  function sectionHasErrors(id) {
+    const pre = { general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+                  shure: ['shure.'], prodcom: ['prodcom.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
+    return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
+  }
+  function renderNav() {
+    $('nav').replaceChildren(...SECTIONS.map(s => h('button', { type: 'button', class: s.id === section ? 'on' : null,
+      onclick: () => { section = s.id; render(); window.scrollTo(0, 0); } }, s.title, sectionHasErrors(s.id) ? h('span', { class: 'dot', title: 'Needs attention' }) : null)));
+  }
+  function render() {
+    if (!work) return;
+    const s = SECTIONS.find(x => x.id === section) || SECTIONS[0];
+    const kids = [h('h2', null, s.title), h('p', { class: 'intro' }, s.intro)];
+    if (data.demo) kids.push(h('div', { class: 'card muted' }, 'Demo mode: settings are saved, but the dashboard keeps showing sample data.'));
+    const scroll = window.scrollY;
+    $('main').replaceChildren(...kids, ...s.render().filter(Boolean));
+    window.scrollTo(0, scroll);
+    renderNav();
+  }
+
+  // ------------------------------------------------------------ start
+  fetch('/api/admin/status', { cache: 'no-store' }).then(r => r.json()).then(s => {
+    if (!s.hasPassword) showGate(false);
+    else if (!s.loggedIn) showGate(true);
+    else load().catch(e => { overlay('Could not load the settings: ' + e.message); });
+  }).catch(() => overlay('Can’t reach the dashboard server.'));
+})();
