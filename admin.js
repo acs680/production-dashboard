@@ -134,6 +134,18 @@ module.exports = function createAdmin(ctx) {
       });
     };
     checkBoxes(get(c, ['spl', 'boxes']), 'spl.boxes');
+    const ins = get(c, ['spl', 'inputs']);
+    if (ins != null) {
+      if (!Array.isArray(ins)) errs.push({ path: 'spl.inputs', message: 'must be a list' });
+      else {
+        if (ins.length > 4) errs.push({ path: 'spl.inputs', message: 'can have at most 4 inputs' });
+        ins.forEach((x, i) => {
+          const name = x.name || `input ${i + 1}`;
+          if (!Number.isInteger(x.channel) || x.channel < 1 || x.channel > 128) errs.push({ path: `spl.inputs.${i}`, message: `${name}: channel must be a whole number from 1 to 128` });
+          if (typeof x.calibration !== 'number' || x.calibration < -50 || x.calibration > 200) errs.push({ path: `spl.inputs.${i}`, message: `${name}: calibration must be a number from -50 to 200` });
+        });
+      }
+    }
     for (const [name, v] of Object.entries(c.views || {})) {
       if (!/^[a-z0-9-]+$/.test(name)) errs.push({ path: `views.${name}`, message: 'page names can only use lowercase letters, numbers and dashes' });
       if (['settings', 'api', 'events'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });

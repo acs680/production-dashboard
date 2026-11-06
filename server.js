@@ -1046,15 +1046,41 @@ const normBoxes = list => (Array.isArray(list) ? list : []).slice(0, 6).map(b =>
 const splBoxes = normBoxes(splCfg.boxes);
 // Pages with their own SPL boxes
 for (const v of Object.values(VIEWS)) if (Array.isArray(v.splBoxes) && v.splBoxes.length) v.splBoxesNorm = normBoxes(v.splBoxes);
-const splMeter = new SPL.SplMeter();
-const splState = { ok: false, error: 'Starting audio capture…' };
+// Audio inputs. "spl.inputs" lists them; without it, spl.device / channel / calibration are the one input.
+// Each input has its own meter, ffmpeg capture and calibration. Boxes pick an input by id (default: the first).
+function normInputs(c) {
+  const list = Array.isArray(c.inputs) && c.inputs.length ? c.inputs
+    : [{ id: 'main', name: 'Main', device: c.device, channel: c.channel, calibration: c.calibration }];
+  const seen = new Set();
+  return list.slice(0, 4).map((x, i) => {
+    let id = String(x.id || `in${i + 1}`).replace(/[^\w-]/g, '') || `in${i + 1}`;
+    while (seen.has(id)) id += '_';
+    seen.add(id);
+    return { id, name: String(x.name || (i ? `Input ${i + 1}` : 'Main')), device: x.device == null ? '' : x.device,
+             channel: Math.max(1, parseInt(x.channel, 10) || 1), calibration: Number(x.calibration) || 0,
+             meter: new SPL.SplMeter(), state: { ok: false, error: 'Starting audio capture…' } };
+  });
+}
+const splInputs = normInputs(splCfg);
+const inputFor = b => splInputs.find(x => x.id === b.input) || splInputs[0];
+const splMeter = splInputs[0].meter;          // the first input (also what the demo feeds)
+const splState = splInputs[0].state;
 
 function splPublish() {
-  const cal = Number(splCfg.calibration) || 0;
-  const live = splState.ok && Date.now() - splMeter.lastSample < 3000;
+  const now = Date.now();
+  const status = splInputs.map(x => {
+    const live = x.state.ok && now - x.meter.lastSample < 3000;
+    return { id: x.id, name: x.name, ok: live, error: live ? '' : x.state.error, uncalibrated: x.calibration === 0,
+             clipping: now - x.meter.clipAt < 2000,
+             raw: live ? Object.fromEntries(['A', 'C', 'Z'].map(w => {
+               const r = x.meter.read({ type: 'slow', weighting: w }, 0).db;
+               return [w, r == null ? null : Math.round(r * 10) / 10];
+             })) : null };
+  });
   const readBoxes = list => list.map(b => {
+    const inp = inputFor(b), st = status[splInputs.indexOf(inp)], cal = inp.calibration;
     const lbl = SPL.boxLabel(b);
-    const r = live ? splMeter.read(b, cal) : { db: null, filled: 0 };
+    const r = st.ok ? inp.meter.read(b, cal) : { db: null, filled: 0 };
     // Treat anything below -100 dBFS as silence (works the same before and after calibration)
     const db = r.db == null || r.db < cal - 100 ? null : Math.round(r.db * 10) / 10;
     const limit = Number(b.limit) || null;
@@ -1062,27 +1088,29 @@ function splPublish() {
     const state = db == null ? 'nodata' : cal === 0 ? 'ok'      // limits are in real dB SPL, so ignore them until calibrated
       : limit && db >= limit ? 'over' : limit && db >= limit - margin ? 'near' : 'ok';
     return { title: b.label || lbl.title, code: lbl.code, type: b.type, minutes: b.minutes, db, limit, state,
-             filled: Math.round(r.filled * 100) / 100 };
+             filled: Math.round(r.filled * 100) / 100, input: inp.id, inputName: inp.name, uncalibrated: cal === 0 };
   });
   // Pages with their own "splBoxes" get their own readings; the rest use spl.boxes
   const views = {};
   for (const [name, v] of Object.entries(VIEWS)) if (v.splBoxesNorm) views[name] = readBoxes(v.splBoxesNorm);
-  publish('spl', { enabled: true, ok: live, error: live ? '' : splState.error, uncalibrated: cal === 0,
-                   clipping: Date.now() - splMeter.clipAt < 2000, boxes: readBoxes(splBoxes), views,
-                   raw: live ? Object.fromEntries(['A', 'C', 'Z'].map(w => {
-                     const r = splMeter.read({ type: 'slow', weighting: w }, 0).db;
-                     return [w, r == null ? null : Math.round(r * 10) / 10];
-                   })) : null });
+  const first = status[0];
+  publish('spl', { enabled: true, inputs: status, boxes: readBoxes(splBoxes), views,
+                   // whole-meter summary (first input), kept for older pages
+                   ok: status.some(x => x.ok), error: first.error, uncalibrated: first.uncalibrated,
+                   clipping: status.some(x => x.clipping), raw: first.raw });
 }
 
 function startSpl() {
   if (!splCfg.enabled) return;
-  const cap = new SPL.SplCapture(splCfg, splMeter, s => {
-    Object.assign(splState, s);
-    if (s.ok) console.log('SPL meter: audio capture running');
-    else console.warn('SPL meter: ' + s.error);
-  });
-  cap.start();
+  for (const inp of splInputs) {
+    const cap = new SPL.SplCapture({ ffmpegPath: splCfg.ffmpegPath, device: inp.device, channel: inp.channel }, inp.meter, s => {
+      Object.assign(inp.state, s);
+      const who = splInputs.length > 1 ? `SPL meter (${inp.name})` : 'SPL meter';
+      if (s.ok) console.log(`${who}: audio capture running`);
+      else console.warn(`${who}: ${s.error}`);
+    });
+    cap.start();
+  }
   setInterval(splPublish, 200);
 }
 
@@ -1207,12 +1235,18 @@ function startDemo() {
   // Demo SPL: synthetic "music" noise through the real meter, with 20 minutes of made-up history
   {
     splCfg.enabled = true;
-    if (splCfg.calibration === 0) splCfg.calibration = 118;
+    for (const x of splInputs) if (x.calibration === 0) x.calibration = 118;
+    const demoTwo = !(userCfg.spl && userCfg.spl.inputs);
+    if (demoTwo) {
+      splInputs[0].name = 'FOH';
+      splInputs.push({ id: 'stage', name: 'Stage', device: '', channel: 2, calibration: 112,
+                       meter: new SPL.SplMeter(), state: { ok: true, error: '' } });
+    }
     if (!userCfg.spl || !userCfg.spl.boxes) {
       splBoxes.splice(0, splBoxes.length,
         { type: 'fast', weighting: 'A', minutes: 1, limit: 100 }, { type: 'slow', weighting: 'C', minutes: 1, limit: 105 },
         { type: 'leq', weighting: 'A', minutes: 1, limit: 98 }, { type: 'leq', weighting: 'A', minutes: 15, limit: 96 },
-        { type: 'max', weighting: 'A', minutes: 15, limit: 102 }, { type: 'peak', weighting: 'C', minutes: 1, limit: 125 });
+        { type: 'fast', weighting: 'A', minutes: 1, limit: 95, input: 'stage' }, { type: 'peak', weighting: 'C', minutes: 1, limit: 125, input: 'stage' });
     }
     const lvl = t => -31 + 6 * Math.sin(t / 23) + 3 * Math.sin(t / 7.3) + (Math.sin(t / 61) > 0.85 ? 5 : 0);
     for (let s = 1200; s > 0; s--) {
@@ -1231,8 +1265,9 @@ function startDemo() {
         chunk[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.1848) * amp * 0.25));
       }
       splMeter.process(chunk);
+      if (splInputs[1]) splInputs[1].meter.process(chunk.map(v => v * 0.6));
     }, 100);
-    splState.ok = true;
+    for (const x of splInputs) x.state.ok = true;   // every demo input gets sample sound
     setInterval(splPublish, 200);
   }
 

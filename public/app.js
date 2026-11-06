@@ -452,22 +452,33 @@
   function renderSpl() {
     applyLayout();
     if (!splVisible() || !spl) return;
-    var st = $('splStatus');
-    var stTxt = !spl.ok ? (spl.error || 'No audio') : spl.clipping ? 'INPUT CLIPPING' : spl.uncalibrated ? 'NOT CALIBRATED' : 'LIVE';
-    st.textContent = stTxt;
-    st.className = 'spl-status ' + (!spl.ok ? 'bad' : spl.clipping ? 'clip' : spl.uncalibrated ? 'uncal' : 'ok');
-    st.title = stTxt;
     var boxes = (V().ownSplBoxes && spl.views && spl.views[(cfg.aliases && cfg.aliases[VIEW]) || VIEW]) || spl.boxes || [];
-    var sig = boxes.map(function (b) { return b.title + '|' + b.code + '|' + b.limit; }).join(';') + (spl.uncalibrated ? '|u' : '');
+    // Status per input (only the inputs this page's boxes use)
+    var used = {};
+    boxes.forEach(function (b) { if (b.input) used[b.input] = true; });
+    var inputs = (spl.inputs || [{ name: '', ok: spl.ok, error: spl.error, clipping: spl.clipping, uncalibrated: spl.uncalibrated }])
+      .filter(function (x) { return !x.id || used[x.id] || !boxes.length; });
+    var multi = (spl.inputs || []).length > 1;
+    var stHtml = inputs.map(function (x) {
+      var t = !x.ok ? (x.error || 'No audio') : x.clipping ? 'INPUT CLIPPING' : x.uncalibrated ? 'NOT CALIBRATED' : 'LIVE';
+      var c = !x.ok ? 'bad' : x.clipping ? 'clip' : x.uncalibrated ? 'uncal' : 'ok';
+      return '<div class="spl-in">' + (multi ? '<span class="spl-in-name">' + esc(x.name) + '</span>' : '') +
+             '<span class="spl-status ' + c + '" title="' + esc(t) + '">' + esc(t) + '</span></div>';
+    }).join('');
+    var st = $('splStatus');
+    if (st.innerHTML !== stHtml) st.innerHTML = stHtml;
+    st.className = 'spl-inputs';
+    var uncal = function (b) { return b.uncalibrated != null ? b.uncalibrated : spl.uncalibrated; };
+    var sig = boxes.map(function (b) { return b.title + '|' + b.code + '|' + b.limit + '|' + uncal(b) + '|' + (multi ? b.inputName : ''); }).join(';');
     var wrap = $('splBoxes');
     if (sig !== splSig) {
       splSig = sig;
       wrap.innerHTML = boxes.map(function (b) {
         return '<div class="spl-box"><div class="spl-top"><span class="spl-title">' + esc(b.title) + '</span>' +
-          '<span class="spl-code">' + esc(b.code) + '</span></div>' +
-          '<div class="spl-val"><span class="v">--</span><span class="u">' + (spl.uncalibrated ? 'dBFS' : 'dB') + '</span></div>' +
-          '<div class="spl-bar"><i class="fill"></i>' + (b.limit && !spl.uncalibrated ? '<i class="lim"></i>' : '') + '</div>' +
-          '<div class="spl-foot"><span>' + (spl.uncalibrated ? 'Set calibration to use limits' : b.limit ? 'Limit ' + esc(b.limit) : 'No limit') + '</span><span class="fillnote"></span></div></div>';
+          '<span class="spl-code">' + esc(b.code) + (multi && b.inputName ? ' \u00b7 ' + esc(b.inputName) : '') + '</span></div>' +
+          '<div class="spl-val"><span class="v">--</span><span class="u">' + (uncal(b) ? 'dBFS' : 'dB') + '</span></div>' +
+          '<div class="spl-bar"><i class="fill"></i>' + (b.limit && !uncal(b) ? '<i class="lim"></i>' : '') + '</div>' +
+          '<div class="spl-foot"><span>' + (uncal(b) ? 'Set calibration to use limits' : b.limit ? 'Limit ' + esc(b.limit) : 'No limit') + '</span><span class="fillnote"></span></div></div>';
       }).join('');
     }
     var els = wrap.querySelectorAll('.spl-box');
@@ -477,7 +488,7 @@
       if (el.className !== cls) el.className = cls;
       el.querySelector('.v').textContent = b.db == null ? '--' : b.db.toFixed(1);
       // Before calibration readings are dBFS (0 = digital full scale), so use a -80..0 scale
-      var lo = spl.uncalibrated ? -80 : 50, hi = spl.uncalibrated ? 0 : Math.max((b.limit || 100) + 10, 70);
+      var lo = uncal(b) ? -80 : 50, hi = uncal(b) ? 0 : Math.max((b.limit || 100) + 10, 70);
       var pct = function (v) { return Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)); };
       el.querySelector('.fill').style.width = (b.db == null ? 0 : pct(b.db)) + '%';
       var lim = el.querySelector('.lim');

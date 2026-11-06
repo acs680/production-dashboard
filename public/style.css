@@ -298,3 +298,10 @@ body.with-spl .timer .label { font-size: 1.1rem; }
 
 /* Hide the mouse pointer only after it has been still for a few seconds (see app.js) */
 body.idle-cursor, body.idle-cursor * { cursor: none !important; }
+
+/* SPL status, one line per audio input */
+.spl-inputs { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.spl-in { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.spl-in-name { font-size: 0.85rem; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spl-inputs .spl-status { align-self: flex-start; max-width: 100%; }
+

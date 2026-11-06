@@ -257,6 +257,26 @@ Microphone.
 }
 ```
 
+**Several measurement mics:** list up to 4 audio inputs, each with its own device, channel and
+calibration, then say which input each box reads with `"input"`. (The Settings page does all of this
+under SPL meter → Audio inputs.)
+```json
+"spl": {
+  "enabled": true,
+  "inputs": [
+    { "id": "foh",   "name": "FOH",   "device": "2", "channel": 1, "calibration": 118.5 },
+    { "id": "stage", "name": "Stage", "device": "2", "channel": 2, "calibration": 112.0 }
+  ],
+  "boxes": [
+    { "type": "leq",  "weighting": "A", "minutes": 15, "limit": 96, "input": "foh" },
+    { "type": "fast", "weighting": "A", "limit": 100, "input": "stage" }
+  ]
+}
+```
+A box without `"input"` reads the first input. Without `"inputs"`, `device`, `channel` and `calibration`
+describe the one input, as before. With more than one input, each box on the TV shows its input's name,
+and the SPL status lists each input separately.
+
 | type | What it shows |
 |---|---|
 | `fast` | Level with Fast response (125 ms). This is the usual "live" reading. |

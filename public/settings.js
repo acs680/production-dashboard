@@ -26,7 +26,7 @@
       else if (k === 'checked') el.checked = !!v;
       else el.setAttribute(k, v === true ? '' : v);
     }
-    for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
     return el;
   }
   async function api(path, body) {
@@ -117,6 +117,9 @@
     if (c.propresenter) c.propresenter.timers = nonEmpty(c.propresenter.timers);
     if (c.shure) c.shure.receivers = nonEmpty(c.shure.receivers).map(r => ({ host: String(r.host).trim() }));
     if (c.pco) { c.pco.planIds = nonEmpty(c.pco.planIds); c.pco.serviceTypeIds = nonEmpty(c.pco.serviceTypeIds); }
+    if (c.spl && Array.isArray(c.spl.inputs) && c.spl.inputs[0]) {
+      const f = c.spl.inputs[0]; c.spl.device = f.device; c.spl.channel = f.channel; c.spl.calibration = f.calibration;
+    }
     for (const v of Object.values(c.views || {}))
       for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers']) if (k in v) v[k] = nonEmpty(v[k]);
     return c;
@@ -141,6 +144,7 @@
         const el = document.querySelector('[data-live-spl]');
         if (el) el.replaceWith(liveSpl(d));
         window.__splRaw = d.raw;
+        window.__splInputs = d.inputs || null;
       });
     } catch { /* optional */ }
   }
@@ -253,7 +257,7 @@
       const acts = h('span', { class: 'acts' },
         o.extra ? o.extra(r) : null,
         i > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move up', onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; onChange(list, true); } }, '↑') : null,
-        h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { list.splice(i, 1); onChange(list, true); } }, '✕'));
+        !o.canRemove || o.canRemove(r) ? h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { list.splice(i, 1); onChange(list, true); } }, '✕') : null);
       box.append(h('div', { class: 'rows-row', style: `grid-template-columns:${tpl}` }, cells, acts));
     });
     if (!o.max || list.length < o.max) box.append(h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { list.push(clone(o.newRow || {})); onChange(list, true); } }, o.addLabel || '+ Add')));
@@ -269,11 +273,24 @@
     { key: 'limit', label: 'Limit (dB)', type: 'number', width: '0.8fr' },
     { key: 'label', label: 'Name (optional)', width: '1.2fr', placeholder: 'e.g. Mains' },
   ];
+  // Audio inputs: spl.inputs, or (older files) the single spl.device / channel / calibration
+  function ensureInputs() {
+    const s = work.spl || (work.spl = {});
+    if (!Array.isArray(s.inputs) || !s.inputs.length)
+      s.inputs = [{ id: 'main', name: 'Main', device: s.device || '', channel: s.channel || 1, calibration: s.calibration || 0 }];
+    return s.inputs;
+  }
+  function boxCols() {
+    const ins = ensureInputs();
+    return ins.length > 1 ? [{ key: 'input', label: 'Input', type: 'select', width: '1fr', options: ins.map(x => [x.id, x.name || x.id]) }, ...BOX_COLS] : BOX_COLS;
+  }
   const cleanBoxes = list => list.map(b => {
     const o = { type: b.type || 'fast', weighting: b.weighting || 'A' };
     if (o.type === 'leq' || o.type === 'max') o.minutes = Number(b.minutes) || 15;
     if (b.limit != null && b.limit !== '') o.limit = Number(b.limit);
     if (b.label) o.label = b.label;
+    const ins = ensureInputs();
+    if (ins.length > 1) o.input = ins.some(x => x.id === b.input) ? b.input : ins[0].id;
     return o;
   });
   const svcTypeChoices = () => (opts.serviceTypes || []).map(s => ({ value: s.id, label: `${s.name} (${s.id})` }));
@@ -387,23 +404,19 @@
         F('prodcom.productionLines', 'Lines in the big panel', null, () => textInput('prodcom.productionLines', { type: 'number', min: 1, max: 500, unit: 'lines' }))),
     ] },
     { id: 'spl', title: 'SPL meter', intro: 'Sound level from an audio input on this computer (line-in, USB interface or Dante Virtual Soundcard). Needs ffmpeg installed.', render: () => [
-      card('Audio input', null,
+      card('Audio inputs', 'Up to 4 measurement mics. Each box below picks which input it reads.',
         F('spl.enabled', 'Use the SPL meter', null, () => toggle('spl.enabled')),
-        F('spl.device', 'Audio device', (opts.audioDevices || []).length ? null : 'No devices found. Is ffmpeg installed? You can still type the device here.', () => {
-          const devs = opts.audioDevices || [];
-          return devs.length ? select('spl.device', [['', 'System default'], ...devs.map(d => [d.value, d.label])]) : textInput('spl.device', { placeholder: 'System default' });
-        }, { showIf: () => get('spl.enabled') }),
-        F('spl.channel', 'Input channel', 'The channel your measurement mic is on (for Dante, the DVS channel).', () => textInput('spl.channel', { type: 'number', min: 1, max: 128 }), { showIf: () => get('spl.enabled') }),
+        F('spl.inputs', 'Inputs', (opts.audioDevices || []).length ? 'Calibration: 0 means not calibrated yet (readings show as dBFS). Use "Calibrate now" below.'
+            : 'No audio devices found. Is ffmpeg installed? You can still type a device.', inputsEditor, { showIf: () => get('spl.enabled') }),
         F('spl.ffmpegPath', 'ffmpeg location', 'Only if ffmpeg isn’t found automatically.', () => textInput('spl.ffmpegPath', { placeholder: 'ffmpeg' }), { advanced: true }),
         F(null, 'Check ffmpeg', null, () => testButton('ffmpeg', () => ({ ffmpegPath: get('spl.ffmpegPath') })), { showIf: () => get('spl.enabled') })),
-      card('Calibration', 'Makes the numbers match a real SPL meter. Set the input gain first and don’t change it afterwards.',
-        F('spl.calibration', 'Calibration', '0 means not calibrated yet (readings show as dBFS).', () => textInput('spl.calibration', { type: 'number', min: -50, max: 200, unit: 'dB' })),
-        F(null, 'Calibrate now', 'Play pink noise (or use a 94 dB calibrator), type what your reference meter reads, and click Set.', calibrator),
+      card('Calibration', 'Makes the numbers match a real SPL meter. Set each input’s gain first and don’t change it afterwards.',
+        F(null, 'Calibrate now', 'Play pink noise (or use a 94 dB calibrator) at the mic, type what your reference meter reads, and click Set.', calibrator),
         F('spl.warnMargin', 'Turn amber this close to a limit', null, () => textInput('spl.warnMargin', { type: 'number', min: 0, max: 30, unit: 'dB' }))),
       card('Boxes', 'Up to 6 level boxes. Pages use these unless they have their own (see Pages).',
         F('spl.boxes', 'Level boxes', null, () => {
           const list = clone(get('spl.boxes') || []);
-          return rows(list, BOX_COLS, (l, rr) => { set('spl.boxes', cleanBoxes(l)); if (rr) render(); },
+          return rows(list, boxCols(), (l, rr) => { set('spl.boxes', cleanBoxes(l)); if (rr) render(); },
             { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
         })),
     ] },
@@ -412,31 +425,62 @@
   ];
   // For error messages: setting path -> its label (filled as fields are shown)
   const FIELD_LABELS = { port: 'Web port', 'propresenter.port': 'ProPresenter port', 'pco.holdHours': 'Keep showing a plan for',
-    'shure.receivers': 'Receivers', 'spl.boxes': 'Level boxes', 'spl.calibration': 'Calibration', 'prodcom.port': 'ProdCom port' };
+    'shure.receivers': 'Receivers', 'spl.boxes': 'Level boxes', 'spl.inputs': 'Audio inputs', 'prodcom.port': 'ProdCom port' };
 
+  function inputsEditor() {
+    const ins = ensureInputs();
+    const devs = opts.audioDevices || [];
+    const devOpts = [['', 'System default'], ...devs.map(d => [d.value, d.label])];
+    ins.forEach(x => { if (x.device && !devOpts.some(o => String(o[0]) === String(x.device))) devOpts.push([x.device, `${x.device} (current)`]); });
+    const cols = [
+      { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. FOH' },
+      devs.length ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: devOpts }
+                  : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
+      { key: 'channel', label: 'Channel', type: 'number', width: '0.6fr' },
+      { key: 'calibration', label: 'Calibration (dB)', type: 'number', width: '0.8fr' },
+    ];
+    const nextId = () => { for (let i = 2; ; i++) if (!ins.some(x => x.id === 'in' + i)) return 'in' + i; };
+    return rows(ins, cols, (l, rr) => {
+      // A removed input's boxes move to the first input
+      const ids = l.map(x => x.id);
+      const fix = list => (list || []).forEach(b => { if (b.input && !ids.includes(b.input)) b.input = ids[0]; });
+      fix(work.spl.boxes); Object.values(work.views || {}).forEach(v => fix(v.splBoxes));
+      if (l.length <= 1) { (work.spl.boxes || []).forEach(b => delete b.input); Object.values(work.views || {}).forEach(v => (v.splBoxes || []).forEach(b => delete b.input)); }
+      set('spl.inputs', l.map(x => ({ id: x.id, name: x.name || '', device: x.device ?? '', channel: Number(x.channel) || 1, calibration: Number(x.calibration) || 0 })));
+      if (rr) render();
+    }, { max: 4, addLabel: '+ Add input', newRow: { id: nextId(), name: 'Input ' + (ins.length + 1), device: ins[0] ? ins[0].device : '', channel: (Number(ins[ins.length - 1] && ins[ins.length - 1].channel) || 1) + 1, calibration: 0 },
+         canRemove: () => ins.length > 1 });
+  }
   function calibrator() {
     const box = h('div', { class: 'ctl' });
-    box.append(liveSpl({ raw: window.__splRaw }));
+    const ins = ensureInputs();
+    box.append(liveSpl({ raw: window.__splRaw, inputs: window.__splInputs }));
+    const which = h('select', null, ins.map(x => h('option', { value: x.id }, x.name || x.id)));
     const w = h('select', null, h('option', { value: 'A' }, 'dBA (A-weighted)'), h('option', { value: 'C', selected: true }, 'dBC (C-weighted)'), h('option', { value: 'Z' }, 'dBZ (flat)'));
     const target = h('input', { type: 'number', step: '0.1', placeholder: 'e.g. 94.0' });
     const msg = h('div', { class: 'help' });
-    box.append(h('div', { class: 'inline' }, h('span', null, 'My meter reads'), target, w,
+    box.append(h('div', { class: 'inline' }, ins.length > 1 ? [h('span', null, 'At'), which] : null, h('span', null, 'my meter reads'), target, w,
       h('button', { type: 'button', class: 'btn small', onclick: () => {
-        const raw = window.__splRaw && window.__splRaw[w.value];
+        const live = (window.__splInputs || []).find(x => x.id === which.value);
+        const rawSet = live ? live.raw : (which.value === ins[0].id ? window.__splRaw : null);
+        const raw = rawSet && rawSet[w.value];
         if (raw == null) { msg.textContent = 'No live reading yet. Is the SPL meter running and getting audio?'; return; }
         if (target.value === '') { msg.textContent = 'Type what the reference meter reads first.'; return; }
         const cal = Math.round((Number(target.value) - raw) * 10) / 10;
-        set('spl.calibration', cal); render();
-        setTimeout(() => { const m = document.querySelector('[data-cal-msg]'); if (m) m.textContent = `Calibration set to ${cal} dB. Click Save & apply to use it.`; }, 0);
+        const inp = ins.find(x => x.id === which.value) || ins[0];
+        inp.calibration = cal; set('spl.inputs', ins); render();
+        setTimeout(() => { const m = document.querySelector('[data-cal-msg]'); if (m) m.textContent = `${inp.name || 'Input'} calibration set to ${cal} dB. Click Save & apply to use it.`; }, 0);
       } }, 'Set')));
     msg.setAttribute('data-cal-msg', '');
     box.append(msg);
     return box;
   }
   function liveSpl(d) {
-    const r = d && d.raw;
-    return h('div', { class: 'live', 'data-live-spl': '' }, r
-      ? [h('span', null, 'Live, uncalibrated: '), h('span', null, 'A ', h('b', null, r.A ?? '--'), ' dBFS'), h('span', null, 'C ', h('b', null, r.C ?? '--'), ' dBFS')]
+    const list = d && d.inputs && d.inputs.length ? d.inputs : d && d.raw ? [{ name: '', raw: d.raw }] : [];
+    const any = list.some(x => x.raw);
+    return h('div', { class: 'live', 'data-live-spl': '' }, any
+      ? [h('span', null, 'Live, uncalibrated:'), list.map(x => h('span', null, list.length > 1 ? x.name + ': ' : '',
+          x.raw ? ['A ', h('b', null, x.raw.A ?? '--'), ' / C ', h('b', null, x.raw.C ?? '--'), ' dBFS'] : h('span', { class: 'muted' }, 'no audio')))]
       : h('span', { class: 'muted' }, 'No live reading (the SPL meter isn’t running or isn’t getting audio).'));
   }
 
@@ -489,7 +533,7 @@
             set(viewPath('splBoxes'), val ? clone(get('spl.boxes') || []) : null); render(); }));
           if (own) {
             const list = clone(v.splBoxes);
-            box.append(rows(list, BOX_COLS, (l, rr) => { set(viewPath('splBoxes'), l.length ? cleanBoxes(l) : null); if (rr) render(); },
+            box.append(rows(list, boxCols(), (l, rr) => { set(viewPath('splBoxes'), l.length ? cleanBoxes(l) : null); if (rr) render(); },
               { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } }));
           }
           return box;
