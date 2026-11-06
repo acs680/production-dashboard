@@ -164,6 +164,28 @@ override that page's settings for that TV.
 Category and team names must match Planning Center (capital letters don't matter). The older top-level
 `"video"` section still works if it's in your file, but `views.video` takes priority.
 
+## 4a-2. Keyword alerts
+Flash a colored border around the screen, with the alert's name in a banner at the top, when a keyword
+appears in the item notes of the item that is **NOW** or **NEXT** in Planning Center Services Live.
+Set them up in Settings → Keyword alerts, or in `config.json`:
+```json
+"keywordAlerts": [
+  { "name": "Baptism", "keywords": ["baptism", "baptize"], "when": "both", "color": "blue" },
+  { "name": "Haze", "keywords": ["haze"], "when": "now", "color": "amber", "categories": ["Lighting"] }
+],
+"keywordFlashSeconds": 0
+```
+- `when`: `"now"`, `"next"` or `"both"`. A NOW alert flashes fast; a NEXT alert pulses more gently.
+- `color`: red, amber, orange, yellow, green, blue, purple or white.
+- `categories`: only search these item note categories (leave it out to search all).
+- `keywordFlashSeconds`: `0` flashes the whole time the item is live; otherwise flash that many seconds,
+  then keep a steady border.
+- Each page picks which alerts it shows with `"alerts"` in its `views` section: `["*"]` = all (the
+  default), `[]` = none, or a list of alert names.
+
+Matching ignores capital letters and also finds the keyword inside longer words ("baptism" matches
+"baptisms"). Alerts only appear while a Services Live session is running.
+
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
 It reads them straight from your QLXD4, SLXD4, or SLXD4D receivers over the network (TCP port 2202,

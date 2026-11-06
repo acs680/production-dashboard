@@ -49,6 +49,10 @@ const defaults = {
   port: 8080,
   title: 'Worship Dashboard',
   showServiceCountdown: true,
+  // Keyword alerts: flash a colored border when a keyword is in the NOW or NEXT item's notes.
+  // Each: { name, keywords: [..], when: "now" | "next" | "both", color, categories: [] (= all item note categories) }
+  keywordAlerts: [],
+  keywordFlashSeconds: 0,        // 0 = keep flashing the whole time; otherwise flash this long, then a steady border
   propresenter: {
     host: '127.0.0.1',
     port: 1025,
@@ -996,6 +1000,7 @@ const VIEW_BASE = {
   transcriptChannels: [], transcriptLines: null,
   spl: false, splBoxes: null,   // splBoxes: this page's own boxes (same format as spl.boxes)
   timers: [], showVideoCountdown: true, showServiceCountdown: true, showStageMessage: true, showPlanTimes: true,
+  alerts: ['*'],                // keyword alerts this page shows: ["*"] = all, [] = none, or names
 };
 const VIEW_DEFAULTS = {
   // "/" keeps using the older settings, so existing TVs look the same
@@ -1022,7 +1027,7 @@ const VIEWS = {};
     .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events'].includes(n.toLowerCase()));
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
-    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers'])
+    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts'])
       v[k] = idList(v[k]).map(x => String(typeof x === 'object' ? x.name || '' : x)).filter(Boolean);
     if (v.transcript === true) v.transcript = 'strip';
     if (!['strip', 'panel'].includes(v.transcript)) v.transcript = false;
@@ -1200,6 +1205,10 @@ function startDemo() {
   demoItems[11].notes.push({ category: 'Media', content: 'Sermon slides: 14 slides, scripture on slide 2' });
   demoItems[13].notes.push({ category: 'Lighting', content: 'Dim house to 30%, warm wash on the table' });
   demoItems[14].notes.push({ category: 'Audio', content: 'Acoustic-led, drums out until the bridge' });
+  if (!userCfg.keywordAlerts) cfg.keywordAlerts = [
+    { name: 'House lights', keywords: ['dim house', 'house lights'], when: 'both', color: 'amber' },
+    { name: 'Keys solo', keywords: ['solo'], when: 'next', color: 'blue' },
+  ];
   const tm = (team, list) => ({ name: team, members: list.map(([position, name, status = 'C']) => ({ position, name, status })) });
   publish('pco', {
     ok: true,
@@ -1324,6 +1333,18 @@ function startDemo() {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
                '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 
+// ---------------------------------------------------------------- keyword alerts
+function keywordAlerts() {
+  const list = Array.isArray(cfg.keywordAlerts) ? cfg.keywordAlerts : [];
+  return list.map(a => ({
+    name: String(a.name || '').trim(),
+    keywords: idList(a.keywords).map(k => String(k).trim()).filter(Boolean),
+    when: ['now', 'next', 'both'].includes(a.when) ? a.when : 'both',
+    color: String(a.color || 'red'),
+    categories: idList(a.categories).map(k => String(k).trim()).filter(Boolean),
+  })).filter(a => a.name && a.keywords.length);
+}
+
 // ---------------------------------------------------------------- settings page
 function serveFile(res, rel) {
   fs.readFile(path.join(ROOT, 'public', rel), (err, buf) => {
@@ -1405,7 +1426,8 @@ const server = http.createServer(async (req, res) => {
       prodcomDashboardLines: pc.dashboardLines, prodcomProductionLines: pc.productionLines,
       splEnabled: !!splCfg.enabled || DEMO, splOnDashboard: !!splCfg.showOnDashboard,
       views: publicViews(), aliases: VIEW_ALIASES,
-      micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '' }));
+      micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '',
+      keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0 }));
   }
   if (url.pathname === '/api/state') {   // polling fallback for very old TV browsers
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });

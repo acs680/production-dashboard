@@ -111,7 +111,8 @@ module.exports = function createAdmin(ctx) {
         errs.push({ path: p.join('.'), message: `must be a ${int ? 'whole ' : ''}number from ${lo} to ${hi}` });
     };
     if (!c || typeof c !== 'object' || Array.isArray(c)) return [{ path: '', message: 'Settings are not in the expected format' }];
-    num(['port'], 1, 65535);
+    num(['port'], 1, 65535); num(['keywordFlashSeconds'], 0, 3600);
+    if (c.keywordAlerts != null && !Array.isArray(c.keywordAlerts)) errs.push({ path: 'keywordAlerts', message: 'must be a list' });
     num(['propresenter', 'port'], 1, 65535); num(['propresenter', 'pollMs'], 100, 10000); num(['propresenter', 'warnSeconds'], 0, 3600);
     num(['pco', 'holdHours'], 0, 48, false); num(['pco', 'refreshSeconds'], 10, 3600); num(['pco', 'liveRefreshSeconds'], 2, 600);
     num(['pco', 'planPollMinutes'], 1, 1440);

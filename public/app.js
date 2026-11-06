@@ -500,6 +500,53 @@
     }
   }
 
+  // ------------------------------------------------------------ keyword alerts
+  // When an alert's keyword is in the item notes of the NOW (or NEXT) item in Services Live,
+  // flash a colored border around the screen with the alert's name at the top.
+  var ALERT_COLORS = { red: '#ff4d4f', amber: '#ffb020', orange: '#ff8a1f', yellow: '#ffd60a', green: '#34d17a',
+                       blue: '#4ea1ff', purple: '#c77dff', white: '#ffffff' };
+  var alertSig = '', alertSince = 0;
+  function alertsForPage() {
+    var want = lowerList(V().alerts == null ? ['*'] : V().alerts), all = want.indexOf('*') >= 0;
+    return (cfg.keywordAlerts || []).filter(function (a) { return all || want.indexOf(key(a.name)) >= 0; });
+  }
+  function noteHits(item, a) {
+    if (!item || !item.notes) return false;
+    var cats = lowerList(a.categories);
+    var text = item.notes.filter(function (n) { return !cats.length || cats.indexOf(key(n.category)) >= 0; })
+      .map(function (n) { return n.content; }).join('\n').toLowerCase();
+    if (!text) return false;
+    return a.keywords.some(function (k) { return k && text.indexOf(String(k).toLowerCase()) >= 0; });
+  }
+  function renderAlerts() {
+    var frame = $('alertFrame'), banner = $('alertBanner'), active = [];
+    var items = (pco && pco.items) || [], cur = live && live.currentItemId, ci = -1, ni = -1, i;
+    for (i = 0; i < items.length; i++) if (items[i].id === cur) ci = i;
+    if (ci >= 0) for (i = ci + 1; i < items.length; i++) if (items[i].type !== 'header') { ni = i; break; }
+    if (ci >= 0) alertsForPage().forEach(function (a) {
+      if (a.when !== 'next' && noteHits(items[ci], a)) active.push({ a: a, when: 'now', item: items[ci] });
+      else if (a.when !== 'now' && ni >= 0 && noteHits(items[ni], a)) active.push({ a: a, when: 'next', item: items[ni] });
+    });
+    var sig = active.map(function (x) { return x.a.name + x.when + x.item.id; }).join('|');
+    if (sig === alertSig) return;
+    alertSig = sig; alertSince = Date.now();
+    if (!active.length) { frame.className = 'alert-frame hidden'; banner.className = 'alert-banner hidden'; return; }
+    var lead = active[0], hasNow = active.some(function (x) { return x.when === 'now'; });
+    if (hasNow) lead = active.filter(function (x) { return x.when === 'now'; })[0];
+    var color = ALERT_COLORS[String(lead.a.color).toLowerCase()] || safeColor(lead.a.color) || ALERT_COLORS.red;
+    document.documentElement.style.setProperty('--alert', color);
+    frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
+    banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next');
+    banner.innerHTML = active.map(function (x) {
+      return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + (x.when === 'now' ? 'Now' : 'Next') + ': ' + esc(x.item.title) + '</small></span>';
+    }).join('<span class="al-sep"></span>');
+  }
+  // After keywordFlashSeconds, stop flashing and keep a steady border
+  setInterval(function () {
+    var secs = cfg.keywordFlashSeconds || 0, frame = $('alertFrame');
+    if (secs > 0 && alertSig && Date.now() - alertSince > secs * 1000) toggleClass(frame, 'steady', true);
+  }, 1000);
+
   // ------------------------------------------------------------ stage message
   // Short messages sit still and centered. Long ones scroll: pause at the start,
   // scroll to the end, pause, jump back, repeat.
@@ -602,8 +649,8 @@
     build = d.build;
   }
   function onPP(d) { pp = d; ppRecv = performance.now(); renderHeader(); }
-  function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); }
-  function onLive(d) { live = d; renderItems(); }
+  function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); }
+  function onLive(d) { live = d; renderItems(); renderAlerts(); }
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); }
   function onSpl(d) { spl = d; renderSpl(); }
@@ -641,7 +688,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); };
   x.send();
 
   connect();

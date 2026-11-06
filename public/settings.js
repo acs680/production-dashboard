@@ -77,7 +77,7 @@
   async function load() {
     data = await api('config');
     work = clone(data.config);
-    dirty = false; errors = []; delete tagsUi.shureMapRows;
+    dirty = false; errors = []; delete tagsUi.shureMapRows; delete tagsUi.alertRows;
     $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
     render(); updateSaveBar();
     api('options').then(o => { opts = o; render(); }).catch(() => {});
@@ -98,7 +98,7 @@
     if (k) return `"${FIELD_LABELS[k]}"` + (p.startsWith('views.') ? ` on the ${p.split('.')[1]} page` : '');
     return p ? `"${p}"` : '';
   }
-  $('discard').addEventListener('click', () => { if (confirm('Discard all unsaved changes?')) { work = clone(data.config); dirty = false; errors = []; delete tagsUi.shureMapRows; render(); updateSaveBar(); } });
+  $('discard').addEventListener('click', () => { if (confirm('Discard all unsaved changes?')) { work = clone(data.config); dirty = false; errors = []; delete tagsUi.shureMapRows; delete tagsUi.alertRows; render(); updateSaveBar(); } });
   $('save').addEventListener('click', async () => {
     $('save').disabled = true;
     try {
@@ -121,7 +121,8 @@
       const f = c.spl.inputs[0]; c.spl.device = f.device; c.spl.channel = f.channel; c.spl.calibration = f.calibration;
     }
     for (const v of Object.values(c.views || {}))
-      for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers']) if (k in v) v[k] = nonEmpty(v[k]);
+      for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts']) if (k in v) v[k] = nonEmpty(v[k]);
+    c.keywordAlerts = (c.keywordAlerts || []).filter(a => a.name && a.name.trim() && (a.keywords || []).length);
     return c;
   }
   async function waitForRestart() {
@@ -420,6 +421,25 @@
             { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
         })),
     ] },
+    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the item notes of the item that is NOW or NEXT in Planning Center Services Live.', render: () => [
+      card('Alerts', 'Each page chooses which alerts it shows (under Pages). Alerts only appear while a Services Live session is running.',
+        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Categories: which item note categories to search (blank = all).', () => {
+          const list = tagsUi.alertRows || (tagsUi.alertRows = (get('keywordAlerts') || []).map(a => ({
+            name: a.name || '', keywords: (a.keywords || []).join(', '), when: a.when || 'both', color: a.color || 'red', categories: (a.categories || []).join(', ') })));
+          const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+          return rows(list, [
+            { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. Baptism' },
+            { key: 'keywords', label: 'Keywords', width: '1.5fr', placeholder: 'baptism, baptize' },
+            { key: 'when', label: 'When', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']] },
+            { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: [['red', 'Red'], ['amber', 'Amber'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['white', 'White']] },
+            { key: 'categories', label: 'Categories', width: '1.2fr', placeholder: 'All', suggest: opts.itemNoteCategories },
+          ], (l, rr) => {
+            set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), when: r.when, color: r.color, categories: split(r.categories) })));
+            if (rr) render();
+          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', when: 'both', color: 'red', categories: '' } });
+        }),
+        F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
+    ] },
     { id: 'pages', title: 'Pages', intro: 'Each TV opens one page. Choose what each page shows.', render: renderPages },
     { id: 'security', title: 'Password & backups', intro: 'Every save keeps a copy of the previous settings. Restore one if something goes wrong.', render: renderSecurity },
   ];
@@ -535,6 +555,8 @@
       card('Plan notes', 'Shown above the team panel, only when the plan has a matching note.',
         F(viewPath('planNoteCategories'), 'Plan note categories', 'With "All", the Mic Assignments note is left out (it has its own panel).', () => tags(viewPath('planNoteCategories'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.planNoteCategories })),
         F(viewPath('planNotesTitle'), 'Panel heading', null, () => textInput(viewPath('planNotesTitle'), { placeholder: 'Plan Notes' }), { showIf: () => (v.planNoteCategories || []).length > 0 })),
+      card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
+        F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),
       card('Mics', null,
         F(viewPath('showMics'), 'Mic assignments panel', get('mics.source') === 'none' ? 'Mic assignments are turned off under Mic assignments.' : 'With Shure battery and signal, if set up.', () => toggle(viewPath('showMics')))),
       card('SPL meter', get('spl.enabled') ? null : 'The SPL meter is turned off under SPL meter.',
@@ -600,7 +622,7 @@
 
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
-    const pre = { general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+    const pre = { alerts: ['keywordAlerts', 'keywordFlashSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
                   shure: ['shure.'], prodcom: ['prodcom.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
