@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worship Dashboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div id="title" class="title">Worship Dashboard</div>
+      <div id="planTitle" class="sub"></div>
+      <div id="planTimes" class="plan-times"></div>
+    </div>
+    <div id="stageMsg" class="stage-msg hidden"></div>
+    <div class="now">
+      <div id="clock" class="clock">--:--</div>
+      <div id="date" class="sub"></div>
+    </div>
+  </header>
+
+  <section id="timers" class="timers"></section>
+
+  <section id="splRow" class="spl-row hidden">
+    <div class="spl-side"><div class="spl-name">SPL</div><div id="splStatus" class="spl-status"></div></div>
+    <div id="splBoxes" class="spl-boxes"></div>
+  </section>
+
+  <main class="grid">
+    <section class="panel oos">
+      <h2>Order of Service <span id="liveBadge" class="badge hidden">LIVE</span></h2>
+      <div class="scroll" id="itemsWrap"><ol id="items" class="items"></ol></div>
+    </section>
+    <section class="panel camnotes hidden" id="camPanel">
+      <h2>Camera Notes</h2>
+      <div class="scroll auto" id="camWrap"><div id="camNotes"></div></div>
+    </section>
+    <section class="panel team">
+      <h2>Scheduled</h2>
+      <div class="scroll auto" id="teamsWrap"><div id="teams"></div></div>
+    </section>
+    <section class="panel tx hidden" id="txPanel">
+      <h2>Production Comms <span id="txState" class="tx-state"></span></h2>
+      <div class="scroll" id="txWrap"><div id="tx" class="tx-list"></div></div>
+    </section>
+    <section class="panel mics" id="micPanel">
+      <h2>Mic Assignments</h2>
+      <div class="scroll auto" id="micsWrap"><div id="mics"></div></div>
+    </section>
+  </main>
+
+  <footer class="status">
+    <span id="stPP" class="pill">ProPresenter</span>
+    <span id="stPCO" class="pill">Planning Center</span>
+    <span id="stPC" class="pill hidden">ProdCom</span>
+    <span id="stSPL" class="pill hidden">SPL Audio</span>
+    <span id="stSrv" class="pill">Server</span>
+    <span id="stMsg" class="status-msg"></span>
+  </footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,657 @@
+/* Worship Dashboard client. Kept to older JS syntax so smart-TV browsers can run it. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var cfg = { title: 'Worship Dashboard', warnSeconds: 60, showServiceCountdown: true, showMics: true,
+             shureMap: {}, shureShowUnassigned: true, lowBatteryBars: 1,
+             prodcomEnabled: false, prodcomOnDashboard: false, prodcomDashboardLines: 4, prodcomProductionLines: 60,
+             splEnabled: false, splOnDashboard: false, views: {}, aliases: {} };
+  var pp = null, ppRecv = 0, pco = null, live = { currentItemId: null }, shure = null, prodcom = null, spl = null;
+  var clockOffset = 0, lastTick = 0, build = null;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmt(sec) {
+    if (sec == null || isNaN(sec)) return '--:--';
+    var neg = sec < 0, s = Math.abs(Math.round(sec));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (neg ? '−' : '') + (h ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x));
+  }
+  function fmtLen(sec) { return sec ? fmt(sec) : ''; }
+  function now() { return Date.now() + clockOffset; }   // server-corrected time
+
+  // ------------------------------------------------------------ timers
+  function displaySeconds(t) {
+    if (t.seconds == null) return null;
+    var running = t.state === 'running' || t.state === 'overrunning';
+    if (!running) return t.seconds;
+    // Keep ticking locally between updates so wifi hiccups don't freeze the clock
+    var e = Math.min(Math.floor((performance.now() - ppRecv) / 1000), 60);
+    if (t.type === 'elapsed') return t.seconds + e;
+    var v = t.seconds - e;
+    return (!t.allowsOverrun && v < 0) ? 0 : v;
+  }
+
+  function serviceCountdownCard() {
+    // Off everywhere when the top-level "showServiceCountdown" is false; otherwise each page can turn it off
+    if (cfg.showServiceCountdown === false || !V().showServiceCountdown || !pco || !pco.serviceTimes) return null;
+    var n = now(), pick = null;
+    for (var i = 0; i < pco.serviceTimes.length; i++) {
+      var st = Date.parse(pco.serviceTimes[i].startsAt);
+      if (st > n - 90 * 60e3 && st < n + 12 * 3600e3) {
+        pick = { at: st, t: pco.serviceTimes[i] };
+        // Prefer the next one if the current one started more than 5 minutes ago
+        var nx = pco.serviceTimes[i + 1];
+        if (st < n - 5 * 60e3 && nx && Date.parse(nx.startsAt) < n + 12 * 3600e3) continue;
+        break;
+      }
+    }
+    if (!pick) return null;
+    var d = new Date(pick.at);
+    var hh = d.getHours() % 12 || 12, label = hh + ':' + pad(d.getMinutes()) + ' Service';
+    var short = 'Service \u00b7 ' + hh + ':' + pad(d.getMinutes());
+    var diff = Math.round((pick.at - n) / 1000);
+    return diff > 0
+      ? { name: short, seconds: diff, state: 'running', type: 'countdown', native: true }
+      : { name: label + ' in progress', seconds: -diff, state: 'running', type: 'elapsed', native: true };
+  }
+
+  var timersEl = $('timers'), timerSig = '';
+  function renderTimers() {
+    var list = [];
+    if (pp && pp.connected) {
+      var want = V().timers || [], src = pp.timers;
+      if (want.length && want.indexOf('*') < 0) {        // this page's timers, in its order
+        src = [];
+        want.forEach(function (w) {
+          pp.timers.forEach(function (t) { if (key(t.name) === key(w)) src.push(t); });
+        });
+      }
+      for (var i = 0; i < src.length; i++) {
+        var t = src[i];
+        list.push({ name: t.name, seconds: displaySeconds(t), state: t.state, type: t.type,
+                    stale: (t.state === 'running' || t.state === 'overrunning') && performance.now() - ppRecv > 2500 });
+      }
+      if (V().showVideoCountdown && pp.videoCountdown > 0) list.push({ name: 'Video Remaining', seconds: pp.videoCountdown, state: 'running', type: 'countdown' });
+    }
+    var svc = serviceCountdownCard();
+    if (svc) list.push(svc);
+
+    var sig = list.map(function (t) { return t.name; }).join('|') + (pp && pp.connected ? '' : '!');
+    if (sig !== timerSig) {
+      timerSig = sig;
+      if (!list.length) {
+        timersEl.innerHTML = '<div class="empty">' + (pp && !pp.connected
+          ? 'Waiting for ProPresenter…' : 'No timers configured in ProPresenter') + '</div>';
+        return;
+      }
+      timersEl.innerHTML = list.map(function (t) {
+        return '<div class="timer"><div class="label"><span class="dot"></span><span>' + esc(t.name) +
+               '</span></div><div class="value">--:--</div></div>';
+      }).join('');
+    }
+    var cards = timersEl.querySelectorAll('.timer');
+    for (var j = 0; j < list.length && j < cards.length; j++) {
+      var tt = list[j], c = cards[j], s = tt.seconds;
+      var cls = 'timer ' + (tt.state === 'overrunning' ? 'running' : tt.state || '');
+      if (tt.type !== 'elapsed' && s != null && s < 0) cls += ' over';
+      else if (tt.type !== 'elapsed' && s != null && s <= cfg.warnSeconds && tt.state === 'running' && !tt.native) cls += ' warn';
+      if (tt.stale) cls += ' stale';
+      if (tt.native) cls += ' native';
+      if (c.className !== cls) c.className = cls;
+      var v = c.lastChild, txt = fmt(s);
+      if (v.textContent !== txt) v.textContent = txt;
+    }
+  }
+
+  // ------------------------------------------------------------ clock
+  function renderClock() {
+    var d = new Date(now());
+    var h = d.getHours(), ap = h >= 12 ? 'PM' : 'AM';
+    $('clock').innerHTML = (h % 12 || 12) + ':' + pad(d.getMinutes()) + '<small>:' + pad(d.getSeconds()) + ' ' + ap + '</small>';
+    $('date').textContent = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  }
+
+  // ------------------------------------------------------------ order of service
+  function renderItems() {
+    var el = $('items');
+    if (!pco || !pco.items) { el.innerHTML = '<li class="empty-note">' + esc(pco && pco.error || 'Loading plan…') + '</li>'; return; }
+    if (!pco.items.length) { el.innerHTML = '<li class="empty-note">This plan has no items yet</li>'; return; }
+    var cur = live.currentItemId, curIdx = -1, nextIdx = -1, i;
+    for (i = 0; i < pco.items.length; i++) if (pco.items[i].id === cur) curIdx = i;
+    if (curIdx >= 0) for (i = curIdx + 1; i < pco.items.length; i++) if (pco.items[i].type !== 'header') { nextIdx = i; break; }
+    $('liveBadge').className = curIdx >= 0 ? 'badge' : 'badge hidden';
+
+    el.innerHTML = pco.items.map(function (it, idx) {
+      if (it.type === 'header') return '<li class="header"><span class="t">' + esc(it.title) + '</span></li>';
+      var cls = [];
+      if (it.position === 'pre' || it.position === 'post') cls.push('prepost');
+      if (curIdx >= 0 && idx < curIdx) cls.push('done');
+      if (idx === curIdx) cls.push('current');
+      if (idx === nextIdx) cls.push('next');
+      var tag = idx === curIdx ? '<span class="tag">NOW</span>' : idx === nextIdx ? '<span class="tag">NEXT</span>' : '';
+      return '<li class="' + cls.join(' ') + '"><span class="t">' + tag + esc(it.title) +
+        (it.description ? '<span class="d">' + esc(it.description) + '</span>' : '') + '</span>' +
+        '<span>' + (it.key ? '<span class="k">' + esc(it.key) + '</span>' : '') + '</span>' +
+        '<span class="len">' + fmtLen(it.length) + '</span>' + renderItemNotes(pageNotes(it.notes)) + '</li>';
+    }).join('');
+
+    // Live: keep the live item in view (about a third of the way down).
+    // Not live: leave the position alone so the auto-scroll keeps going through the full plan.
+    var wrap = $('itemsWrap'), curEl = el.querySelector('.current');
+    itemsLive = !!curEl;
+    if (curEl) wrap.scrollTop = Math.max(0, curEl.offsetTop - wrap.clientHeight / 3);
+  }
+  var itemsLive = false;
+
+  // This page's item notes: its categories, in its order ([] = all categories)
+  function pageNotes(notes) {
+    var v = V();
+    if (!v.itemNotes || !notes) return [];
+    var cats = lowerList(v.itemNoteCategories);
+    if (!cats.length || cats.indexOf('*') >= 0) return notes;
+    return notes.filter(function (n) { return cats.indexOf(key(n.category)) >= 0; })
+      .sort(function (a, b) { return cats.indexOf(key(a.category)) - cats.indexOf(key(b.category)); });
+  }
+  // Names are compared loosely: capital letters, spaces and punctuation don't matter ("Vocals " = "vocals")
+  function key(x) { var s = String(x == null ? '' : x).trim(); return s === '*' ? '*' : s.toLowerCase().replace(/[\s\-_.,:;'"\u2019()\/&]+/g, ''); }
+  function lowerList(l) { return (l || []).map(key); }
+
+  // Item notes from Planning Center; nothing is shown for items without notes
+  function renderItemNotes(notes) {
+    if (!notes || !notes.length) return '';
+    return '<div class="notes">' + notes.map(function (n) {
+      return '<div class="note">' + (n.category ? '<span class="cat">' + esc(n.category) + '</span>' : '') +
+             '<span class="txt">' + esc(n.content) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  // ------------------------------------------------------------ team + mics
+  function renderTeams() {
+    var el = $('teams'), v = V();
+    var want = lowerList(v.teams), all = !want.length || want.indexOf('*') >= 0;
+    var teams = pco && pco.teams && pco.teams.filter(function (t) {
+      var n = key(t.name);
+      return all ? n !== key(pco.hideTeam) : want.indexOf(n) >= 0;
+    });
+    if (teams && !all) teams.sort(function (a, b) { return want.indexOf(key(a.name)) - want.indexOf(key(b.name)); });
+    var th = document.querySelector('.panel.team h2');
+    var ttl = v.teamTitle || (!all && v.teams.length === 1 ? v.teams[0] + ' Team' : 'Scheduled');
+    if (th && th.textContent !== ttl) th.textContent = ttl;
+    renderCamNotes();
+    if (!teams) { el.innerHTML = ''; return; }
+    if (!teams.length) { el.innerHTML = '<div class="empty-note">No one scheduled yet' + (all ? '' : ' on ' + esc(v.teams.join(', '))) + '</div>'; return; }
+    el.innerHTML = teams.map(function (t) {
+      return '<div class="team-block"><h3>' + esc(t.name) + '</h3>' + t.members.map(function (m) {
+        return '<div class="row"><span class="pos">' + esc(m.position) + '</span><span class="who' +
+          (m.status === 'U' ? ' unconfirmed' : '') + '">' + esc(m.name) + '</span></div>';
+      }).join('') + '</div>';
+    }).join('');
+  }
+
+  // This page's plan notes (e.g. Cameras on the video page), above the team. Hidden when the plan has none.
+  function pagePlanNotes() {
+    var cats = lowerList(V().planNoteCategories), all = cats.indexOf('*') >= 0;
+    if (!cats.length || !pco || !pco.planNotes) return [];
+    var mic = key(cfg.micNoteCategory);
+    return pco.planNotes.filter(function (n) {
+      var c = key(n.category);
+      // "all" leaves out the Mic Assignments note, which already has its own panel
+      return all ? !(mic && c === mic) : cats.indexOf(c) >= 0;
+    }).sort(function (a, b) {
+      return all ? 0 : cats.indexOf(key(a.category)) - cats.indexOf(key(b.category));
+    });
+  }
+  function renderCamNotes() {
+    var notes = pagePlanNotes();
+    var h = document.querySelector('.panel.camnotes h2');
+    if (h && h.textContent !== (V().planNotesTitle || 'Plan Notes')) h.textContent = V().planNotesTitle || 'Plan Notes';
+    applyLayout();
+    var showCat = notes.some(function (n) { return n.category !== notes[0].category; });
+    var html = notes.map(function (n) {
+      return '<div class="cam-note">' + (showCat ? '<div class="cam-cat">' + esc(n.category) + '</div>' : '') +
+             '<div class="cam-text">' + esc(n.content) + '</div></div>';
+    }).join('');
+    if ($('camNotes').innerHTML !== html) $('camNotes').innerHTML = html;
+  }
+
+  function renderMics() {
+    applyLayout();
+    var el = $('mics');
+    var mics = (pco && pco.mics) || [];
+    var chans = (shure && shure.channels) || [];
+    var used = {}, html = '';
+
+    if (!mics.length) html += '<div class="empty-note">' + (pco ? 'No mic assignments in this plan' : '') + '</div>';
+    html += mics.map(function (m) {
+      var c = shureFor(m.label, used);
+      if (c) used[c.id] = true;
+      return micRow(m.label, m.name, c);
+    }).join('');
+
+    var rest = chans.filter(function (c) { return !used[c.id]; });
+    if (cfg.shureShowUnassigned && rest.length) {
+      html += '<h3 class="mic-sub">Other wireless</h3>' + rest.map(function (c) {
+        return micRow(c.name, c.txOn ? 'Not assigned' : '', c, true);
+      }).join('');
+    }
+    if (shure && shure.receivers) {
+      var down = shure.receivers.filter(function (r) { return !r.connected; });
+      if (down.length) html += '<div class="mic-warn">Can\u2019t reach receiver ' + down.map(function (r) { return esc(r.host); }).join(', ') + '</div>';
+    }
+    el.innerHTML = html;
+  }
+
+  // ------------------------------------------------------------ Shure battery + RF
+  function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function shureFor(label, used) {
+    if (!shure || !shure.channels || !label) return null;
+    var map = cfg.shureMap || {}, want = null, k;
+    for (k in map) if (norm(k) === norm(label)) want = String(map[k]);
+    for (var i = 0; i < shure.channels.length; i++) {
+      var c = shure.channels[i];
+      if (used[c.id]) continue;
+      if (want ? (c.id === want || norm(c.name) === norm(want)) : norm(c.name) === norm(label)) return c;
+    }
+    return null;
+  }
+  function fmtRun(min) {
+    if (min == null) return '';
+    var h = Math.floor(min / 60), m = min % 60;
+    return h ? h + 'h ' + pad(m) + 'm' : m + 'm';
+  }
+  function micRow(label, name, c, unassigned) {
+    var cls = 'mic' + (unassigned ? ' unassigned' : ''), meters = '';
+    if (c) {
+      if (!c.online) meters = '<span class="txoff">NO RX</span>';
+      else if (!c.txOn) { meters = '<span class="txoff">OFF</span>'; cls += ' off'; }
+      else {
+        var bars = '', b = c.battBars, lvl = b == null ? '' : b <= cfg.lowBatteryBars ? ' low' : b <= 2 ? ' mid' : ' good';
+        if (b != null && b <= cfg.lowBatteryBars) cls += ' lowbatt';
+        for (var i = 1; i <= 5; i++) bars += '<i' + (b != null && i <= b ? ' class="on"' : '') + '></i>';
+        var rf = '';
+        for (var j = 1; j <= 5; j++) rf += '<i' + (j <= c.rfBars ? ' class="on"' : '') + '></i>';
+        var run = c.battMinutes != null ? fmtRun(c.battMinutes) : c.battCharge != null ? c.battCharge + '%' : '';
+        meters = '<span class="rf' + (c.rfBars <= 1 ? ' weak' : '') + '">' + rf + '</span>' +
+                 '<span class="batt' + lvl + '">' + bars + '</span>' +
+                 (run ? '<span class="run">' + esc(run) + '</span>' : '');
+      }
+    }
+    return '<div class="' + cls + '">' + (label ? '<span class="ch">' + esc(label) + '</span>' : '') +
+           '<span class="mic-body"><span class="nm">' + esc(name) + '</span>' +
+           (meters ? '<span class="meters">' + meters + '</span>' : '') + '</span></div>';
+  }
+
+  // Slowly scroll panels whose content is taller than the screen, pausing at each end.
+  // opts.enabled(): return false to stop scrolling (e.g. while following the live item)
+  // opts.upSpeed: how much faster to scroll back to the top
+  function autoScroll(wrap, opts) {
+    opts = opts || {};
+    var dir = 1, pause = 200, pos = 0, wasEnabled = true;
+    setInterval(function () {
+      var enabled = !opts.enabled || opts.enabled();
+      if (!enabled) { wasEnabled = false; return; }
+      if (!wasEnabled) { wasEnabled = true; pos = wrap.scrollTop; dir = 1; pause = 100; }
+      var max = wrap.scrollHeight - wrap.clientHeight;
+      if (max <= 2) { pos = 0; wrap.scrollTop = 0; return; }
+      if (pause > 0) { pause--; return; }
+      // Track position as a fraction: some TV browsers ignore 1px scroll steps
+      if (Math.abs(wrap.scrollTop - pos) > 4) pos = wrap.scrollTop;
+      pos += dir > 0 ? 1 : -(opts.upSpeed || 1);
+      if (pos >= max) { pos = max; dir = -1; pause = 160; }
+      else if (pos <= 0) { pos = 0; dir = 1; pause = 200; }
+      wrap.scrollTop = pos;
+    }, 40);
+  }
+
+  // ------------------------------------------------------------ header + status
+  // ------------------------------------------------------------ views + ProdCom transcript
+  // /production (or ?view=production) is the production-booth layout.
+  // ?transcript=1 / ?transcript=0 turns the transcript on/off for one TV, overriding config.json.
+  var QS = {};
+  location.search.replace(/^\?/, '').split('&').forEach(function (p) {
+    if (!p) return;
+    var kv = p.split('=');
+    QS[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || '');
+  });
+  // Which page this TV is showing: /sound, /media, /lighting, /video, /producer ... ; "/" is the worship dashboard
+  var PATH = location.pathname.replace(/\/+$/, '').replace(/^\//, '').toLowerCase();
+  var VIEW = QS.view ? String(QS.view).toLowerCase() : (PATH || 'worship');
+  // Until /api/config arrives, behave like the worship dashboard
+  var FALLBACK_VIEW = { title: '', showOrder: true, itemNotes: true, itemNoteCategories: [], showTeam: true, teams: [],
+    planNoteCategories: [], showMics: true, transcript: false, transcriptChannels: [], spl: false, timers: [],
+    showVideoCountdown: true, showServiceCountdown: true, showStageMessage: true, showPlanTimes: true };
+  function V() {
+    var name = (cfg.aliases && cfg.aliases[VIEW]) || VIEW;
+    return (cfg.views && (cfg.views[name] || cfg.views.worship)) || FALLBACK_VIEW;
+  }
+
+  function toggleClass(el, cls, on) {
+    if (!el) return;
+    var list = (' ' + el.className + ' ').replace(' ' + cls + ' ', ' ');
+    el.className = (on ? list + cls : list).replace(/\s+/g, ' ').replace(/^ | $/g, '');
+  }
+  // Transcript: false, "strip" (along the bottom) or "panel" (big left column). ?transcript=1/0 overrides for one TV.
+  function txMode() {
+    if (!cfg.prodcomEnabled || QS.transcript === '0') return false;
+    if (QS.transcript === '1') return V().transcript || 'strip';
+    return V().transcript || false;
+  }
+  function txVisible() { return !!txMode(); }
+  // SPL boxes: per page; ?spl=1 / ?spl=0 overrides for one TV
+  function splVisible() {
+    if (!cfg.splEnabled || QS.spl === '0') return false;
+    return QS.spl === '1' || !!V().spl;
+  }
+
+  // Lay out the panels this page uses: [transcript panel] [order of service] [plan notes over team] [mics],
+  // with an optional transcript strip across the bottom
+  var layoutSig = '';
+  function applyLayout() {
+    var v = V(), mode = txMode();
+    var showOrder = v.showOrder !== false, showTeam = v.showTeam !== false;
+    var showNotes = pagePlanNotes().length > 0, showMics = cfg.showMics && v.showMics;
+    if (!showOrder && !showTeam && !showNotes && !showMics && mode !== 'panel') showOrder = true;
+    var sig = [VIEW, mode, showOrder, showTeam, showNotes, showMics, splVisible(), cfg.prodcomDashboardLines].join('|');
+    if (sig === layoutSig) return;
+    layoutSig = sig;
+
+    var grid = document.querySelector('.grid');
+    var P = { tx: $('txPanel'), oos: document.querySelector('.panel.oos'), notes: $('camPanel'),
+              team: document.querySelector('.panel.team'), mics: $('micPanel') };
+    var cols = [], stacked = showNotes && showTeam;
+    if (mode === 'panel') cols.push(['tx', '1.7fr']);
+    if (showOrder) cols.push(['oos', '1.4fr']);
+    if (showNotes || showTeam) cols.push(['side', '1fr']);
+    if (showMics) cols.push(['mics', '0.9fr']);
+    var mainRows = stacked ? 2 : 1;
+    grid.style.gridTemplateColumns = cols.map(function (c) { return c[1]; }).join(' ');
+    grid.style.gridTemplateRows = (stacked ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)') + (mode === 'strip' ? ' auto' : '');
+    var place = function (el, col, row, rowSpan) {
+      el.style.gridColumn = col;
+      el.style.gridRow = row + (rowSpan > 1 ? ' / span ' + rowSpan : '');
+      toggleClass(el, 'hidden', false);
+    };
+    for (var k in P) toggleClass(P[k], 'hidden', true);
+    cols.forEach(function (c, i) {
+      var col = String(i + 1);
+      if (c[0] === 'side') {
+        if (showNotes) place(P.notes, col, '1', stacked ? 1 : mainRows);
+        if (showTeam) place(P.team, col, stacked ? '2' : '1', 1);
+      } else place(P[c[0]], col, '1', mainRows);
+    });
+    toggleClass(P.notes, 'alone', showNotes && !showTeam);
+    if (mode === 'strip') { P.tx.style.gridColumn = '1 / -1'; P.tx.style.gridRow = String(mainRows + 1); toggleClass(P.tx, 'hidden', false); }
+    toggleClass(document.body, 'tx-strip', mode === 'strip');
+    toggleClass(document.body, 'tx-panel', mode === 'panel');
+    toggleClass($('splRow'), 'hidden', !splVisible());
+    toggleClass(document.body, 'with-spl', splVisible());
+    document.documentElement.style.setProperty('--tx-lines', v.transcriptLines || cfg.prodcomDashboardLines || 4);
+  }
+
+  function safeColor(c) { return /^#[0-9a-fA-F]{3,8}$/.test(c || '') ? c : null; }
+  function hhmmss(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    var h = d.getHours() % 12 || 12;
+    return h + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  // Escape text, then color any ProdCom highlight keywords inside it
+  function highlight(text, channelId) {
+    var kws = ((prodcom && prodcom.highlights) || []).filter(function (k) { return !k.channelId || k.channelId === channelId; });
+    if (!kws.length) return esc(text);
+    var colors = {};
+    var re = new RegExp('(' + kws.map(function (k) {
+      colors[k.text.toLowerCase()] = safeColor(k.color);
+      return k.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('|') + ')', 'gi');
+    return text.split(re).map(function (part, i) {
+      if (i % 2 === 0) return esc(part);
+      var c = colors[part.toLowerCase()];
+      return '<mark' + (c ? ' style="color:' + c + ';border-color:' + c + '"' : '') + '>' + esc(part) + '</mark>';
+    }).join('');
+  }
+
+  var txSig = '';
+  function renderTranscript() {
+    applyLayout();
+    if (!txVisible()) return;
+    var st = $('txState');
+    if (!prodcom) { st.textContent = ''; $('tx').innerHTML = '<div class="empty-note">Waiting for ProdCom…</div>'; return; }
+    st.className = 'tx-state ' + (prodcom.connected ? 'ok' : 'bad');
+    st.textContent = prodcom.connected ? 'LIVE' : 'NOT CONNECTED';
+    var colors = {};
+    (prodcom.channels || []).forEach(function (c) { colors[c.id] = safeColor(c.color); });
+    var v = V(), chans = lowerList(v.transcriptChannels), allCh = !chans.length || chans.indexOf('*') >= 0;
+    var limit = v.transcriptLines || (txMode() === 'panel' ? (cfg.prodcomProductionLines || 60) : (cfg.prodcomDashboardLines || 4));
+    var list = (prodcom.entries || []).filter(function (e) {
+      return allCh || chans.indexOf(key(e.channel)) >= 0 || chans.indexOf(key(e.channelId)) >= 0;
+    }).slice(-limit);
+    var html = list.length ? list.map(function (e) {
+      var c = colors[e.channelId];
+      var tag = e.source === 'typed' ? '<span class="tx-src">typed</span>' : e.source === 'automation' ? '<span class="tx-src">auto</span>' : '';
+      return '<div class="tx-line' + (e.inProgress ? ' live' : '') + '">' +
+        '<span class="tx-time">' + hhmmss(e.date) + '</span>' +
+        '<span class="tx-ch"' + (c ? ' style="color:' + c + ';border-color:' + c + '"' : '') + '>' + esc(e.channel || '—') + '</span>' +
+        '<span class="tx-text">' + tag + highlight(e.text, e.channelId) +
+        (e.translated ? '<span class="tx-tr">' + esc(e.translated) + '</span>' : '') + '</span></div>';
+    }).join('') : '<div class="empty-note">' + (prodcom.connected ? 'No transcript yet' : esc(prodcom.error || 'ProdCom is not reachable')) + '</div>';
+    if (html === txSig) return;
+    txSig = html;
+    $('tx').innerHTML = html;
+    var wrap = $('txWrap');
+    wrap.scrollTop = wrap.scrollHeight;     // newest line always at the bottom
+  }
+
+  // ------------------------------------------------------------ SPL meter
+  var splSig = '';
+  function renderSpl() {
+    applyLayout();
+    if (!splVisible() || !spl) return;
+    var st = $('splStatus');
+    var stTxt = !spl.ok ? (spl.error || 'No audio') : spl.clipping ? 'INPUT CLIPPING' : spl.uncalibrated ? 'NOT CALIBRATED' : 'LIVE';
+    st.textContent = stTxt;
+    st.className = 'spl-status ' + (!spl.ok ? 'bad' : spl.clipping ? 'clip' : spl.uncalibrated ? 'uncal' : 'ok');
+    st.title = stTxt;
+    var boxes = (V().ownSplBoxes && spl.views && spl.views[(cfg.aliases && cfg.aliases[VIEW]) || VIEW]) || spl.boxes || [];
+    var sig = boxes.map(function (b) { return b.title + '|' + b.code + '|' + b.limit; }).join(';') + (spl.uncalibrated ? '|u' : '');
+    var wrap = $('splBoxes');
+    if (sig !== splSig) {
+      splSig = sig;
+      wrap.innerHTML = boxes.map(function (b) {
+        return '<div class="spl-box"><div class="spl-top"><span class="spl-title">' + esc(b.title) + '</span>' +
+          '<span class="spl-code">' + esc(b.code) + '</span></div>' +
+          '<div class="spl-val"><span class="v">--</span><span class="u">' + (spl.uncalibrated ? 'dBFS' : 'dB') + '</span></div>' +
+          '<div class="spl-bar"><i class="fill"></i>' + (b.limit && !spl.uncalibrated ? '<i class="lim"></i>' : '') + '</div>' +
+          '<div class="spl-foot"><span>' + (spl.uncalibrated ? 'Set calibration to use limits' : b.limit ? 'Limit ' + esc(b.limit) : 'No limit') + '</span><span class="fillnote"></span></div></div>';
+      }).join('');
+    }
+    var els = wrap.querySelectorAll('.spl-box');
+    for (var i = 0; i < boxes.length && i < els.length; i++) {
+      var b = boxes[i], el = els[i];
+      var cls = 'spl-box ' + b.state;
+      if (el.className !== cls) el.className = cls;
+      el.querySelector('.v').textContent = b.db == null ? '--' : b.db.toFixed(1);
+      // Before calibration readings are dBFS (0 = digital full scale), so use a -80..0 scale
+      var lo = spl.uncalibrated ? -80 : 50, hi = spl.uncalibrated ? 0 : Math.max((b.limit || 100) + 10, 70);
+      var pct = function (v) { return Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)); };
+      el.querySelector('.fill').style.width = (b.db == null ? 0 : pct(b.db)) + '%';
+      var lim = el.querySelector('.lim');
+      if (lim) lim.style.left = pct(b.limit) + '%';
+      var note = (b.type === 'leq' || b.type === 'max') && b.filled < 1 && b.db != null
+        ? 'filling ' + Math.floor(b.filled * b.minutes) + ' of ' + b.minutes + ' min' : '';
+      var fn = el.querySelector('.fillnote');
+      if (fn.textContent !== note) fn.textContent = note;
+    }
+  }
+
+  // ------------------------------------------------------------ stage message
+  // Short messages sit still and centered. Long ones scroll: pause at the start,
+  // scroll to the end, pause, jump back, repeat.
+  var smText = null, smInner = null, smPhase = 'hold', smPhaseAt = 0, smPos = 0, smLast = 0;
+  function setStageMessage(msg) {
+    msg = String(msg || '').replace(/\s+/g, ' ').trim();
+    if (msg === smText) return;          // same message: don't restart the scroll
+    smText = msg;
+    var sm = $('stageMsg');
+    if (!msg) { sm.className = 'stage-msg hidden'; sm.innerHTML = ''; smInner = null; return; }
+    sm.className = 'stage-msg';
+    sm.innerHTML = '<span class="stage-clip"><span class="stage-inner"></span></span>';
+    smInner = sm.firstChild.firstChild;
+    smInner.textContent = msg;
+    smPhase = 'hold'; smPhaseAt = performance.now(); smPos = 0;
+  }
+  function stepStageMessage() {
+    if (!smInner) return;
+    var sm = $('stageMsg');
+    var room = smInner.parentNode.clientWidth;
+    var overflow = smInner.offsetWidth - room;
+    var t = performance.now(), dt = Math.min((t - smLast) / 1000, 0.1);
+    smLast = t;
+    if (overflow <= 1) {
+      if (sm.className !== 'stage-msg') { sm.className = 'stage-msg'; smInner.style.transform = ''; }
+      return;
+    }
+    if (sm.className !== 'stage-msg scrolling') sm.className = 'stage-msg scrolling';
+    var speed = sm.clientHeight * 2.2;   // pixels per second, scales with screen size
+    if (smPhase === 'hold' && t - smPhaseAt > 2500) { smPhase = 'move'; }
+    else if (smPhase === 'move') {
+      smPos += speed * dt;
+      if (smPos >= overflow) { smPos = overflow; smPhase = 'end'; smPhaseAt = t; }
+    } else if (smPhase === 'end' && t - smPhaseAt > 2500) { smPos = 0; smPhase = 'hold'; smPhaseAt = t; }
+    smInner.style.transform = 'translateX(' + (-smPos) + 'px)';
+  }
+  setInterval(stepStageMessage, 33);
+
+  // Plan times in the header: rehearsals, services, other. Past = dimmed, happening now = NOW, next = NEXT
+  var ptSig = '';
+  function renderPlanTimes() {
+    var el = $('planTimes');
+    var list = (V().showPlanTimes && pco && pco.planTimes) || [];
+    if (!list.length) { if (ptSig !== '') { ptSig = ''; el.innerHTML = ''; } return; }
+    var n = now(), today = new Date(n).toDateString(), nextIdx = -1, i;
+    var state = list.map(function (t) {
+      var s = Date.parse(t.startsAt), e = t.endsAt ? Date.parse(t.endsAt) : s + 60 * 60e3;
+      return n >= e ? 'past' : n >= s ? 'now' : 'future';
+    });
+    // Busy day: keep only the most recent finished time so the upcoming ones always fit
+    if (list.length > 5) {
+      var lastPast = state.lastIndexOf('past');
+      var keep = list.map(function (t, k) { return state[k] !== 'past' || k === lastPast; });
+      list = list.filter(function (t, k) { return keep[k]; });
+      state = state.filter(function (x, k) { return keep[k]; });
+    }
+    for (i = 0; i < list.length; i++) if (state[i] === 'future') { nextIdx = i; break; }
+    var html = list.map(function (t, idx) {
+      var d = new Date(Date.parse(t.startsAt));
+      var hh = d.getHours() % 12 || 12, time = hh + ':' + pad(d.getMinutes()) + ' ' + (d.getHours() >= 12 ? 'PM' : 'AM');
+      var day = d.toDateString() === today ? '' : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ';
+      var label = t.name || (t.type === 'rehearsal' ? 'Rehearsal' : t.type === 'service' ? 'Service' : 'Other');
+      var st = state[idx] === 'now' ? 'now' : idx === nextIdx ? 'next' : state[idx];
+      var tag = st === 'now' ? '<span class="pt-tag">NOW</span>' : st === 'next' ? '<span class="pt-tag">NEXT</span>' : '';
+      return '<span class="pt ' + esc(t.type) + ' ' + st + '">' + tag + '<span class="pt-label">' + esc(label) + '</span>' +
+             '<span class="pt-time">' + esc(day + time) + '</span></span>';
+    }).join('');
+    if (html !== ptSig) { ptSig = html; el.innerHTML = html; }
+  }
+  setInterval(renderPlanTimes, 15000);   // keep NOW / NEXT current as the morning goes on
+
+  function renderHeader() {
+    var ttl = V().title ? cfg.title + ' \u2014 ' + V().title : cfg.title;
+    $('title').textContent = ttl;
+    document.title = ttl;
+    var p = pco && pco.plan;
+    $('planTitle').textContent = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
+    renderPlanTimes();
+    setStageMessage(V().showStageMessage && pp && pp.connected && pp.stageMessage ? pp.stageMessage : '');
+  }
+
+  function renderStatus() {
+    var srvOk = Date.now() - lastTick < 15000;
+    $('stSrv').className = 'pill ' + (srvOk ? 'ok' : 'bad');
+    $('stPP').className = 'pill ' + (pp ? (pp.connected ? 'ok' : 'bad') : '');
+    $('stPCO').className = 'pill ' + (pco ? (pco.ok ? 'ok' : 'bad') : '');
+    $('stPC').className = 'pill ' + (!txVisible() ? 'hidden' : prodcom ? (prodcom.connected ? 'ok' : 'bad') : '');
+    $('stSPL').className = 'pill ' + (!splVisible() ? 'hidden' : spl ? (spl.ok ? 'ok' : 'bad') : '');
+    var m = !srvOk ? 'Lost connection to dashboard server — reconnecting…'
+          : pp && !pp.connected ? 'ProPresenter: ' + (pp.error || 'not reachable')
+          : pco && !pco.ok ? (pco.error || 'Planning Center error') : '';
+    $('stMsg').textContent = m;
+  }
+
+  // ------------------------------------------------------------ data in
+  function onTick(d) {
+    lastTick = Date.now();
+    clockOffset = d.now - Date.now();
+    if (build && d.build !== build) location.reload();   // server was updated
+    build = d.build;
+  }
+  function onPP(d) { pp = d; ppRecv = performance.now(); renderHeader(); }
+  function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); }
+  function onLive(d) { live = d; renderItems(); }
+  function onShure(d) { shure = d; renderMics(); }
+  function onProdcom(d) { prodcom = d; renderTranscript(); }
+  function onSpl(d) { spl = d; renderSpl(); }
+
+  function connect() {
+    if (window.EventSource) {
+      var es = new EventSource('/events');
+      es.addEventListener('tick', function (e) { onTick(JSON.parse(e.data)); });
+      es.addEventListener('pp', function (e) { onPP(JSON.parse(e.data)); });
+      es.addEventListener('pco', function (e) { onPCO(JSON.parse(e.data)); });
+      es.addEventListener('live', function (e) { onLive(JSON.parse(e.data)); });
+      es.addEventListener('shure', function (e) { onShure(JSON.parse(e.data)); });
+      es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
+      es.addEventListener('spl', function (e) { onSpl(JSON.parse(e.data)); });
+    } else {
+      // Very old browsers: poll instead
+      var lastPP = '', lastPCO = '', lastLive = '', lastShure = '', lastPC = '', lastSpl = '';
+      setInterval(function () {
+        var x = new XMLHttpRequest();
+        x.open('GET', '/api/state');
+        x.onload = function () {
+          var s = JSON.parse(x.responseText);
+          onTick(s.tick);
+          var a = JSON.stringify(s.pp); if (s.pp && a !== lastPP) { lastPP = a; onPP(s.pp); }
+          var b = JSON.stringify(s.pco); if (s.pco && b !== lastPCO) { lastPCO = b; onPCO(s.pco); }
+          var c = JSON.stringify(s.live); if (s.live && c !== lastLive) { lastLive = c; onLive(s.live); }
+          var d = JSON.stringify(s.shure); if (s.shure && d !== lastShure) { lastShure = d; onShure(s.shure); }
+          var f = JSON.stringify(s.prodcom); if (s.prodcom && f !== lastPC) { lastPC = f; onProdcom(s.prodcom); }
+          var g = JSON.stringify(s.spl); if (s.spl && g !== lastSpl) { lastSpl = g; onSpl(s.spl); }
+        };
+        x.send();
+      }, 500);
+    }
+  }
+
+  var x = new XMLHttpRequest();
+  x.open('GET', '/api/config');
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); };
+  x.send();
+
+  connect();
+  autoScroll($('itemsWrap'), { enabled: function () { return !itemsLive; }, upSpeed: 6 });
+  autoScroll($('teamsWrap'));
+  autoScroll($('camWrap'));
+  autoScroll($('micsWrap'));
+  setInterval(function () { renderClock(); renderTimers(); renderStatus(); }, 200);
+  applyLayout(); renderClock(); renderTimers(); renderItems();
+
+  // Mouse pointer: visible while it moves, hidden after 3 seconds without movement
+  var idleTimer = null;
+  function wakeCursor() {
+    toggleClass(document.body, 'idle-cursor', false);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () { toggleClass(document.body, 'idle-cursor', true); }, 3000);
+  }
+  ['mousemove', 'mousedown', 'wheel', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, wakeCursor, { passive: true }); });
+  wakeCursor();
+
+  // Fresh page every night at 3am keeps long-running TV browsers healthy
+  var loadedAt = Date.now();
+  setInterval(function () { var d = new Date(); if (d.getHours() === 3 && Date.now() - loadedAt > 3600e3) location.reload(); }, 60000);
+})();

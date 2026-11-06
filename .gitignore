@@ -1,0 +1,12 @@
+# Your real settings: contains the Planning Center secret and other keys. Never commit it.
+config.json
+config.json.bak*
+*.bak
+
+# Generated or local files
+preview*.png
+*.zip
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

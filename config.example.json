@@ -1,0 +1,142 @@
+{
+  "port": 8080,
+  "title": "Worship Dashboard",
+  "showServiceCountdown": true,
+
+  "propresenter": {
+    "host": "127.0.0.1",
+    "port": 1025,
+    "pollMs": 500,
+    "timers": [],
+    "hideStopped": false,
+    "warnSeconds": 60,
+    "showVideoCountdown": true,
+    "showStageMessage": true
+  },
+
+  "pco": {
+    "appId": "PASTE_APPLICATION_ID_HERE",
+    "secret": "PASTE_SECRET_HERE",
+    "serviceTypeId": "",
+    "planId": "",
+    "serviceTypeIds": [],
+    "planIds": [],
+    "planPollMinutes": 60,
+    "holdHours": 3,
+    "refreshSeconds": 60,
+    "liveRefreshSeconds": 5,
+    "teams": [],
+    "hideDeclined": true,
+    "showItemNotes": true,
+    "itemNoteCategories": []
+  },
+
+  "mics": {
+    "source": "team",
+    "team": "Mics",
+    "positionPattern": "(mic|handheld|lav|headset|hh)",
+    "noteCategory": "Mic Assignments",
+    "hideMicTeamFromScheduled": true
+  },
+
+  "shure": {
+    "receivers": [],
+    "pollSeconds": 3,
+    "map": {},
+    "showUnassigned": true,
+    "lowBatteryBars": 1
+  },
+
+  "prodcom": {
+    "enabled": false,
+    "host": "127.0.0.1",
+    "port": 24480,
+    "apiKey": "",
+    "channels": [],
+    "showOnDashboard": false,
+    "dashboardLines": 4,
+    "productionLines": 60
+  },
+
+  "spl": {
+    "enabled": false,
+    "ffmpegPath": "ffmpeg",
+    "device": "",
+    "channel": 1,
+    "calibration": 0,
+    "warnMargin": 3,
+    "showOnDashboard": false,
+    "boxes": [
+      { "type": "fast", "weighting": "A", "limit": 100 },
+      { "type": "slow", "weighting": "C", "limit": 105 },
+      { "type": "leq", "weighting": "A", "minutes": 15, "limit": 96 }
+    ]
+  },
+
+  "views": {
+    "worship": {
+      "planNoteCategories": ["*"],
+      "planNotesTitle": "Plan Notes"
+    },
+
+    "sound": {
+      "itemNoteCategories": ["Audio", "Sound"],
+      "teams": ["Band", "Audio", "Sound"],
+      "teamTitle": "Sound Team",
+      "planNoteCategories": ["Audio", "Sound"],
+      "planNotesTitle": "Audio Notes",
+      "showMics": true,
+      "spl": true,
+      "transcript": false,
+      "transcriptChannels": [],
+      "timers": []
+    },
+
+    "media": {
+      "itemNoteCategories": ["Media", "Slides", "Lyrics", "ProPresenter"],
+      "teams": ["Media", "ProPresenter"],
+      "teamTitle": "Media Team",
+      "planNoteCategories": ["Media"],
+      "planNotesTitle": "Media Notes",
+      "showMics": false,
+      "spl": false,
+      "transcript": false,
+      "timers": []
+    },
+
+    "lighting": {
+      "itemNoteCategories": ["Lighting", "Lights"],
+      "teams": ["Lighting"],
+      "teamTitle": "Lighting Team",
+      "planNoteCategories": ["Lighting"],
+      "planNotesTitle": "Lighting Notes",
+      "showMics": false,
+      "spl": false,
+      "transcript": false,
+      "timers": []
+    },
+
+    "video": {
+      "itemNoteCategories": ["Cameras"],
+      "teams": ["Video"],
+      "teamTitle": "Video Team",
+      "planNoteCategories": ["Cameras"],
+      "planNotesTitle": "Camera Notes",
+      "showMics": false,
+      "spl": false,
+      "transcript": false,
+      "timers": []
+    },
+
+    "producer": {
+      "itemNoteCategories": [],
+      "showTeam": false,
+      "planNoteCategories": [],
+      "showMics": true,
+      "spl": true,
+      "transcript": "panel",
+      "transcriptChannels": [],
+      "timers": []
+    }
+  }
+}

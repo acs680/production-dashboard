@@ -1,0 +1,278 @@
+# Worship Dashboard
+
+One full-screen page for the TVs. It replaces the separate browser windows and the NDI clock feed:
+
+- **Countdown clocks** come straight from ProPresenter's network API. The TV draws the numbers itself,
+  so there is no video stream over wifi. If wifi drops for a few seconds, the clocks keep counting on
+  their own and show a "signal lost" note.
+- **Order of service** comes from Planning Center Services, with the live item highlighted (NOW / NEXT)
+  from PCO Live.
+- **Scheduled positions** come from the plan's team members, grouped by team. Unconfirmed people show in
+  italics with a `?`. People who declined are hidden.
+- **Mic assignments** come from Planning Center (see step 4).
+- The **ProPresenter stage message** shows as a banner across the top.
+- A **"Service starts in"** clock is computed from the plan's service time in Planning Center. It keeps
+  working even when ProPresenter is offline.
+
+```
+ TVs (wifi, any browser) ──►  this server  ──►  ProPresenter API (LAN)
+                                           └──►  Planning Center API (internet)
+```
+
+## 1. Install
+1. Choose an always-on computer on the church network. The ProPresenter computer works well.
+2. Install **Node.js LTS** from https://nodejs.org. No other packages are needed.
+3. Copy this folder onto that computer, then copy `config.example.json` to `config.json`.
+
+To preview the dashboard with sample data before setting anything up, run `node server.js --demo`
+and open http://localhost:8080.
+
+## 2. Turn on the ProPresenter API
+1. In ProPresenter (7.9 or later), open **Settings → Network** and check **Enable Network**.
+2. Note the **Port** number and put it in `config.json` under `propresenter.port`.
+3. If the dashboard runs on a different computer from ProPresenter, set `propresenter.host` to the
+   ProPresenter computer's IP address. Give that computer a reserved or static IP.
+
+`propresenter.timers` chooses which clocks to show and in what order. Leave it as `[]` to show every
+timer. You can also list names and rename them:
+```json
+"timers": ["Service Countdown", { "name": "Countdown 2", "label": "Sermon" }]
+```
+
+## 3. Connect Planning Center
+1. Go to https://api.planningcenteronline.com/oauth/applications and choose **Personal Access Tokens → New**.
+   Use an account that can see Services.
+2. Paste the Application ID and Secret into `pco.appId` and `pco.secret`.
+3. Run `node server.js --list-service-types`, then copy the right ID into `pco.serviceTypeId`.
+
+The dashboard picks the next upcoming plan by itself. After the last service time it keeps showing that
+plan for `holdHours`. Set `pco.teams` (for example `["Band", "Production"]`) to limit which teams appear.
+
+**Several service types and specific plans:** the dashboard can choose from more than one service type,
+and from specific plans you list by ID. It always shows whichever has the next scheduled service.
+```json
+"serviceTypeIds": ["1652030", "1652044"],
+"planIds": ["81234567"]
+```
+- `serviceTypeIds`: for each one, the dashboard looks at its next upcoming plans. `serviceTypeId` still
+  works and counts as one more. Run `node server.js --list-service-types` to see the IDs.
+- `planIds`: specific plans, such as a special event. A plan's ID is the number at the end of its address
+  in Planning Center, e.g. `.../plans/81234567`. Plans can be in any service type; the dashboard finds which
+  one by itself.
+
+It checks all of them every `planPollMinutes` (default 60), and re-picks every minute from what it already
+has, so it switches on time. While a service is under way, and for `holdHours` after that plan's last
+service time, it stays on that plan before moving to the next one. With only one service type and no plan
+IDs, the dashboard picks that type's next plan the same way as before.
+
+**Item notes:** any item note in the plan shows under its item in the Order of Service, with the note's
+category as a small amber tag. Items without notes look the same as before. To show only some
+categories, list them in the order you want:
+`"itemNoteCategories": ["Audio", "Lighting"]`. To turn item notes off, set `"showItemNotes": false`.
+
+The token stays on the server. It is never sent to the TVs.
+
+## 4. Mic assignments
+Set `mics.source` to match how your church enters mic assignments in Planning Center:
+
+| source | How it reads them |
+|---|---|
+| `team` (default) | Everyone on the team named in `mics.team`. The position is the mic name, e.g. *HH 1 → Hannah*. |
+| `positions` | Any position, on any team, whose name matches `mics.positionPattern`. |
+| `note` | A plan note in the category `mics.noteCategory`, with one mic per line, like `HH 1 - Hannah`. |
+| `none` | Hides the panel. |
+
+## 4a. Team pages
+Each team has its own page. Open the right address on each team's TV:
+
+| Page | Address | Out of the box it shows |
+|---|---|---|
+| Worship | `http://<server-IP>:8080/` | Everything, using the older `pco` settings (`itemNoteCategories`, `teams`), plus every plan note. |
+| Sound | `/sound` | Audio/Sound item and plan notes, Band + Audio teams, mics with Shure, SPL meter. |
+| Media | `/media` | Media/Slides/Lyrics notes, Media team. |
+| Lighting | `/lighting` | Lighting notes, Lighting team. |
+| Video | `/video` | Cameras notes, Video team, Camera Notes panel. |
+| Producer | `/producer` (or `/production`) | Big ProdCom transcript, every note, mics, SPL meter. |
+
+Each page has its own settings in the `"views"` section of `config.json`. Leave a setting out and the page
+uses its default.
+
+| Setting | What it does |
+|---|---|
+| `title` | Text after the dashboard name in the header, e.g. `"Sound"`. |
+| `itemNotes` | `false` hides item notes on this page. |
+| `itemNoteCategories` | Item note categories to show, in this order. `[]` or `["*"]` = all. |
+| `showTeam`, `teams`, `teamTitle` | The team panel: whether to show it, which teams (`[]` = all), and its heading. |
+| `planNoteCategories`, `planNotesTitle` | Plan notes shown above the team. `[]` = none, `["*"]` = all. The panel only appears when the plan has a matching note. |
+| `showOrder` | `false` hides the Order of Service. |
+| `showMics` | Show the Mic Assignments panel (with Shure battery and signal). |
+| `spl` | Show the SPL meter. |
+| `splBoxes` | This page's own SPL boxes, same format as `spl.boxes`. Leave it out to use `spl.boxes`. |
+| `transcript` | ProdCom transcript: `false`, `"strip"` (along the bottom) or `"panel"` (big left column). |
+| `transcriptChannels`, `transcriptLines` | Which ProdCom channels (`[]` = all) and how many lines. |
+| `timers` | ProPresenter timers to show, by name, in this order. `[]` = all. |
+| `showVideoCountdown`, `showServiceCountdown` | The Video Remaining and "Service in" clocks. Setting `"showServiceCountdown": false` at the top of `config.json` turns the built-in service clock off on every page. |
+| `showStageMessage`, `showPlanTimes` | The stage message banner and the plan times in the header. |
+
+Example: a Sound page with its own SPL boxes, only the Audio and Stage ProdCom channels, and just the
+Sermon timer:
+```json
+"views": {
+  "sound": {
+    "itemNoteCategories": ["Audio"],
+    "teams": ["Band", "Audio"],
+    "spl": true,
+    "splBoxes": [
+      { "type": "slow", "weighting": "C", "limit": 95, "label": "Mains" },
+      { "type": "leq", "weighting": "A", "minutes": 15, "limit": 92 }
+    ],
+    "transcript": "strip",
+    "transcriptChannels": ["Audio", "Stage"],
+    "timers": ["Sermon"]
+  }
+}
+```
+**Plan notes on the worship dashboard:** they're on by default (`"planNoteCategories": ["*"]`). To pick
+categories, list them in the order you want, e.g. `"worship": { "planNoteCategories": ["Service Notes", "Cameras"] }`.
+`[]` turns the panel off. With `"*"`, the Mic Assignments note is left out because it already has its own panel.
+
+**Adding your own page:** add a section with any name, e.g. `"kids": { "title": "Kids", "teams": ["Kids"] }`,
+and open `/kids`.
+
+**One TV only:** `?spl=1` / `?spl=0` and `?transcript=1` / `?transcript=0` at the end of an address still
+override that page's settings for that TV.
+
+Category and team names must match Planning Center (capital letters don't matter). The older top-level
+`"video"` section still works if it's in your file, but `views.video` takes priority.
+
+## 4b. Shure wireless battery and signal (QLXD / SLXD)
+The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
+It reads them straight from your QLXD4, SLXD4, or SLXD4D receivers over the network (TCP port 2202,
+the same connection Wireless Workbench uses).
+
+1. Give each receiver a fixed IP address, either set on the receiver's front panel or reserved in your router.
+   The dashboard computer has to be on the same network as the receivers.
+2. List the receivers in `config.json`:
+   ```json
+   "shure": { "receivers": [ { "host": "192.168.1.50" }, { "host": "192.168.1.51" } ] }
+   ```
+3. On each receiver, set the **channel name** to match the mic label in your Mic Assignments note,
+   for example `HH 1` or `Headset 1`. Capital letters, spaces, and dashes don't matter when matching.
+   If the names can't match, map them instead. The value is the receiver IP, then a colon, then the channel number:
+   ```json
+   "map": { "Pastor Headset": "192.168.1.51:1" }
+   ```
+
+What the panel shows:
+- **Signal bars and battery bars.** The battery is green at 3 to 5 bars, amber at 2, and red at 1. When a
+  battery is at or below `lowBatteryBars`, the whole row gets a red outline.
+- **Runtime** (like `3h 10m`), when the transmitter reports it. Rechargeable Shure batteries do; AA batteries only show bars.
+- **OFF** when the transmitter is turned off, and **NO RX** when the receiver can't be reached.
+- Receiver channels that aren't in this week's mic assignments are listed under **Other wireless**.
+  To hide them, set `"showUnassigned": false`.
+
+## 4c. ProdCom live transcript
+The dashboard can show ProdCom's live intercom transcript, color-coded by channel the same way ProdCom
+shows it. It uses ProdCom's Application API on your local network.
+
+1. In ProdCom, open **Settings → Application API**, turn on **Enable Application API**, and note the port
+   (default 24480). To check that it's running, open `http://localhost:24480/docs` on that machine.
+2. Add this to `config.json`. Set `host` to the IP address of the Mac or iPad running ProdCom, or keep
+   `127.0.0.1` if the dashboard runs on the same Mac:
+   ```json
+   "prodcom": { "enabled": true, "host": "192.168.1.60", "port": 24480 }
+   ```
+3. If you turned on **Require Authentication** in ProdCom, also add `"apiKey": "<your key>"`.
+
+**Where it shows:**
+- **Production page:** open `http://<server-IP>:8080/production` on the booth TV. The transcript is the big
+  left panel, next to the Order of Service and Mic Assignments, with the clocks across the top.
+- **Worship dashboard:** set `"showOnDashboard": true` to add a strip along the bottom showing the latest
+  few lines (`dashboardLines`, default 4).
+- **Per TV:** add `?transcript=1` or `?transcript=0` to a TV's address to turn the transcript on or off for
+  just that TV. This overrides `config.json`. For example, `http://<server-IP>:8080/?transcript=1`.
+
+**Choosing channels:** `"channels": ["Director", "Audio"]` shows only those channels. Use ProdCom's channel
+names (capital letters don't matter). Leave it as `[]` to show every channel. Private channels you leave
+out of the list never reach the TVs.
+
+**Keywords:** keywords set to highlight in ProdCom are highlighted in their ProdCom color. Words marked
+**sensitive** in ProdCom are replaced with asterisks on every channel, before the text is sent to the TVs.
+
+## 4d. SPL meter
+The production page can show up to 6 sound level boxes, each with its own reading type and warning limit.
+The audio comes from an input on the dashboard computer: line-in, a USB interface, or Dante Virtual
+Soundcard. The TVs only receive the numbers.
+
+**1. Install ffmpeg** (free), which the dashboard uses to read the audio input:
+- Mac: install Homebrew from https://brew.sh, then run `brew install ffmpeg`.
+- Windows: run `winget install ffmpeg`.
+
+**2. Find your audio device:**
+```
+node server.js --list-audio-devices
+```
+On a Mac, use the number in [brackets] under "AVFoundation audio devices", for example `"device": "2"`.
+On Windows, use the name in quotes. Set `channel` to the input your measurement mic is on. For Dante
+Virtual Soundcard, that's the DVS channel the mic is routed to in Dante Controller.
+
+On a Mac, the first time the dashboard starts the SPL meter, macOS asks whether Terminal can use the
+microphone. Click **Allow**. If you missed it, turn it on under System Settings → Privacy & Security →
+Microphone.
+
+**3. Set up the boxes** in `config.json`:
+```json
+"spl": {
+  "enabled": true,
+  "device": "2",
+  "channel": 1,
+  "calibration": 0,
+  "boxes": [
+    { "type": "fast", "weighting": "A", "limit": 100 },
+    { "type": "slow", "weighting": "C", "limit": 105 },
+    { "type": "leq",  "weighting": "A", "minutes": 15, "limit": 96 },
+    { "type": "leq",  "weighting": "A", "minutes": 30, "limit": 94 },
+    { "type": "max",  "weighting": "A", "minutes": 15, "limit": 102 },
+    { "type": "peak", "weighting": "C", "limit": 125 }
+  ]
+}
+```
+
+| type | What it shows |
+|---|---|
+| `fast` | Level with Fast response (125 ms). This is the usual "live" reading. |
+| `slow` | Level with Slow response (1 s), which is steadier. |
+| `leq` | Average level over the last `minutes` (1 to 60), e.g. LAeq 15 min. |
+| `max` | Highest Fast level in the last `minutes`. |
+| `peak` | Highest instantaneous peak in about the last second, e.g. LCpeak. |
+
+`weighting` is `A`, `C`, or `Z` (flat). Each box turns **amber** when it's within `warnMargin` dB of its
+`limit` (default 3) and **red** at or above the limit. To rename a box, add `"label": "Mains"`. An Leq or
+max box shows "filling 4 of 15 min" until it has a full window of audio.
+
+**4. Calibrate.** The input only knows digital levels, so `calibration` is the number of dB added to every
+reading to turn it into real SPL. Either:
+- **With an acoustic calibrator** (94 dB at 1 kHz): put it on the mic and change `calibration` until a
+  `slow` box reads 94.0.
+- **With a trusted SPL meter:** play steady pink noise, hold the meter next to the measurement mic, and
+  change `calibration` until the dashboard matches it.
+
+Restart the dashboard after each change. Don't change the input gain after calibrating, because any gain
+change shifts every reading by the same amount. If the SPL box shows **INPUT CLIPPING**, the input gain is
+too high for accurate readings, so turn it down and calibrate again.
+
+Use a measurement mic (a flat, omnidirectional mic), not a vocal mic. The A and C filters follow the
+IEC 61672 standard closely, but overall accuracy depends on the mic and the calibration. This is a
+monitoring tool, not a certified sound level meter.
+
+**Where it shows:** always on the production page. To also show it on the worship dashboard, set
+`"showOnDashboard": true`. To turn it on or off for just one TV, add `?spl=1` or `?spl=0` to that TV's address.
+
+## 5. Run it and point the TVs at it
+- Windows: double-click `start-windows.bat`. To start it at boot, add a shortcut to it in `shell:startup`.
+- Mac: double-click `start-mac.command`. To start it at login, add it under System Settings → General → Login Items.
+
+On each TV, open `http://<server-IP>:8080` full-screen (kiosk mode or F11). The page reconnects by
+itself, reloads when the server is updated, and refreshes itself at 3 AM.
+
+The status dots in the bottom-left corner show whether ProPresenter, Planning Center, and the server are reachable.
