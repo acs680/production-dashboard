@@ -26,7 +26,7 @@ const BUILD = String(Date.now());
 // ---------------------------------------------------------------- supervisor
 // The dashboard runs in a child process. When the Settings page saves, the child exits with code 75
 // and is started again with the new settings. If it ever crashes, it is restarted after 3 seconds.
-const CLI_ONLY = ARGS.some(a => /^--(list|check|test-audio)/.test(a));
+const CLI_ONLY = ARGS.some(a => /^--(list|check|test-audio)/.test(a));  // includes --list-note-categories
 if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
   const { fork } = require('child_process');
   let child = null, stopping = false;
@@ -1446,6 +1446,26 @@ const server = http.createServer(async (req, res) => {
 });
 
 // ---------------------------------------------------------------- start
+// node server.js --list-note-categories : plan and item note categories for each watched service type
+async function listNoteCategories() {
+  if (!pco.appId || !pco.secret) throw new Error('Add pco.appId and pco.secret to config.json first.');
+  const types = serviceTypeList();
+  if (!types.length) throw new Error('No service types are set (pco.serviceTypeId / pco.serviceTypeIds).');
+  for (const st of types) {
+    let name = st;
+    try { name = `${(await pcoGet(`/service_types/${st}`)).data.attributes.name} (${st})`; } catch { /* keep the id */ }
+    console.log(`\n${name}`);
+    for (const [label, pathPart] of [['Plan note categories', 'plan_note_categories'], ['Item note categories', 'item_note_categories']]) {
+      try {
+        const list = (await pcoAll(`/service_types/${st}/${pathPart}?per_page=100`)).data.map(c => c.attributes.name).filter(Boolean);
+        console.log(`  ${label}: ${list.length ? '' : '(none)'}`);
+        for (const n of list) console.log(`    ${n}`);
+      } catch (e) { console.log(`  ${label}: could not read them (${e.message})`); }
+    }
+  }
+  console.log('\nUse these names exactly as shown (capital letters don\'t matter).\n');
+}
+
 // node server.js --check-teams : list the teams in the plan the dashboard is showing, and what each page matches
 async function checkTeams() {
   if (!pco.appId || !pco.secret) throw new Error('Add pco.appId and pco.secret to config.json first.');
@@ -1536,6 +1556,8 @@ async function listServiceTypes() {
 
 if (ARGS.includes('--list-service-types')) {
   listServiceTypes().then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });
+} else if (ARGS.includes('--list-note-categories')) {
+  listNoteCategories().then(() => process.exit(0), e => { console.error('\n' + e.message + '\n'); process.exit(1); });
 } else if (ARGS.includes('--check-teams')) {
   checkTeams().then(() => process.exit(0), e => { console.error('\n' + e.message + '\n'); process.exit(1); });
 } else if (ARGS.includes('--check-plans')) {

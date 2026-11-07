@@ -84,6 +84,9 @@ has, so it switches on time. While a service is under way, and for `holdHours` a
 service time, it stays on that plan before moving to the next one. With only one service type and no plan
 IDs, the dashboard picks that type's next plan the same way as before.
 
+To see the exact plan note and item note category names for your service types, run
+`node server.js --list-note-categories`.
+
 **Item notes:** any item note in the plan shows under its item in the Order of Service, with the note's
 category as a small amber tag. Items without notes look the same as before. To show only some
 categories, list them in the order you want:
