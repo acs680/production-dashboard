@@ -138,8 +138,8 @@ module.exports = function createAdmin(ctx) {
           errs.push({ path: `campuses.${i}.follow`, message: `${cp.name || cp.id}: the delay must be from 0 to 15 minutes` });
         // check this campus's equipment settings the same way as a single campus
         const merged = { ...c };
-        for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'spl']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
-        for (const e of validate(merged, true)) if (/^(propresenter|mics|shure|prodcom|spl)\./.test(e.path)) errs.push({ ...e, path: `campuses.${i}.${e.path}`, message: `${cp.name || cp.id}: ${e.message}` });
+        for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'spl']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
+        for (const e of validate(merged, true)) if (/^(propresenter|mics|shure|prodcom|comms|spl)\./.test(e.path)) errs.push({ ...e, path: `campuses.${i}.${e.path}`, message: `${cp.name || cp.id}: ${e.message}` });
       });
     }
     const num = (p, lo, hi, int = true) => {
@@ -174,6 +174,24 @@ module.exports = function createAdmin(ctx) {
       });
     };
     checkBoxes(get(c, ['spl', 'boxes']), 'spl.boxes');
+    // Built-in comms transcription
+    const cm = c.comms;
+    if (cm && typeof cm === 'object') {
+      if (cm.enabled && c.prodcom && c.prodcom.enabled) errs.push({ path: 'comms.enabled', message: 'pick ProdCom or the built-in transcription, not both' });
+      const names = new Set();
+      (Array.isArray(cm.channels) ? cm.channels : []).forEach((ch, i) => {
+        const n = String((ch && ch.name) || '').trim().toLowerCase();
+        if (n && names.has(n)) errs.push({ path: `comms.channels.${i}`, message: `two channels are called "${ch.name}"` });
+        names.add(n);
+        const k = ch && ch.channel;
+        if (k != null && k !== '' && (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > 128)) errs.push({ path: `comms.channels.${i}`, message: `${ch.name || 'channel ' + (i + 1)}: the input channel must be 1 to 128` });
+      });
+      if (cm.enabled && !names.size) errs.push({ path: 'comms.channels', message: 'add at least one channel' });
+      (Array.isArray(cm.replacements) ? cm.replacements : []).forEach((r, i) => {
+        if (r && String(r.from || '').trim() && String(r.from).trim().toLowerCase() === String(r.to || '').trim().toLowerCase())
+          errs.push({ path: `comms.replacements.${i}`, message: `"${r.from}" is replaced with itself` });
+      });
+    }
     const ins = get(c, ['spl', 'inputs']);
     if (ins != null) {
       if (!Array.isArray(ins)) errs.push({ path: 'spl.inputs', message: 'must be a list' });
@@ -272,10 +290,10 @@ module.exports = function createAdmin(ctx) {
     const secret = (field, p) => c[field] || (savedCampus && get(savedCampus, p)) || get(saved, p) || '';
     // Another campus's equipment is tested on that campus's Mac, over the campus link
     const hub = ctx.link && ctx.link.hub, here = ctx.campusInfo().thisCampus;
-    if (hub && campusId && here && campusId !== here && ['propresenter', 'prodcom', 'audio', 'ffmpeg'].includes(what)) {
+    if (hub && campusId && here && campusId !== here && ['propresenter', 'prodcom', 'audio', 'ffmpeg', 'comms', 'comms-build'].includes(what)) {
       const cc = { ...c };
       if (what === 'prodcom') cc.apiKey = secret('apiKey', ['prodcom', 'apiKey']);
-      return hub.remoteTest(campusId, (savedCampus && savedCampus.name) || campusId, what, cc);
+      return hub.remoteTest(campusId, (savedCampus && savedCampus.name) || campusId, what, cc, what === 'comms-build' ? 620e3 : 20e3);
     }
     try {
       if (what === 'propresenter') {
@@ -319,6 +337,18 @@ module.exports = function createAdmin(ctx) {
         if (ch > r.channels) return { ok: false, message: `This device only has ${r.channels} channel${r.channels === 1 ? '' : 's'}, but the input uses channel ${ch}. ${lines.join(', ')}` };
         const mine = r.levels[ch - 1];
         return { ok: mine != null, message: (mine == null ? `Channel ${ch} is silent. ` : `Channel ${ch} has signal. `) + `The device has ${r.channels} channels: ${lines.join(', ')}` };
+      }
+      if (what === 'comms' || what === 'comms-build') {
+        let r;
+        try {
+          if (what === 'comms-build') await ctx.comms.build();
+          r = await ctx.comms.check(c.language);
+        } catch (e) { return { ok: false, message: e.message }; }
+        const engine = r.analyzer ? 'Apple SpeechAnalyzer (macOS 26 or newer: live words, then corrected text)'
+          : r.legacy ? `Apple on-device dictation${r.legacyOnDevice ? '' : ' (this language isn’t available on-device, so it may need internet)'}` : null;
+        if (!engine) return { ok: false, message: `Apple’s speech engine doesn’t support ${r.locale} on this Mac (${r.os}).` };
+        const perm = r.analyzer || r.auth === 'authorized' ? '' : r.auth === 'not determined' ? ' The first time it runs, the Mac asks to allow Speech Recognition.' : ` Speech Recognition is ${r.auth}: allow it in System Settings → Privacy & Security → Speech Recognition.`;
+        return { ok: r.analyzer || r.auth !== 'denied', message: `${what === 'comms-build' ? 'Built. ' : ''}${engine} for ${r.locale}.${perm}` };
       }
       if (what === 'ffmpeg') {
         const out = await ctx.ffmpegVersion(c.ffmpegPath || 'ffmpeg');
@@ -421,6 +451,14 @@ module.exports = function createAdmin(ctx) {
       }
       if (route === 'backups') return json(res, 200, { backups: listBackups() }), true;
       if (route === 'chat-clear' && req.method === 'POST') { ctx.chatClear(); return json(res, 200, { ok: true }), true; }
+      if (route === 'comms-clear' && req.method === 'POST') { ctx.comms.clear(); return json(res, 200, { ok: true }), true; }
+      if (route === 'comms-export') {
+        const d = new Date(), p2 = n => String(n).padStart(2, '0');
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
+          'Content-Disposition': `attachment; filename="comms-transcript-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.txt"` });
+        res.end(ctx.comms.exportText());
+        return true;
+      }
       if (route === 'restore' && req.method === 'POST') {
         const { name } = await body(req);
         if (!/^config-[\d_-]+\.json$/.test(String(name)) || !fs.existsSync(path.join(backupDir, name))) return json(res, 404, { error: 'Backup not found' }), true;

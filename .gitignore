@@ -22,3 +22,6 @@ chat-history.json.tmp
 hub-config.json
 hub-config.json.tmp
 feed-history.json
+comms-history.json
+comms-history.json.tmp
+bin/

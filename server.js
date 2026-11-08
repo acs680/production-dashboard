@@ -26,7 +26,7 @@ const BUILD = String(Date.now());
 // ---------------------------------------------------------------- supervisor
 // The dashboard runs in a child process. When the Settings page saves, the child exits with code 75
 // and is started again with the new settings. If it ever crashes, it is restarted after 3 seconds.
-const CLI_ONLY = ARGS.some(a => /^--(list|check|test-audio)/.test(a));  // includes --list-note-categories
+const CLI_ONLY = ARGS.some(a => /^--(list|check|test-audio|build)/.test(a));  // includes --list-note-categories
 if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
   const { fork } = require('child_process');
   let child = null, stopping = false;
@@ -118,6 +118,16 @@ const defaults = {
     showOnDashboard: false,// also show a transcript strip on the worship dashboard
     dashboardLines: 4,     // how many lines the dashboard strip shows
     productionLines: 60,   // how many lines the production page keeps on screen
+  },
+  // Built-in comms transcription (instead of ProdCom): Apple's on-device speech engine on this Mac.
+  // The transcript display settings above (channels sent to the TVs, lines) apply to it too.
+  comms: {
+    enabled: false,
+    language: 'en-US',
+    channels: [],          // { name, color, device, channel }: one audio input per comms channel
+    keywords: [],          // { text, mode: "highlight" | "hide", color, channel ("" = every channel) }
+    replacements: [],      // { from, to, channel }: whenever "from" is heard, show "to"
+    vocabulary: [],        // extra names the engine should expect (keywords and replacements are added)
   },
   spl: {
     enabled: false,
@@ -212,7 +222,7 @@ const cfg = merge(defaults, userCfg);
 // With them, each campus has its own equipment settings and this computer uses the campus named in
 // "thisCampus" (or --campus=<id> / DASHBOARD_CAMPUS for testing). Everything else (chat, alerts,
 // pages, title, Planning Center sign-in) is shared.
-const CAMPUS_SECTIONS = ['propresenter', 'mics', 'shure', 'prodcom', 'spl'];
+const CAMPUS_SECTIONS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'spl'];
 const CAMPUS_PCO_KEYS = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
 const campusList = (Array.isArray(cfg.campuses) ? cfg.campuses : [])
   .filter(c => c && c.id && /^[a-z0-9-]+$/.test(String(c.id)))
@@ -1041,7 +1051,28 @@ async function pcStream() {
   }
 }
 
+// ---- built-in transcription: fills the same state as ProdCom, so everything after this is shared
+const Comms = require('./transcribe');
+const commsCfg = cfg.comms || {};
+const BUILTIN = !!commsCfg.enabled;
+let comms = null;
+function startComms() {
+  comms = new Comms.CommsEngine({
+    root: ROOT, cfg: commsCfg, ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', log: m => console.log(m),
+    onChange: () => {
+      pcState.entries = comms.entries;
+      pcState.channels = comms.channels().map(c => ({ id: c.id, name: c.name, color: c.color }));
+      pcState.keywords = comms.keywords();
+      pcState.connected = comms.state.connected; pcState.error = comms.state.error;
+      pcPublishSoon();
+    },
+  });
+  comms.o.onChange();
+  comms.start();
+}
+
 function startProdcom() {
+  if (BUILTIN) return startComms();
   if (!pc.enabled) return;
   pcStream();
   setInterval(pcRefreshMeta, 30000);
@@ -1596,6 +1627,12 @@ const admin = require('./admin')({
   }),
   serveFile,
   chatClear: () => chat.clear(),
+  comms: {
+    clear: () => { if (comms) comms.clear(); },
+    exportText: () => comms ? comms.exportText() : '',
+    build: () => Comms.buildHelper(ROOT),
+    check: lang => Comms.checkHelper(ROOT, lang || commsCfg.language),
+  },
   requestRestart: restartWorker,
   link: {
     hub: linkHub,
@@ -1643,7 +1680,7 @@ if (LINK) {
           propresenter: ppWasUp,
           plan: p.ok && p.plan ? [p.plan.serviceType, p.plan.title || p.plan.dates].filter(Boolean).join(' · ') : null,
           planError: p.ok ? null : p.error || null,
-          prodcom: pc.enabled ? !!pcState.connected : null,
+          prodcom: pc.enabled || BUILTIN ? !!pcState.connected : null,
           spl: splCfg.enabled ? !!(latest.spl && latest.spl.ok) : null,
           settingsFrom: linkCache ? linkCache.at : null,
           delaySeconds: follow.delaySeconds, following: followOn, feed: main.connected,
@@ -1682,7 +1719,7 @@ const server = http.createServer(async (req, res) => {
       showServiceCountdown: cfg.showServiceCountdown, showMics: cfg.mics.source !== 'none',
       shureMap: shureCfg.map || {}, shureShowUnassigned: shureCfg.showUnassigned !== false,
       lowBatteryBars: shureCfg.lowBatteryBars,
-      prodcomEnabled: !!pc.enabled || DEMO, prodcomOnDashboard: !!pc.showOnDashboard,
+      prodcomEnabled: !!pc.enabled || BUILTIN || DEMO, transcriptSource: BUILTIN ? 'Comms' : 'ProdCom', prodcomOnDashboard: !!pc.showOnDashboard,
       prodcomDashboardLines: pc.dashboardLines, prodcomProductionLines: pc.productionLines,
       splEnabled: !!splCfg.enabled || DEMO, splOnDashboard: !!splCfg.showOnDashboard,
       views: publicViews(), aliases: VIEW_ALIASES,
@@ -1856,6 +1893,10 @@ if (ARGS.includes('--list-service-types')) {
     console.log('');
     process.exit(0);
   }, e => { console.error('Could not listen to the device: ' + e.message + '\n'); process.exit(1); });
+} else if (ARGS.includes('--build-transcriber')) {
+  Comms.buildHelper(ROOT).then(m => { console.log(m); return Comms.checkHelper(ROOT, commsCfg.language); })
+    .then(c => { console.log(`Apple speech engine: ${c.analyzer ? 'SpeechAnalyzer (macOS 26+)' : c.legacy ? 'on-device dictation' + (c.legacyOnDevice ? '' : ' (not on-device for this language)') : 'not available'}; permission: ${c.auth}`); process.exit(0); },
+          e => { console.error(e.message); process.exit(1); });
 } else if (ARGS.includes('--list-audio-devices')) {
   listAudioDevices().then(() => process.exit(0));
 } else {

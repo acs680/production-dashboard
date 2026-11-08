@@ -534,7 +534,7 @@
     applyLayout();
     if (!txVisible()) return;
     var st = $('txState');
-    if (!prodcom) { st.textContent = ''; $('tx').innerHTML = '<div class="empty-note">Waiting for ProdCom…</div>'; return; }
+    if (!prodcom) { st.textContent = ''; $('tx').innerHTML = '<div class="empty-note">Waiting for the transcript…</div>'; return; }
     st.className = 'tx-state ' + (prodcom.connected ? 'ok' : 'bad');
     st.textContent = prodcom.connected ? 'LIVE' : 'NOT CONNECTED';
     var colors = {};
@@ -552,7 +552,7 @@
         '<span class="tx-ch"' + (c ? ' style="color:' + c + ';border-color:' + c + '"' : '') + '>' + esc(e.channel || '—') + '</span>' +
         '<span class="tx-text">' + tag + highlight(e.text, e.channelId) +
         (e.translated ? '<span class="tx-tr">' + esc(e.translated) + '</span>' : '') + '</span></div>';
-    }).join('') : '<div class="empty-note">' + (prodcom.connected ? 'No transcript yet' : esc(prodcom.error || 'ProdCom is not reachable')) + '</div>';
+    }).join('') : '<div class="empty-note">' + (prodcom.connected ? 'No transcript yet' : esc(prodcom.error || 'The transcript isn\u2019t connected')) + '</div>';
     if (html === txSig) return;
     txSig = html;
     $('tx').innerHTML = html;
@@ -837,7 +837,7 @@
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next');
     banner.innerHTML = active.map(function (x) {
       var sub = x.when === 'chat'
-        ? (x.msg.prodcom ? 'ProdCom \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
+        ? (x.msg.prodcom ? (cfg.transcriptSource || 'ProdCom') + ' \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
       return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
@@ -939,6 +939,7 @@
     $('stSrv').className = 'pill ' + (srvOk ? 'ok' : 'bad');
     $('stPP').className = 'pill ' + (pp ? (pp.connected ? 'ok' : 'bad') : '');
     $('stPCO').className = 'pill ' + (pco ? (pco.ok ? 'ok' : 'bad') : '');
+    if (cfg.transcriptSource && $('stPC').textContent !== cfg.transcriptSource) $('stPC').textContent = cfg.transcriptSource;
     $('stPC').className = 'pill ' + (!txVisible() ? 'hidden' : prodcom ? (prodcom.connected ? 'ok' : 'bad') : '');
     $('stSPL').className = 'pill ' + (!splVisible() ? 'hidden' : spl ? (spl.ok ? 'ok' : 'bad') : '');
     var m = !srvOk ? 'Lost connection to dashboard server — reconnecting…'

@@ -366,6 +366,43 @@ out of the list never reach the TVs.
 **Keywords:** keywords set to highlight in ProdCom are highlighted in their ProdCom color. Words marked
 **sensitive** in ProdCom are replaced with asterisks on every channel, before the text is sent to the TVs.
 
+## 4c-2. Built-in comms transcript (instead of ProdCom)
+
+The dashboard can transcribe your comms itself, with Apple's on-device speech engine. It runs offline
+on the dashboard's Mac (macOS 14 or newer; macOS 26 recommended, the same as ProdCom). On macOS 26 it
+uses Apple's newest engine (SpeechAnalyzer): live words appear straight away, then the corrected
+sentence replaces them. On macOS 14–15 it uses Apple's on-device dictation, with the same live-then-final
+behavior.
+
+**Settings → Comms transcript → Transcript from: Built-in.** Then:
+
+- **Channels**: one per comms channel. Pick the audio device (Dante Virtual Soundcard, USB interface,
+  line-in...) and which of its channels carries that comms channel. The 🔊 button checks it has sound.
+  Each channel is transcribed separately and color-coded on the TVs, the same as ProdCom.
+- **Keywords**: highlight a word on the TVs, or hide it (shown as `****`). It can apply to every
+  channel or just one. Keyword alerts (flashing border) work from this transcript too: choose
+  "ProdCom" under Look in.
+- **Word replacements**: whenever the engine hears a word or phrase, show another instead (e.g.
+  `pastor john` → `Pastor Jon`). Whole words only and capitals don't matter. A replacement can apply
+  to one channel only. The engine is also told to expect the replacement words, and the
+  **Names to expect** list, so it spells them right more often.
+- **Export / Clear**: save this computer's transcript as a text file with times, or clear it from
+  every screen. The transcript is kept in `comms-history.json`, so it survives restarts.
+
+The first time, the dashboard builds a small helper for Apple's speech engine (`bin/transcriber`). This
+needs Apple's command line tools once. If the check says they're missing, run:
+
+```bash
+xcode-select --install
+```
+
+then click **Build now** (or run `node server.js --build-transcriber`). The first time it listens,
+the Mac asks to allow **Speech Recognition** for the program running the dashboard (usually Terminal);
+click Allow.
+
+Everything else works the same as with ProdCom: the transcript strip and panel on pages,
+**Channels sent to the TVs**, keyword alerts, and the other campuses' main campus strip.
+
 ## 4d. SPL meter
 The production page can show up to 6 sound level boxes, each with its own reading type and warning limit.
 The audio comes from an input on the dashboard computer: line-in, a USB interface, or Dante Virtual

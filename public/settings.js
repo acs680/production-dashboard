@@ -12,7 +12,7 @@
   const rawGet = (p, o) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
   // Campuses: in the equipment sections, settings like "propresenter.host" belong to the campus picked at the
   // top of the section, so they read and write campuses.<n>.propresenter.host (falling back to the defaults).
-  const CAMPUS_SECS = ['propresenter', 'mics', 'shure', 'prodcom', 'spl'];
+  const CAMPUS_SECS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'spl'];
   const CAMPUS_PCO = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
   const DEVICE_SECTIONS = ['propresenter', 'pco', 'mics', 'shure', 'prodcom', 'spl'];
   let editCampus = 0;
@@ -154,6 +154,12 @@
       if (d.propresenter && d.propresenter.timers) d.propresenter.timers = nonEmpty(d.propresenter.timers);
       if (d.shure && d.shure.receivers) d.shure.receivers = nonEmpty(d.shure.receivers).map(r => ({ host: String(r.host).trim() }));
       if (d.pco) { if (d.pco.planIds) d.pco.planIds = nonEmpty(d.pco.planIds); if (d.pco.serviceTypeIds) d.pco.serviceTypeIds = nonEmpty(d.pco.serviceTypeIds); }
+      if (d.comms) {
+        if (Array.isArray(d.comms.channels)) d.comms.channels = d.comms.channels.filter(x => x && String(x.name || '').trim())
+          .map(x => ({ ...x, name: String(x.name).trim(), id: slug(x.name) }));
+        if (Array.isArray(d.comms.keywords)) d.comms.keywords = d.comms.keywords.filter(x => x && String(x.text || '').trim());
+        if (Array.isArray(d.comms.replacements)) d.comms.replacements = d.comms.replacements.filter(x => x && String(x.from || '').trim());
+      }
       if (d.spl && Array.isArray(d.spl.inputs) && d.spl.inputs[0]) {
         const f = d.spl.inputs[0]; d.spl.device = f.device; d.spl.channel = f.channel; d.spl.calibration = f.calibration;
       }
@@ -246,14 +252,14 @@
       textInput(path, { type: 'password', placeholder: isSet ? '•••••••• saved. Leave blank to keep it' : 'Not set' }),
       isSet ? h('span', { class: 'help' }, 'A value is saved. Type a new one only to replace it.') : null);
   }
-  function testButton(what, getCfg) {
+  function testButton(what, getCfg, label) {
     const out = h('div', { class: 'test-out hidden' });
     const btn = h('button', { type: 'button', class: 'btn small', onclick: async () => {
       btn.disabled = true; out.className = 'test-out'; out.textContent = 'Testing…';
       try { const r = await api('test', { what, config: getCfg(), campus: campusMode() && DEVICE_SECTIONS.includes(section) && work.campuses[editCampus] ? work.campuses[editCampus].id : null }); out.className = 'test-out ' + (r.ok ? 'ok' : 'bad'); out.textContent = (r.ok ? '✓ ' : '✗ ') + r.message; }
       catch (e) { out.className = 'test-out bad'; out.textContent = '✗ ' + e.message; }
       btn.disabled = false;
-    } }, 'Test connection');
+    } }, label || (what === 'comms' ? 'Check the speech engine' : 'Test connection'));
     return h('div', { class: 'ctl' }, h('div', null, btn), out);
   }
 
@@ -383,7 +389,7 @@
       h('div', { class: 'lbl' }, f.label, f.help ? h('div', { class: 'help' }, f.help) : null),
       h('div', { class: 'ctl' }, f.render(), err ? h('div', { class: 'field-err' }, err.message) : null));
   }
-  const card = (title, help, ...fields) => h('div', { class: 'card' }, h('h3', null, title), help ? h('div', { class: 'card-help' }, help) : null, fields.map(field));
+  const card = (title, help, ...fields) => h('div', { class: 'card' }, h('h3', null, title), help ? h('div', { class: 'card-help' }, help) : null, fields.filter(Boolean).map(field));
   const F = (path, label, help, render, more = {}) => ({ path, label, help, render, ...more });
 
   const SECTIONS = [
@@ -469,18 +475,53 @@
             { addLabel: '+ Add match', newRow: { label: '', target: '' } });
         })),
     ] },
-    { id: 'prodcom', title: 'ProdCom', intro: 'Live intercom transcript from ProdCom’s Application API. In ProdCom: Settings → Application API → Enable.', render: () => [
-      card('Connection', null,
-        F('prodcom.enabled', 'Use ProdCom', null, () => toggle('prodcom.enabled')),
-        F('prodcom.host', 'Computer address', 'The Mac or iPad running ProdCom. 127.0.0.1 if it’s this computer.', () => textInput('prodcom.host'), { showIf: () => get('prodcom.enabled') }),
-        F('prodcom.port', 'Port', 'ProdCom’s default is 24480.', () => textInput('prodcom.port', { type: 'number', min: 1, max: 65535 }), { showIf: () => get('prodcom.enabled') }),
-        F('prodcom.apiKey', 'API key', 'Only if "Require Authentication" is on in ProdCom.', () => secret('prodcom.apiKey'), { showIf: () => get('prodcom.enabled') }),
-        F(null, 'Check it', null, () => testButton('prodcom', () => ({ host: get('prodcom.host'), port: get('prodcom.port'), apiKey: get('prodcom.apiKey') })), { showIf: () => get('prodcom.enabled') })),
-      card('Transcript', 'Which pages show the transcript is set under Pages.',
-        F('prodcom.channels', 'Channels sent to the TVs', 'Channels left out never reach any TV. Use this for private channels.', () => tags('prodcom.channels', { mode: 'allIfEmpty', allLabel: 'All channels', suggest: devOpts().prodcomChannels, suggestLabel: 'From ProdCom:' })),
+    { id: 'prodcom', title: 'Comms transcript', intro: 'A live transcript of your comms channels, from ProdCom or from the dashboard’s own transcription (Apple’s on-device speech engine on this Mac).', render: () => {
+      const src = get('comms.enabled') ? 'builtin' : get('prodcom.enabled') ? 'prodcom' : 'off';
+      const pick = v => { set('prodcom.enabled', v === 'prodcom'); set('comms.enabled', v === 'builtin'); render(); };
+      const remote = remoteCampus();
+      return [
+      card('Source', null,
+        F(null, 'Transcript from', 'ProdCom: an app you run separately. Built-in: the dashboard listens to your comms channels itself (a Mac with macOS 14 or newer; macOS 26 recommended).', () => seg([['off', 'Off'], ['prodcom', 'ProdCom'], ['builtin', 'Built-in']], src, pick))),
+      src === 'prodcom' ? card('ProdCom', 'In ProdCom: Settings → Application API → Enable.',
+        F('prodcom.host', 'Computer address', 'The Mac or iPad running ProdCom. 127.0.0.1 if it’s this computer.', () => textInput('prodcom.host')),
+        F('prodcom.port', 'Port', 'ProdCom’s default is 24480.', () => textInput('prodcom.port', { type: 'number', min: 1, max: 65535 })),
+        F('prodcom.apiKey', 'API key', 'Only if "Require Authentication" is on in ProdCom.', () => secret('prodcom.apiKey')),
+        F(null, 'Check it', null, () => testButton('prodcom', () => ({ host: get('prodcom.host'), port: get('prodcom.port'), apiKey: get('prodcom.apiKey') })))) : null,
+      src === 'builtin' ? card('Speech engine', 'Apple’s speech engine runs on this Mac, offline. The first time, the dashboard builds a small helper for it (needs the Xcode command line tools) and the Mac asks to allow Speech Recognition.',
+        F('comms.language', 'Language', 'e.g. en-US, en-GB, es-US, es-MX, pt-BR, fr-FR.', () => textInput('comms.language', { placeholder: 'en-US', suggest: ['en-US', 'en-GB', 'en-AU', 'es-US', 'es-MX', 'es-ES', 'pt-BR', 'fr-FR', 'de-DE', 'ko-KR', 'zh-CN', 'ja-JP'] })),
+        F(null, 'Check it', remote ? `Runs on ${remote.name}’s Mac.` : null, () => testButton('comms', () => ({ language: get('comms.language') }))),
+        F(null, 'Build the engine', 'Only needed after an update, or if the check says it isn’t built. Takes up to a minute.', () => testButton('comms-build', () => ({ language: get('comms.language') }), 'Build now'))) : null,
+      src === 'builtin' ? card('Channels', 'One per comms channel: the audio device and which of its channels carries it (e.g. a Dante Virtual Soundcard channel). Each channel is transcribed separately.',
+        F('comms.channels', 'Channels', null, commsChannelsEditor, { wide: true })) : null,
+      src === 'builtin' ? card('Keywords', 'Highlight words on the TVs, or hide them (shown as ****). For alerts that flash the screen, use Keyword alerts.',
+        F('comms.keywords', 'Keywords', null, () => {
+          const list = clone(get('comms.keywords') || []);
+          return rows(list, [
+            { key: 'text', label: 'Word or phrase', width: '1.4fr', placeholder: 'e.g. haze' },
+            { key: 'mode', label: 'Show it', type: 'select', width: '1fr', options: [['highlight', 'Highlighted'], ['hide', 'Hidden (****)']] },
+            { key: 'color', label: 'Color', type: 'select', width: '0.9fr', options: COMMS_COLORS },
+            { key: 'channel', label: 'Channel', width: '1fr', placeholder: 'All', suggest: commsChannelNames() },
+          ], (l, rr) => { set('comms.keywords', l); if (rr) render(); }, { addLabel: '+ Add keyword', newRow: { text: '', mode: 'highlight', color: '#FFD60A', channel: '' } });
+        }, { wide: true })) : null,
+      src === 'builtin' ? card('Word replacements', 'Whenever the engine hears the first, the transcript shows the second instead: names it gets wrong, or words to soften. Whole words only; capitals don’t matter. The engine is also told to expect the replacement words.',
+        F('comms.replacements', 'Replacements', null, () => {
+          const list = clone(get('comms.replacements') || []);
+          return rows(list, [
+            { key: 'from', label: 'When it hears', width: '1.3fr', placeholder: 'e.g. pastor john' },
+            { key: 'to', label: 'Show instead', width: '1.3fr', placeholder: 'e.g. Pastor Jon' },
+            { key: 'channel', label: 'Channel', width: '1fr', placeholder: 'All', suggest: commsChannelNames() },
+          ], (l, rr) => { set('comms.replacements', l); if (rr) render(); }, { addLabel: '+ Add replacement', newRow: { from: '', to: '', channel: '' } });
+        }, { wide: true }),
+        F('comms.vocabulary', 'Names to expect', 'Other names and words the engine should listen for, e.g. your campuses, songs or people.', () => tags('comms.vocabulary', { placeholder: 'e.g. Papermill' }))) : null,
+      src !== 'off' ? card('Transcript', 'Which pages show the transcript is set under Pages.',
+        F('prodcom.channels', 'Channels sent to the TVs', 'Channels left out never reach any TV. Use this for private channels.', () => tags('prodcom.channels', { mode: 'allIfEmpty', allLabel: 'All channels', suggest: src === 'builtin' ? commsChannelNames() : devOpts().prodcomChannels, suggestLabel: 'Channels:' })),
         F('prodcom.dashboardLines', 'Lines in the bottom strip', null, () => textInput('prodcom.dashboardLines', { type: 'number', min: 1, max: 30, unit: 'lines' })),
-        F('prodcom.productionLines', 'Lines in the big panel', null, () => textInput('prodcom.productionLines', { type: 'number', min: 1, max: 500, unit: 'lines' }))),
-    ] },
+        F('prodcom.productionLines', 'Lines in the big panel', null, () => textInput('prodcom.productionLines', { type: 'number', min: 1, max: 500, unit: 'lines' })),
+        src === 'builtin' && !remote ? F(null, 'This computer’s transcript', 'Save it as a text file with times, or clear it from every screen.', () => h('div', { class: 'inline' },
+          h('a', { class: 'btn small', href: '/api/admin/comms-export' }, 'Export'),
+          h('button', { type: 'button', class: 'btn small danger', onclick: async () => { if (confirm('Clear the transcript from every screen?')) { await api('comms-clear', {}); alert('Cleared.'); } } }, 'Clear'))) : null) : null,
+      ];
+    } },
     { id: 'spl', title: 'SPL meter', intro: 'Sound level from an audio input on this computer (line-in, USB interface or Dante Virtual Soundcard). Needs ffmpeg installed.', render: () => [
       card('Audio inputs', 'Up to 4 measurement mics. Each box below picks which input it reads.',
         F('spl.enabled', 'Use the SPL meter', null, () => toggle('spl.enabled')),
@@ -565,6 +606,30 @@
   // For error messages: setting path -> its label (filled as fields are shown)
   const FIELD_LABELS = { port: 'Web port', 'propresenter.port': 'ProPresenter port', 'pco.holdHours': 'Keep showing a plan for',
     'shure.receivers': 'Receivers', 'spl.boxes': 'Level boxes', 'spl.inputs': 'Audio inputs', 'prodcom.port': 'ProdCom port' };
+
+  // Built-in transcription: channels
+  const COMMS_COLORS = [['#4EA1FF', 'Blue'], ['#34D17A', 'Green'], ['#C77DFF', 'Purple'], ['#FF8A1F', 'Orange'], ['#FF4D4F', 'Red'], ['#FFD60A', 'Yellow'], ['#2DD4BF', 'Teal'], ['#FF6FB5', 'Pink'], ['#FFFFFF', 'White']];
+  const commsChannelNames = () => (get('comms.channels') || []).map(c => c && c.name).filter(Boolean);
+  function commsChannelsEditor() {
+    const list = clone(get('comms.channels') || []);
+    const devs = devOpts().audioDevices || [];
+    const choices = [['', 'System default'], ...devs.map(d => [d.value, d.label])];
+    list.forEach(x => { if (x.device && !choices.some(o => String(o[0]) === String(x.device))) choices.push([x.device, `${x.device} (current)`]); });
+    return rows(list, [
+      { key: 'name', label: 'Channel name', width: '1.2fr', placeholder: 'e.g. Director' },
+      { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: COMMS_COLORS },
+      devs.length ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: choices }
+                  : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
+      { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
+    ], (l, rr) => { set('comms.channels', l); if (rr) render(); },
+      { addLabel: '+ Add channel', newRow: { name: '', color: COMMS_COLORS[list.length % COMMS_COLORS.length][0], device: '', channel: list.length + 1 },
+        extra: r => h('button', { type: 'button', class: 'icon', title: 'Check this channel has sound', onclick: async e => {
+          const b = e.currentTarget; b.textContent = '…';
+          try { const t = await api('test', { what: 'audio', config: { device: r.device, channel: r.channel }, campus: remoteCampus() ? remoteCampus().id : null }); alert((t.ok ? '✓ ' : '✗ ') + t.message); }
+          catch (er) { alert(er.message); }
+          b.textContent = '🔊';
+        } }, '🔊') });
+  }
 
   function inputsEditor() {
     const ins = ensureInputs();
@@ -944,7 +1009,7 @@
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
     const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
-                  shure: ['shure.'], prodcom: ['prodcom.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
+                  shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
   function renderNav() {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>org.worshipdashboard.transcriber</string>
+	<key>CFBundleName</key>
+	<string>Dashboard Transcriber</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>The dashboard turns your comms audio into a live transcript on this Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The dashboard listens to your comms audio to transcribe it.</string>
+</dict>
+</plist>

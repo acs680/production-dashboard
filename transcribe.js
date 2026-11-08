@@ -1,0 +1,284 @@
+/*
+ * Built-in comms transcription (instead of ProdCom).
+ * - Each channel is one audio input: a device and a channel number on it (Dante Virtual Soundcard,
+ *   USB interface, line-in...). ffmpeg captures each device once and splits out the channels.
+ * - Each channel's audio goes to Apple's on-device speech engine (bin/transcriber, built from
+ *   native/transcriber on this Mac). It sends live words first, then the corrected text.
+ * - Word replacements change what was heard ("pastor john" -> "Pastor Jon"); keywords can be
+ *   highlighted or hidden (asterisks), on every channel or one.
+ * - The result is published in the same shape as ProdCom, so pages, alerts and the other
+ *   campuses' main campus strip work the same with either.
+ * - The transcript is kept in comms-history.json so it survives restarts.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { spawn, execFile } = require('child_process');
+
+const RATE = 16000;
+const KEEP = 400;
+
+function inputArgs(device) {
+  const d = device === undefined || device === null || device === '' ? null : String(device);
+  if (process.env.COMMS_FFMPEG_FORMAT || process.env.SPL_FFMPEG_FORMAT) return ['-f', process.env.COMMS_FFMPEG_FORMAT || process.env.SPL_FFMPEG_FORMAT, '-i', d == null ? 'default' : d];
+  if (process.platform === 'darwin') return ['-f', 'avfoundation', '-i', `:${d == null ? 'default' : d}`];
+  if (process.platform === 'win32') return ['-f', 'dshow', '-i', `audio=${d == null ? '' : d}`];
+  return ['-f', 'alsa', '-i', d == null ? 'default' : d];
+}
+const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Whole words/phrases, any capitals ("pastor john" also matches "Pastor John,")
+const wordRe = s => new RegExp(`(^|[^\\p{L}\\p{N}])(${esc(String(s).trim()).replace(/\s+/g, '\\s+')})(?=$|[^\\p{L}\\p{N}])`, 'giu');
+
+// ---------------------------------------------------------------- the speech helper
+function helperPath(root) { return path.join(root, 'bin', 'transcriber'); }
+function helperCommand(root) {
+  if (process.env.COMMS_ENGINE === 'fake') return { cmd: process.execPath, args: [path.join(root, 'tools', 'fake-transcriber.js')] };
+  return { cmd: helperPath(root), args: [] };
+}
+function helperReady(root) { return process.env.COMMS_ENGINE === 'fake' || fs.existsSync(helperPath(root)); }
+
+// Build bin/transcriber with the Xcode command line tools (swiftc). Resolves the compiler output.
+function buildHelper(root) {
+  return new Promise((resolve, reject) => {
+    if (process.env.COMMS_ENGINE === 'fake') return resolve('Test engine: nothing to build.');
+    if (process.platform !== 'darwin') return reject(new Error('The built-in transcription uses Apple’s speech engine, so it needs a Mac (macOS 14 or newer; macOS 26 recommended).'));
+    const src = path.join(root, 'native', 'transcriber');
+    fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
+    const out = helperPath(root);
+    execFile('swiftc', ['-O', path.join(src, 'main.swift'), '-o', out + '.new',
+      '-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(src, 'Info.plist')],
+    { timeout: 600e3, maxBuffer: 4e6 }, (err, stdout, stderr) => {
+      if (err) {
+        const msg = String(stderr || err.message);
+        if (err.code === 'ENOENT' || /xcrun|developer tools|command line tools/i.test(msg))
+          return reject(new Error('The Xcode command line tools are needed once to build the speech engine. In Terminal run:  xcode-select --install  then try again.'));
+        return reject(new Error('Building the speech engine failed:\n' + msg.split('\n').filter(l => /error/i.test(l)).slice(0, 6).join('\n')));
+      }
+      fs.renameSync(out + '.new', out);
+      resolve('Speech engine built.' + (stderr ? '' : ''));
+    });
+  });
+}
+
+// Ask the helper what this Mac supports. Resolves { analyzer, legacy, legacyOnDevice, auth, os, locale }
+function checkHelper(root, locale) {
+  return new Promise((resolve, reject) => {
+    if (!helperReady(root)) return reject(new Error('The speech engine isn’t built on this computer yet.'));
+    const { cmd, args } = helperCommand(root);
+    execFile(cmd, [...args, '--check', '--locale', locale || 'en-US'], { timeout: 20e3 }, (err, stdout) => {
+      const line = String(stdout || '').split('\n').find(l => l.includes('"check"'));
+      if (!line) return reject(new Error(err ? err.message : 'No answer from the speech engine'));
+      try { resolve(JSON.parse(line)); } catch (e) { reject(e); }
+    });
+  });
+}
+
+// ---------------------------------------------------------------- engine
+class CommsEngine {
+  // opts: { root, cfg: comms section, ffmpegPath, onChange(), log(msg) }
+  constructor(opts) {
+    this.o = opts;
+    this.entries = new Map();
+    this.state = { connected: false, error: '' };
+    this.channelState = {};   // id -> { audio: bool, engine: '', error: '' }
+    this.captures = [];
+    this.helpers = {};
+    this.runs = {};
+    this.file = path.join(opts.root, 'comms-history.json');
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      for (const e of Array.isArray(saved) ? saved : []) if (e && e.id && !e.inProgress) this.entries.set(e.id, e);
+    } catch { /* none yet */ }
+  }
+
+  channels() {
+    const c = this.o.cfg;
+    return (Array.isArray(c.channels) ? c.channels : []).filter(ch => ch && ch.name)
+      .map((ch, i) => ({ id: String(ch.id || 'ch' + (i + 1)), name: String(ch.name).trim(), color: ch.color || null,
+                         device: ch.device == null ? '' : String(ch.device), channel: Math.max(1, parseInt(ch.channel, 10) || 1) }));
+  }
+  // Keywords in ProdCom's shape: highlighted, or hidden ("sensitive")
+  keywords() {
+    const byName = new Map(this.channels().map(c => [c.name.toLowerCase(), c.id]));
+    return (Array.isArray(this.o.cfg.keywords) ? this.o.cfg.keywords : []).filter(k => k && String(k.text || '').trim()).map(k => ({
+      text: String(k.text).trim(), isSensitive: k.mode === 'hide', shouldHighlight: k.mode !== 'hide',
+      highlightColor: k.color || null, channelId: k.channel ? byName.get(String(k.channel).toLowerCase()) || '__none' : null,
+    }));
+  }
+  // Names the speech engine should expect (keywords and replacement targets help it spell them)
+  vocabulary() {
+    const c = this.o.cfg, set = new Set();
+    for (const k of c.keywords || []) if (k && k.text && k.mode !== 'hide') set.add(String(k.text).trim());
+    for (const r of c.replacements || []) if (r && r.to) set.add(String(r.to).trim());
+    for (const w of c.vocabulary || []) if (w) set.add(String(w).trim());
+    return [...set].filter(Boolean).slice(0, 100);
+  }
+  replace(text, ch) {
+    let out = text;
+    for (const r of Array.isArray(this.o.cfg.replacements) ? this.o.cfg.replacements : []) {
+      if (!r || !String(r.from || '').trim()) continue;
+      if (r.channel && String(r.channel).toLowerCase() !== ch.name.toLowerCase()) continue;
+      out = out.replace(wordRe(r.from), (m, pre) => pre + String(r.to == null ? '' : r.to));
+    }
+    return out;
+  }
+
+  start() {
+    const chans = this.channels();
+    if (!chans.length) { this.state = { connected: false, error: 'No channels set up yet' }; return this.o.onChange(); }
+    if (!helperReady(this.o.root)) {
+      if (process.platform === 'darwin') {
+        this.state = { connected: false, error: 'Building the speech engine (first time only)…' };
+        this.o.onChange();
+        this.o.log('Comms transcript: building the speech engine (first time only)...');
+        buildHelper(this.o.root).then(() => { this.o.log('Comms transcript: speech engine built.'); this.start(); }, e => {
+          this.state = { connected: false, error: e.message };
+          this.o.log('Comms transcript: ' + e.message);
+          this.o.onChange();
+        });
+      } else {
+        this.state = { connected: false, error: 'The built-in transcription needs a Mac (Apple’s speech engine).' };
+        this.o.onChange();
+      }
+      return;
+    }
+    for (const ch of chans) { this.channelState[ch.id] = { audio: false, engine: '', error: '' }; this.startHelper(ch); }
+    const byDevice = new Map();
+    for (const ch of chans) { if (!byDevice.has(ch.device)) byDevice.set(ch.device, []); byDevice.get(ch.device).push(ch); }
+    for (const [device, list] of byDevice) this.startCapture(device, list);
+    setInterval(() => this.updateState(), 2000);
+  }
+
+  // ---- one speech helper per channel
+  startHelper(ch) {
+    const { cmd, args } = helperCommand(this.o.root);
+    const lang = this.o.cfg.language || 'en-US';
+    const words = this.vocabulary();
+    const p = spawn(cmd, [...args, '--locale', lang, ...(words.length ? ['--words', words.join('|')] : [])], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const run = this.runs[ch.id] = (this.runs[ch.id] || 0) + 1;
+    const runKey = Date.now().toString(36) + run;
+    this.helpers[ch.id] = p;
+    p.stdin.on('error', () => { /* helper went away; restarted below */ });
+    let buf = '';
+    p.stdout.on('data', d => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        let m; try { m = JSON.parse(line); } catch { continue; }
+        this.onHelper(ch, runKey, m);
+      }
+    });
+    p.stderr.on('data', () => { /* Apple's frameworks are chatty; errors come as JSON on stdout */ });
+    p.on('error', e => { this.channelState[ch.id].error = e.message; });
+    p.on('close', code => {
+      if (this.helpers[ch.id] === p) this.helpers[ch.id] = null;
+      // close any words left "in progress" by this run
+      for (const e of this.entries.values()) if (e.inProgress && e.runKey === runKey) e.inProgress = false;
+      if (this.stopped) return;
+      const st = this.channelState[ch.id];
+      if (code && !st.error) st.error = `speech engine stopped (code ${code})`;
+      setTimeout(() => this.startHelper(ch), code === 2 || code === 3 ? 30e3 : 3000);
+    });
+  }
+  onHelper(ch, runKey, m) {
+    const st = this.channelState[ch.id];
+    if (m.t === 'ready') { st.engine = m.engine; st.error = ''; return; }
+    if (m.t === 'error') { st.error = m.msg; this.o.log(`Comms transcript (${ch.name}): ${m.msg}`); return; }
+    if (m.t === 'status') { this.o.log(`Comms transcript (${ch.name}): ${m.msg}`); return; }
+    if (m.t !== 'partial' && m.t !== 'final') return;
+    const id = `${ch.id}-${runKey}-${m.seg}`;
+    const text = this.replace(String(m.text || '').trim(), ch);
+    const old = this.entries.get(id);
+    if (!text) { if (old && m.t === 'final') { this.entries.delete(id); this.changed(); } return; }
+    this.entries.set(id, { id, channelId: ch.id, channelName: ch.name, text, inProgress: m.t === 'partial', date: old ? old.date : new Date().toISOString(),
+                           revision: (old ? old.revision : 0) + 1, source: 'audio', runKey, corrected: m.t === 'final' });
+    if (this.entries.size > KEEP + 50) {
+      const sorted = [...this.entries.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+      for (const x of sorted.slice(0, this.entries.size - KEEP)) this.entries.delete(x.id);
+    }
+    this.changed(m.t === 'final');
+  }
+  changed(save) {
+    this.o.onChange();
+    if (save) this.saveSoon();
+  }
+  saveSoon() {
+    clearTimeout(this.saveT);
+    this.saveT = setTimeout(() => {
+      try {
+        const list = [...this.entries.values()].filter(e => !e.inProgress).map(({ runKey, ...e }) => e);
+        fs.writeFileSync(this.file + '.tmp', JSON.stringify(list)); fs.renameSync(this.file + '.tmp', this.file);
+      } catch { /* not important */ }
+    }, 2000);
+  }
+  clear() { this.entries.clear(); this.saveSoon(); this.o.onChange(); }
+
+  // ---- one ffmpeg per device; each channel's audio goes to its helper
+  startCapture(device, list) {
+    const n = list.length;
+    const pan = `pan=${n === 1 ? 'mono' : n + 'c'}|` + list.map((c, i) => `c${i}=c${c.channel - 1}`).join('|');
+    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs(device),
+      '-af', pan, '-ar', String(RATE), '-ac', String(n), '-f', 's16le', 'pipe:1'];
+    const cap = { device, list, proc: null, lastData: 0, err: '' };
+    this.captures.push(cap);
+    const go = () => {
+      if (this.stopped) return;
+      let p;
+      try { p = spawn(this.o.ffmpegPath || 'ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] }); }
+      catch (e) { cap.err = e.message; return setTimeout(go, 5000); }
+      cap.proc = p;
+      p.on('error', e => { cap.err = e.code === 'ENOENT' ? 'ffmpeg is not installed (or its path is wrong). On a Mac: brew install ffmpeg' : e.message; });
+      p.stderr.on('data', d => { cap.err = String(d).trim().split('\n').pop().slice(0, 200); });
+      let left = null;
+      const frame = 2 * n;
+      p.stdout.on('data', b => {
+        if (left) { b = Buffer.concat([left, b]); left = null; }
+        const frames = Math.floor(b.length / frame);
+        if (b.length % frame) left = b.subarray(frames * frame);
+        cap.lastData = Date.now(); cap.err = '';
+        for (let k = 0; k < n; k++) {
+          const h = this.helpers[list[k].id];
+          if (!h || !h.stdin.writable) continue;
+          let out;
+          if (n === 1) out = b.subarray(0, frames * 2);
+          else {
+            out = Buffer.allocUnsafe(frames * 2);
+            for (let i = 0; i < frames; i++) out.writeInt16LE(b.readInt16LE(i * frame + k * 2), i * 2);
+          }
+          // If the engine falls behind, drop audio rather than build up a delay
+          if (h.stdin.writableLength < RATE * 2 * 5) h.stdin.write(out);
+        }
+      });
+      p.on('close', () => { cap.proc = null; if (!this.stopped) setTimeout(go, 3000); });
+    };
+    go();
+    // Watchdog: restart a capture that stops sending audio
+    setInterval(() => { if (cap.proc && cap.lastData && Date.now() - cap.lastData > 6000) { cap.err = 'no audio arriving from the device'; cap.proc.kill('SIGKILL'); } }, 3000);
+  }
+
+  updateState() {
+    const errs = [];
+    for (const cap of this.captures) {
+      const ok = cap.proc && Date.now() - cap.lastData < 4000;
+      for (const ch of cap.list) this.channelState[ch.id].audio = !!ok;
+      if (!ok && cap.err) errs.push(`${cap.list.map(c => c.name).join(', ')}: ${cap.err}`);
+    }
+    for (const ch of this.channels()) { const st = this.channelState[ch.id]; if (st && st.error) errs.push(`${ch.name}: ${st.error}`); }
+    const connected = Object.values(this.channelState).some(s => s.audio && s.engine);
+    const error = errs.join(' · ');
+    if (connected !== this.state.connected || error !== this.state.error) {
+      this.state = { connected, error };
+      this.o.log(connected ? 'Comms transcript: listening' + (error ? ` (${error})` : '') : 'Comms transcript: ' + (error || 'starting'));
+      this.o.onChange();
+    }
+  }
+
+  // Plain-text export, oldest first: "[9:41:07 AM] Audio: text"
+  exportText() {
+    return [...this.entries.values()].filter(e => !e.inProgress).sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
+      .map(e => `[${new Date(e.date).toLocaleString()}] ${e.channelName}: ${e.text}`).join('\n') + '\n';
+  }
+}
+
+module.exports = { CommsEngine, buildHelper, checkHelper, helperReady, wordRe };

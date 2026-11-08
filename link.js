@@ -200,11 +200,11 @@ function createHub(ctx) {
   const online = id => (waiters.get(id) && waiters.get(id).size > 0) || Date.now() - (seen[id] || 0) < ONLINE_MS;
 
   // Run a connection test on a campus's own Mac
-  function remoteTest(id, name, what, config) {
+  function remoteTest(id, name, what, config, timeoutMs = 20e3) {
     if (!online(id)) return Promise.resolve({ ok: false, message: `${name}'s dashboard isn't connected, so this can't be tested from here.` });
     const job = { id: crypto.randomBytes(8).toString('hex'), type: 'test', what, config };
     return new Promise(resolve => {
-      const timer = setTimeout(() => { pendingJobs.delete(job.id); resolve({ ok: false, message: `${name}'s dashboard didn't answer in time.` }); }, 20e3);
+      const timer = setTimeout(() => { pendingJobs.delete(job.id); resolve({ ok: false, message: `${name}'s dashboard didn't answer in time.` }); }, timeoutMs);
       pendingJobs.set(job.id, { campus: id, resolve: r => { clearTimeout(timer); resolve({ ...r, message: `On ${name}'s Mac: ${r.message}` }); } });
       (jobs[id] = jobs[id] || []).push(job);
       // Hand it to a waiting poll now; otherwise the next poll picks it up
