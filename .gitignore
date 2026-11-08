@@ -17,3 +17,7 @@ Thumbs.db
 # Crew chat messages
 chat-history.json
 chat-history.json.tmp
+
+# Settings a campus Mac got from the main campus (contains secrets)
+hub-config.json
+hub-config.json.tmp

@@ -23,6 +23,15 @@
     if (CAMPUS_SECS.includes(sec) || (sec === 'pco' && CAMPUS_PCO.includes(k))) return `campuses.${editCampus}.${p}`;
     return p;
   }
+  // Editing another campus's equipment from the hub: lists (timers, channels, audio devices) come from that campus's Mac
+  const remoteCampus = () => campusMode() && DEVICE_SECTIONS.includes(section) && work.campuses[editCampus]
+    && work.campuses[editCampus].id && work.campuses[editCampus].id !== work.thisCampus ? work.campuses[editCampus] : null;
+  function devOpts() {
+    const r = remoteCampus();
+    if (!r) return opts;
+    const l = (opts.campusLists || {})[r.id] || {};
+    return { ...opts, timers: l.timers || [], prodcomChannels: l.prodcomChannels || [], shureChannels: l.shureChannels || [], audioDevices: l.audioDevices || [] };
+  }
   function get(p, o) {
     if (o) return rawGet(p, o);
     const q = cp(p), v = rawGet(q, work);
@@ -106,7 +115,7 @@
     work = clone(data.config);
     dirty = false; errors = []; delete tagsUi.shureMapRows; delete tagsUi.alertRows; delete tagsUi.chatRows;
     $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
-    render(); updateSaveBar();
+    render(); updateSaveBar(); refreshLinkStatus();
     api('options').then(o => { opts = o; render(); }).catch(() => {});
     if (!splLive) connectLive();
   }
@@ -184,6 +193,7 @@
     try {
       splLive = new EventSource('/events');
       splLive.addEventListener('spl', e => {
+        if (remoteCampus()) return;
         const d = JSON.parse(e.data);
         const el = document.querySelector('[data-live-spl]');
         if (el) el.replaceWith(liveSpl(d));
@@ -192,6 +202,18 @@
       });
     } catch { /* optional */ }
   }
+
+  function showLive(d) {
+    const el = document.querySelector('[data-live-spl]');
+    if (el) el.replaceWith(liveSpl(d || {}));
+    window.__splRaw = d ? d.raw : null;
+    window.__splInputs = d ? d.inputs || null : null;
+  }
+  setInterval(() => {
+    const r = remoteCampus();
+    if (!r || section !== 'spl' || document.hidden) return;
+    api('link-live?campus=' + encodeURIComponent(r.id)).then(j => showLive(j.spl)).catch(() => {});
+  }, 2000);
 
   // ------------------------------------------------------------ field controls
   function toggle(path, onChange) {
@@ -228,7 +250,7 @@
     const out = h('div', { class: 'test-out hidden' });
     const btn = h('button', { type: 'button', class: 'btn small', onclick: async () => {
       btn.disabled = true; out.className = 'test-out'; out.textContent = 'Testing…';
-      try { const r = await api('test', { what, config: getCfg() }); out.className = 'test-out ' + (r.ok ? 'ok' : 'bad'); out.textContent = (r.ok ? '✓ ' : '✗ ') + r.message; }
+      try { const r = await api('test', { what, config: getCfg(), campus: campusMode() && DEVICE_SECTIONS.includes(section) && work.campuses[editCampus] ? work.campuses[editCampus].id : null }); out.className = 'test-out ' + (r.ok ? 'ok' : 'bad'); out.textContent = (r.ok ? '✓ ' : '✗ ') + r.message; }
       catch (e) { out.className = 'test-out bad'; out.textContent = '✗ ' + e.message; }
       btn.disabled = false;
     } }, 'Test connection');
@@ -386,7 +408,7 @@
           const some = tagsUi['ppTimers'] === 'some' || list.length > 0;
           box.append(seg([['all', 'All timers'], ['some', 'Only these']], some ? 'some' : 'all', v => { tagsUi['ppTimers'] = v; if (v === 'all') set('propresenter.timers', []); render(); }));
           if (some) box.append(rows(list, [
-            { key: 'name', label: 'ProPresenter timer', suggest: opts.timers, placeholder: 'Timer name' },
+            { key: 'name', label: 'ProPresenter timer', suggest: devOpts().timers, placeholder: 'Timer name' },
             { key: 'label', label: 'Show it as (optional)', placeholder: 'Same name' }],
             (l, rerender) => { set('propresenter.timers', l.map(r => r.label ? { name: r.name, label: r.label } : r.name)); if (rerender) render(); },
             { addLabel: '+ Add timer', newRow: { name: '', label: '' } }));
@@ -442,7 +464,7 @@
           const m = get('shure.map') || {};
           const list = tagsUi.shureMapRows || (tagsUi.shureMapRows = Object.entries(m).map(([label, target]) => ({ label, target })));
           return rows(list, [{ key: 'label', label: 'Mic label', placeholder: 'Pastor Headset' },
-                             { key: 'target', label: 'Receiver channel', placeholder: '192.168.1.51:1', suggest: (opts.shureChannels || []).map(c => ({ value: c.id, label: c.name })) }],
+                             { key: 'target', label: 'Receiver channel', placeholder: '192.168.1.51:1', suggest: (devOpts().shureChannels || []).map(c => ({ value: c.id, label: c.name })) }],
             (l, rr) => { const o = {}; l.forEach(r => { if (r.label) o[r.label] = r.target || ''; }); set('shure.map', o); if (rr) render(); },
             { addLabel: '+ Add match', newRow: { label: '', target: '' } });
         })),
@@ -455,14 +477,14 @@
         F('prodcom.apiKey', 'API key', 'Only if "Require Authentication" is on in ProdCom.', () => secret('prodcom.apiKey'), { showIf: () => get('prodcom.enabled') }),
         F(null, 'Check it', null, () => testButton('prodcom', () => ({ host: get('prodcom.host'), port: get('prodcom.port'), apiKey: get('prodcom.apiKey') })), { showIf: () => get('prodcom.enabled') })),
       card('Transcript', 'Which pages show the transcript is set under Pages.',
-        F('prodcom.channels', 'Channels sent to the TVs', 'Channels left out never reach any TV. Use this for private channels.', () => tags('prodcom.channels', { mode: 'allIfEmpty', allLabel: 'All channels', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' })),
+        F('prodcom.channels', 'Channels sent to the TVs', 'Channels left out never reach any TV. Use this for private channels.', () => tags('prodcom.channels', { mode: 'allIfEmpty', allLabel: 'All channels', suggest: devOpts().prodcomChannels, suggestLabel: 'From ProdCom:' })),
         F('prodcom.dashboardLines', 'Lines in the bottom strip', null, () => textInput('prodcom.dashboardLines', { type: 'number', min: 1, max: 30, unit: 'lines' })),
         F('prodcom.productionLines', 'Lines in the big panel', null, () => textInput('prodcom.productionLines', { type: 'number', min: 1, max: 500, unit: 'lines' }))),
     ] },
     { id: 'spl', title: 'SPL meter', intro: 'Sound level from an audio input on this computer (line-in, USB interface or Dante Virtual Soundcard). Needs ffmpeg installed.', render: () => [
       card('Audio inputs', 'Up to 4 measurement mics. Each box below picks which input it reads.',
         F('spl.enabled', 'Use the SPL meter', null, () => toggle('spl.enabled')),
-        F('spl.inputs', 'Inputs', (opts.audioDevices || []).length ? 'Calibration: 0 means not calibrated yet (readings show as dBFS). Use "Calibrate now" below.'
+        F('spl.inputs', 'Inputs', (devOpts().audioDevices || []).length ? 'Calibration: 0 means not calibrated yet (readings show as dBFS). Use "Calibrate now" below.'
             : 'No audio devices found. Is ffmpeg installed? You can still type a device.', inputsEditor, { showIf: () => get('spl.enabled') }),
         F('spl.ffmpegPath', 'ffmpeg location', 'Only if ffmpeg isn’t found automatically.', () => textInput('spl.ffmpegPath', { placeholder: 'ffmpeg' }), { advanced: true }),
         F(null, 'Check ffmpeg', null, () => testButton('ffmpeg', () => ({ ffmpegPath: get('spl.ffmpegPath') })), { showIf: () => get('spl.enabled') })),
@@ -542,12 +564,12 @@
 
   function inputsEditor() {
     const ins = ensureInputs();
-    const devs = opts.audioDevices || [];
-    const devOpts = [['', 'System default'], ...devs.map(d => [d.value, d.label])];
-    ins.forEach(x => { if (x.device && !devOpts.some(o => String(o[0]) === String(x.device))) devOpts.push([x.device, `${x.device} (current)`]); });
+    const devs = devOpts().audioDevices || [];
+    const devChoices = [['', 'System default'], ...devs.map(d => [d.value, d.label])];
+    ins.forEach(x => { if (x.device && !devChoices.some(o => String(o[0]) === String(x.device))) devChoices.push([x.device, `${x.device} (current)`]); });
     const cols = [
       { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. FOH' },
-      devs.length ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: devOpts }
+      devs.length ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: devChoices }
                   : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
       { key: 'channel', label: 'Channel', type: 'number', width: '0.6fr' },
       { key: 'calibration', label: 'Calibration (dB)', type: 'number', width: '0.8fr' },
@@ -705,7 +727,8 @@
             work.campuses = [first]; work.thisCampus = first.id; editCampus = 0;
             data.secretsSet['campuses.' + first.id + '.prodcom.apiKey'] = !!data.secretsSet['prodcom.apiKey'];
             markDirty(); render();
-          } }, 'Set up campuses')))))];
+          } }, 'Set up campuses'))))),
+        joinCard()];
     }
     const list = work.campuses;
     return [
@@ -717,8 +740,9 @@
         ], (l, rr) => { work.campuses = l; markDirty(); if (rr) render(); },
           { addLabel: '+ Add campus', newRow: { id: '', name: '' }, canRemove: r => r.id !== work.thisCampus || list.length === 1 })))),
       h('div', { class: 'card' }, h('h3', null, 'This computer'),
-        field(F('thisCampus', 'This computer is at', 'Which campus’s equipment this computer talks to and shows. For now, each campus’s Mac has its own copy of the settings; the next update links Powell and West to Papermill so they share one Settings page.',
+        field(F('thisCampus', 'This computer is at', 'Which campus’s equipment this computer talks to and shows. The other campuses’ Macs link to this one (below) and get their settings from here.',
           () => select('thisCampus', list.filter(c => c.name).map(c => [c.id || slug(c.name), c.name]))))),
+      linkCard(),
     ];
   }
 
@@ -752,6 +776,117 @@
     return [pwCard, h('div', { class: 'card' }, h('h3', null, 'Backups'), h('div', { class: 'card-help' }, 'The 30 most recent saves are kept, newest first.'), list)];
   }
 
+  // ------------------------------------------------------------ campus link
+  // The main campus (hub) keeps every campus's settings; the other campuses' Macs join it with a join code.
+  let linkStatus = {};
+  const isAgent = () => !!(data && data.link && data.link.role === 'campus');
+  const AGENT_SECTIONS = [
+    { id: 'link', title: 'Campus link', intro: 'This Mac gets its settings from the main campus.', render: renderAgent },
+  ];
+  const sections = () => isAgent() ? [...AGENT_SECTIONS, SECTIONS.find(x => x.id === 'security')] : SECTIONS;
+  const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : new Date(t).toLocaleString(); };
+  const isLinked = c => !!(data.secretsSet[`campuses.${c.id}.link`] || (c.link && c.link.newKey));
+  function linkLine(c) {
+    if (c.link && c.link.newKey) return `New join code below. Save, then paste it into Settings on ${c.name}'s Mac.`;
+    if (!isLinked(c) || (c.link && c.link.revoke)) return `${c.name || c.id}'s Mac isn't linked yet. Its settings are kept here and used once it joins (Campuses → Make join code). Lists and connection tests need its Mac connected.`;
+    const st = linkStatus[c.id];
+    if (!st || !st.online) return `${c.name}: not connected${st && st.lastSeen ? ` (last heard ${ago(st.lastSeen)})` : ''}. It keeps running on the last settings it got.`;
+    const i = st.info || {}, mark = v => v == null ? null : v ? '✓' : '✗';
+    return [`${c.name}: connected`, i.tvs != null ? `${i.tvs} screen${i.tvs === 1 ? '' : 's'} open` : null,
+      mark(i.propresenter) && `ProPresenter ${mark(i.propresenter)}`, i.plan ? `Plan: ${i.plan}` : i.planError ? `Planning Center ✗ ${i.planError}` : null,
+      mark(i.prodcom) && `ProdCom ${mark(i.prodcom)}`, mark(i.spl) && `SPL ${mark(i.spl)}`].filter(Boolean).join(' · ');
+  }
+  function refreshLinkStatus() {
+    if (!work || document.hidden) return;
+    const want = isAgent() ? section === 'link' : campusMode() && (section === 'campuses' || DEVICE_SECTIONS.includes(section));
+    if (!want) return;
+    api('link-status').then(j => {
+      linkStatus = j.campuses || {};
+      if (j.agent) data.link.agent = j.agent;
+      document.querySelectorAll('[data-link-line]').forEach(el => {
+        const c = (work.campuses || []).find(x => x.id === el.dataset.linkLine);
+        if (c) el.textContent = linkLine(c);
+      });
+      const a = document.querySelector('[data-agent-status]');
+      if (a) a.replaceWith(agentStatus());
+    }).catch(() => {});
+  }
+  setInterval(refreshLinkStatus, 5000);
+  const b64url = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function newKey() { const a = new Uint8Array(24); crypto.getRandomValues(a); return b64url(String.fromCharCode(...a)).slice(0, 32); }
+  function joinCode(c) {
+    let addr = String(get('link.address') || '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (addr && !/:\d+$/.test(addr)) addr += ':' + (get('port') || 8080);
+    return 'dash-join:' + b64url(JSON.stringify({ h: 'http://' + addr, c: c.id || slug(c.name), n: c.name, k: c.link.newKey }));
+  }
+  function linkCard() {
+    const others = (work.campuses || []).filter(c => c.name && (c.id || slug(c.name)) !== work.thisCampus);
+    if (!work.link || typeof work.link !== 'object') work.link = {};
+    if (!get('link.address') && !/^(localhost|127\.|\[::1\])/.test(location.hostname)) work.link.address = location.host;
+    return h('div', { class: 'card' }, h('h3', null, 'Linking the other campuses'),
+      h('div', { class: 'card-help' }, 'Each campus’s Mac joins this one with a join code. It gets its settings from here, reports back how it’s doing, and keeps running on the last settings if the link drops. Both computers need Tailscale on (or to be on the same network).'),
+      field(F('link.address', 'This computer’s address', 'How the other campuses reach this Mac: its Tailscale name or 100.x.x.x address (Tailscale app → this Mac), e.g. papermill-mac or 100.101.102.103. Add :port if the web port isn’t 8080.',
+        () => textInput('link.address', { placeholder: 'e.g. papermill-mac' }))),
+      others.length ? others.map(c => {
+        const id = c.id || slug(c.name), fresh = c.link && c.link.newKey;
+        const linked = !!data.secretsSet[`campuses.${id}.link`] && !(c.link && c.link.revoke);
+        const make = () => {
+          if (!String(get('link.address') || '').trim()) { alert('Fill in this computer’s address first.'); return; }
+          if ((linked || fresh) && !confirm(`Make a new join code for ${c.name}? Its current code stops working once you save, and ${c.name}'s Mac has to join again.`)) return;
+          c.link = { newKey: newKey() }; markDirty(); render();
+        };
+        let code = null;
+        if (fresh) {
+          const box = h('input', { type: 'text', readonly: true, value: joinCode({ ...c, id }), onclick: e => e.target.select() });
+          code = h('div', { class: 'ctl' }, h('div', { class: 'inline' }, box,
+            h('button', { type: 'button', class: 'btn small', onclick: async () => { box.select(); try { await navigator.clipboard.writeText(box.value); } catch { document.execCommand('copy'); } } }, 'Copy')),
+            h('div', { class: 'help' }, `Copy it now and click Save & apply: the code is only shown until you leave this page. Then on ${c.name}'s Mac open Settings → Campuses → Join a main campus and paste it.`));
+        }
+        return h('div', { class: 'row' }, h('div', { class: 'lbl' }, c.name, h('div', { class: 'help', 'data-link-line': id }, linkLine({ ...c, id }))),
+          h('div', { class: 'ctl' }, h('div', { class: 'inline' },
+            h('button', { type: 'button', class: 'btn small' + (linked ? '' : ' primary'), onclick: make }, linked ? 'Make a new join code' : 'Make join code'),
+            linked || fresh ? h('button', { type: 'button', class: 'btn small danger', onclick: () => {
+              if (!confirm(`Unlink ${c.name}? Its Mac keeps its last settings but stops getting changes until it joins again.`)) return;
+              c.link = { revoke: true }; markDirty(); render(); } }, 'Unlink') : null), code));
+      }) : h('div', { class: 'muted' }, 'Add the other campuses above first.'));
+  }
+  function joinCard() {
+    const code = h('input', { type: 'text', placeholder: 'dash-join:…' });
+    const msg = h('div', { class: 'help' });
+    return h('div', { class: 'card' }, h('h3', null, 'Join a main campus'),
+      h('div', { class: 'card-help' }, 'For a campus whose settings are kept at the main campus (e.g. Powell or West joining Papermill). On the main campus’s Settings → Campuses, click “Make join code” for this campus and paste the code here. This Mac then gets its settings from there; its own settings stay saved and come back if it ever leaves.'),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Join code'),
+        h('div', { class: 'ctl' }, h('div', { class: 'inline' }, code, h('button', { type: 'button', class: 'btn small primary', onclick: async () => {
+          msg.className = 'help'; msg.textContent = 'Contacting the main campus…';
+          try {
+            const r = await api('link-join', { code: code.value });
+            if (r.error) throw new Error(r.error);
+            overlay(`Joined as ${r.name}. The dashboard is restarting&hellip;`); await waitForRestart(); overlay(null); await load();
+          } catch (e) { msg.className = 'err-inline'; msg.textContent = e.message; }
+        } }, 'Join')), msg)));
+  }
+  function agentStatus() {
+    const a = data.link.agent || {};
+    return h('div', { 'data-agent-status': '' }, a.connecting ? h('span', { class: 'test-out' }, 'Connecting to the main campus…') : a.connected ? h('span', { class: 'test-out ok' }, `✓ Connected${a.lastOk ? ` (checked ${ago(a.lastOk)})` : ''}`)
+      : h('span', { class: 'test-out bad' }, `✗ Not connected${a.error ? ': ' + a.error : ''}`),
+      h('div', { class: 'help' }, a.cachedAt ? `Running on the settings received ${new Date(a.cachedAt).toLocaleString()}.` : 'No settings received yet.'));
+  }
+  function renderAgent() {
+    const a = data.link.agent || {};
+    return [h('div', { class: 'card' }, h('h3', null, `This Mac is the ${a.campusName || a.campus} campus`),
+      h('div', { class: 'card-help' }, 'Its settings are made on the main campus’s Settings page and arrive here automatically. If the link drops, it keeps running on the last settings it got.'),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Main campus'),
+        h('div', { class: 'ctl' }, h('div', null, h('a', { class: 'btn small primary', href: a.hub + '/settings', target: '_blank', rel: 'noopener' }, 'Open the main campus’s Settings')),
+          h('span', { class: 'help' }, a.hub))),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Link'), h('div', { class: 'ctl' }, agentStatus()))),
+    h('div', { class: 'card' }, h('h3', null, 'Leave the campus link'),
+      h('div', { class: 'card-help' }, 'This Mac goes back to its own settings (the ones it had before joining).'),
+      h('div', null, h('button', { type: 'button', class: 'btn small danger', onclick: async () => {
+        if (!confirm('Leave the campus link? This Mac stops getting settings from the main campus.')) return;
+        await api('link-leave', {}); overlay('Left the campus link. The dashboard is restarting&hellip;'); await waitForRestart(); overlay(null); await load();
+      } }, 'Leave')))];
+  }
+
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
     const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
@@ -759,20 +894,22 @@
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
   function renderNav() {
-    $('nav').replaceChildren(...SECTIONS.map(s => h('button', { type: 'button', class: s.id === section ? 'on' : null,
+    $('nav').replaceChildren(...sections().map(s => h('button', { type: 'button', class: s.id === section ? 'on' : null,
       onclick: () => { section = s.id; render(); window.scrollTo(0, 0); } }, s.title, sectionHasErrors(s.id) ? h('span', { class: 'dot', title: 'Needs attention' }) : null)));
   }
   function render() {
     if (!work) return;
-    const s = SECTIONS.find(x => x.id === section) || SECTIONS[0];
+    const s = sections().find(x => x.id === section) || sections()[0];
+    section = s.id;
     const kids = [h('h2', null, s.title), h('p', { class: 'intro' }, s.intro)];
     if (data.demo) kids.push(h('div', { class: 'card muted' }, 'Demo mode: settings are saved, but the dashboard keeps showing sample data.'));
     if (campusMode() && DEVICE_SECTIONS.includes(section)) {
       if (editCampus >= work.campuses.length) editCampus = 0;
       kids.push(h('div', { class: 'card campus-pick' }, h('span', { class: 'lbl' }, 'Settings for campus:'),
         seg(work.campuses.map((c, i) => [i, (c.name || c.id) + (c.id === work.thisCampus ? ' (this computer)' : '')]), editCampus, i => {
-          editCampus = i; delete tagsUi.shureMapRows; render(); }),
-        section === 'pco' ? h('div', { class: 'help' }, 'The sign-in is shared by every campus; which plans to show is set per campus.') : null));
+          editCampus = i; delete tagsUi.shureMapRows; window.__splRaw = window.__splInputs = null; render(); }),
+        section === 'pco' ? h('div', { class: 'help' }, 'The sign-in is shared by every campus; which plans to show is set per campus.') : null,
+        remoteCampus() ? h('div', { class: 'help' }, linkLine(remoteCampus())) : null));
     }
     const scroll = window.scrollY;
     $('main').replaceChildren(...kids, ...s.render().filter(Boolean));

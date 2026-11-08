@@ -239,8 +239,38 @@ campuses at one site first and fill in the others later.
 
 **This computer is at** chooses which campus this Mac talks to. To try another campus's settings
 without changing that, start with `node server.js --campus=powell` (or set `DASHBOARD_CAMPUS=powell`).
-The TV header shows the campus name. For now each campus's Mac keeps its own copy of the settings;
-a later update links Powell and West to Papermill so all three share one Settings page.
+The TV header shows the campus name.
+
+### Linking the campuses (one Settings page for all)
+
+The main campus (Papermill) keeps every campus's settings. The other campuses' Macs join it and get
+their settings from it, so you change Powell's ProPresenter address or service type at Papermill.
+
+1. Install [Tailscale](https://tailscale.com/download) on each campus Mac and sign them into the same
+   tailnet. In the Tailscale app, note Papermill's name (e.g. `papermill-mac`) or its 100.x.x.x address.
+2. At Papermill: **Settings → Campuses → Linking the other campuses**. Type that address in
+   **This computer's address** (add `:port` if the web port isn't 8080). Click **Make join code** next
+   to Powell, copy the code, and click **Save & apply**. The code is only shown until you leave the page.
+3. On Powell's Mac: install and start the dashboard as usual, open `http://localhost:8080/settings`,
+   create a settings password, then **Campuses → Join a main campus**, paste the code and click **Join**.
+4. Do the same for West.
+
+From then on:
+
+- Changes saved at Papermill reach the campus within a few seconds (it restarts by itself).
+- Papermill's Campuses page shows each campus: connected or not, how many screens are open,
+  ProPresenter, Planning Center plan, ProdCom and SPL status.
+- When you pick Powell at the top of an equipment page at Papermill, **Test connection** runs on
+  Powell's Mac, the lists (timers, ProdCom channels, audio devices) come from Powell, and the SPL
+  **Calibrate now** helper shows Powell's live readings.
+- If the link drops, the campus keeps running on the last settings it got (`hub-config.json`, which
+  holds secrets and is not committed), including after a restart.
+- A campus's own Settings page only shows the link status, a button to Papermill's Settings, and
+  **Leave** (which brings back its own settings from before it joined).
+- **Unlink** at Papermill (or **Make a new join code**) stops the old code working.
+
+Only the campuses connect to Papermill, never the other way, and each campus has its own key.
+Papermill stores only a hash of each key.
 
 In config.json this is a `"campuses"` list (each with `id`, `name` and its own `propresenter`,
 `pco` service types/plans, `mics`, `shure`, `prodcom`, `spl`) plus `"thisCampus": "papermill"`.

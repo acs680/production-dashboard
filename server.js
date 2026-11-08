@@ -191,6 +191,20 @@ if (fs.existsSync(cfgPath)) {
 } else if (!DEMO) {
   console.warn('No config.json found. Copy config.example.json to config.json and fill it in.');
 }
+// Campus link: a campus Mac that joined a hub (Settings → Campuses → Join) gets its settings from the hub.
+// Its own config.json then only holds the link, the settings password and (optionally) the port.
+const localCfg = userCfg;
+const LINK = localCfg.link && localCfg.link.hub && localCfg.link.campus && localCfg.link.key ? localCfg.link : null;
+const linkCachePath = path.join(ROOT, 'hub-config.json');
+let linkCache = null;
+if (LINK) {
+  try {
+    const c = JSON.parse(fs.readFileSync(linkCachePath, 'utf8'));
+    if (c && c.config && c.hub === LINK.hub && c.campus === LINK.campus) linkCache = c;
+  } catch { /* no settings from the hub yet */ }
+  userCfg = { ...(linkCache ? linkCache.config : { title: localCfg.title }),
+              port: localCfg.port || defaults.port, admin: localCfg.admin, link: LINK, thisCampus: LINK.campus };
+}
 const cfg = merge(defaults, userCfg);
 
 // ---------------------------------------------------------------- campuses
@@ -203,9 +217,10 @@ const CAMPUS_PCO_KEYS = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds']
 const campusList = (Array.isArray(cfg.campuses) ? cfg.campuses : [])
   .filter(c => c && c.id && /^[a-z0-9-]+$/.test(String(c.id)))
   .map(c => ({ ...c, id: String(c.id), name: String(c.name || c.id) }));
-const campusArg = (ARGS.find(a => a.startsWith('--campus=')) || '').slice('--campus='.length) || process.env.DASHBOARD_CAMPUS || '';
-const thisCampus = campusList.length
-  ? (campusList.find(c => c.id === (campusArg || cfg.thisCampus)) || campusList[0]) : null;
+const campusArg = LINK ? '' : (ARGS.find(a => a.startsWith('--campus=')) || '').slice('--campus='.length) || process.env.DASHBOARD_CAMPUS || '';
+const thisCampus = !campusList.length ? null : LINK ? campusList.find(c => c.id === LINK.campus) || null
+  : (campusList.find(c => c.id === (campusArg || cfg.thisCampus)) || campusList[0]);
+if (LINK && !thisCampus) console.warn(linkCache ? `The hub's settings have no campus "${LINK.campus}". Make a new join code at the hub.` : 'Campus link: waiting for the first settings from the hub...');
 if (thisCampus) {
   // This campus's settings on top of the defaults (shared settings are left alone)
   for (const sec of CAMPUS_SECTIONS) cfg[sec] = merge(defaults[sec], thisCampus[sec] || {});
@@ -1450,6 +1465,18 @@ if (DEMO) {
   if (VIEWS.sound && !(userCfg.views && userCfg.views.sound && userCfg.views.sound.chatChannels)) VIEWS.sound.chatChannels = ['All Crew', 'Audio'];
 }
 
+// ---------------------------------------------------------------- campus link
+const Link = require('./link');
+const linkHub = LINK ? null : Link.createHub({ readUserCfg: () => readConfig(fs.readFileSync(cfgPath, 'utf8')) });
+let linkAgent = null;
+const restartWorker = why => {
+  console.log(`Settings: ${why}. Restarting the dashboard...`);
+  setTimeout(() => process.exit(75), 400);
+};
+const compactSpl = () => latest.spl && latest.spl.enabled
+  ? { raw: latest.spl.raw || null, inputs: (latest.spl.inputs || []).map(i => ({ id: i.id, name: i.name, raw: i.raw || null })) } : null;
+let audioListCache = null, audioListAt = 0;
+
 const admin = require('./admin')({
   root: ROOT, cfgPath, readConfig, merge, defaults, demo: DEMO, latest, fetchWithTimeout, pcoApi: PCO_API,
   pcoAll, serviceTypeList, canUsePco: () => !!(pco.appId && pco.secret),
@@ -1474,14 +1501,53 @@ const admin = require('./admin')({
   }),
   serveFile,
   chatClear: () => chat.clear(),
-  requestRestart: why => {
-    console.log(`Settings: ${why}. Restarting the dashboard...`);
-    setTimeout(() => process.exit(75), 400);
+  requestRestart: restartWorker,
+  link: {
+    hub: linkHub,
+    agent: () => LINK ? { hub: LINK.hub, campus: LINK.campus, campusName: thisCampus ? thisCampus.name : LINK.campus,
+                          cachedAt: linkCache ? linkCache.at : null, ...(linkAgent ? linkAgent.state : {}) } : null,
+    tryJoin: code => Link.tryJoin(code, fetchWithTimeout),
+    cachePath: linkCachePath,
   },
 });
 
+if (LINK) {
+  linkAgent = Link.createAgent({
+    link: LINK, cachePath: linkCachePath, cachedVersion: linkCache ? linkCache.version : null, fetchWithTimeout,
+    log: m => console.log(m),
+    restart: restartWorker,
+    runTest: (what, c) => admin.test(what, c),
+    collectSpl: compactSpl,
+    collect: async () => {
+      if (!audioListCache || Date.now() - audioListAt > 5 * 60e3) {
+        try { audioListCache = parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')); } catch { audioListCache = []; }
+        audioListAt = Date.now();
+      }
+      const p = latest.pco || {};
+      return {
+        info: {
+          tvs: clients.size,
+          propresenter: ppWasUp,
+          plan: p.ok && p.plan ? [p.plan.serviceType, p.plan.title || p.plan.dates].filter(Boolean).join(' · ') : null,
+          planError: p.ok ? null : p.error || null,
+          prodcom: pc.enabled ? !!pcState.connected : null,
+          spl: splCfg.enabled ? !!(latest.spl && latest.spl.ok) : null,
+          settingsFrom: linkCache ? linkCache.at : null,
+        },
+        lists: {
+          timers: ppAllTimerNames, prodcomChannels: pcState.channels.map(c => c.name),
+          shureChannels: ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
+          audioDevices: audioListCache,
+        },
+        spl: compactSpl(),
+      };
+    },
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (linkHub && await linkHub.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
   if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');
@@ -1662,6 +1728,7 @@ if (ARGS.includes('--list-service-types')) {
   server.listen(cfg.port, () => {
     console.log(`Dashboard running: http://localhost:${cfg.port}  (open http://<this-computer's-IP>:${cfg.port} on each TV)`);
     if (thisCampus) console.log(`Campus: ${thisCampus.name} (one of ${campusList.map(c => c.name).join(', ')})`);
+    if (LINK) { console.log(`Campus link: settings come from ${LINK.hub}`); linkAgent.start(); }
     if (DEMO) { console.log('DEMO MODE: showing sample data'); startDemo(); return; }
     pollPP();
     startShure();

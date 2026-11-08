@@ -95,6 +95,7 @@ module.exports = function createAdmin(ctx) {
     const user = readUserCfg();
     const full = ctx.merge(ctx.defaults, user);
     delete full.admin;
+    if (full.link) delete full.link.key;     // a campus Mac's link key stays on that Mac
     const secretsSet = {};
     for (const p of SECRET_PATHS) { secretsSet[p.join('.')] = !!get(full, p); if (get(full, p) != null) setPath(full, p, ''); }
     full.views = ctx.resolvedViews();
@@ -103,8 +104,13 @@ module.exports = function createAdmin(ctx) {
       const k = c && c.prodcom && c.prodcom.apiKey;
       secretsSet[`campuses.${c.id}.prodcom.apiKey`] = !!k;
       if (k) c.prodcom.apiKey = '';
+      // Campus link keys: only a hash is stored, and even that stays here
+      secretsSet[`campuses.${c.id}.link`] = !!(c.link && c.link.keyHash);
+      delete c.link;
     }
-    return { config: full, secretsSet, viewDefaults: ctx.viewDefaults(), viewBase: ctx.viewBase(), builtInViews: ctx.builtInViews(),
+    const L = ctx.link || {};
+    const agent = L.agent ? L.agent() : null;
+    return { config: full, secretsSet, link: agent ? { role: 'campus', agent } : { role: 'hub' }, viewDefaults: ctx.viewDefaults(), viewBase: ctx.viewBase(), builtInViews: ctx.builtInViews(),
              campusInfo: ctx.campusInfo(), deviceDefaults: deviceDefaults(), demo: ctx.demo };
   }
   // Default equipment settings: what a new campus starts with
@@ -186,6 +192,8 @@ module.exports = function createAdmin(ctx) {
   }
 
   function save(posted) {
+    const agent = ctx.link && ctx.link.agent && ctx.link.agent();
+    if (agent) return { ok: false, errors: [{ path: '', message: `this campus's settings are made at the main campus (${agent.hub}/settings)` }] };
     const errs = validate(posted);
     if (errs.length) return { ok: false, errors: errs };
     const old = readUserCfg();
@@ -203,6 +211,12 @@ module.exports = function createAdmin(ctx) {
     }
     for (const c of nextCampuses) {
       const before = (Array.isArray(old.campuses) ? old.campuses : []).find(o => o && o.id === c.id);
+      // Campus link key: a new key is stored as a hash; "revoke" removes it; otherwise keep the saved one
+      const lk = c.link || {};
+      if (lk.newKey) c.link = { keyHash: crypto.createHash('sha256').update(String(lk.newKey)).digest('hex') };
+      else if (lk.revoke) delete c.link;
+      else if (before && before.link && before.link.keyHash) c.link = { keyHash: before.link.keyHash };
+      else delete c.link;
       const oldKey = before && before.prodcom && before.prodcom.apiKey;
       if (oldKey && !(c.prodcom && c.prodcom.apiKey)) c.prodcom = { ...(c.prodcom || {}), apiKey: oldKey };
     }
@@ -248,9 +262,18 @@ module.exports = function createAdmin(ctx) {
   }
 
   // ---------------------------------------------------------------- connection tests
-  async function test(what, c) {
+  async function test(what, c, campusId) {
     const saved = readUserCfg();
-    const secret = p => get(c, p) || get(saved, p) || '';
+    const savedCampus = campusId && (Array.isArray(saved.campuses) ? saved.campuses : []).find(x => x && x.id === campusId);
+    // A blank secret box means "use the saved one" (this campus's, else the shared one)
+    const secret = (field, p) => c[field] || (savedCampus && get(savedCampus, p)) || get(saved, p) || '';
+    // Another campus's equipment is tested on that campus's Mac, over the campus link
+    const hub = ctx.link && ctx.link.hub, here = ctx.campusInfo().thisCampus;
+    if (hub && campusId && here && campusId !== here && ['propresenter', 'prodcom', 'audio', 'ffmpeg'].includes(what)) {
+      const cc = { ...c };
+      if (what === 'prodcom') cc.apiKey = secret('apiKey', ['prodcom', 'apiKey']);
+      return hub.remoteTest(campusId, (savedCampus && savedCampus.name) || campusId, what, cc);
+    }
     try {
       if (what === 'propresenter') {
         const r = await ctx.fetchWithTimeout(`http://${c.host}:${c.port}/v1/timers`, {}, 3000);
@@ -259,7 +282,7 @@ module.exports = function createAdmin(ctx) {
         return { ok: true, message: `Connected. ${list.length} timer${list.length === 1 ? '' : 's'}: ${list.map(t => t.id && t.id.name).filter(Boolean).join(', ') || 'none'}` };
       }
       if (what === 'pco') {
-        const auth = 'Basic ' + Buffer.from(`${c.appId}:${secret(['pco', 'secret'])}`).toString('base64');
+        const auth = 'Basic ' + Buffer.from(`${c.appId}:${secret('secret', ['pco', 'secret'])}`).toString('base64');
         const r = await ctx.fetchWithTimeout(ctx.pcoApi + '/service_types?per_page=100', { headers: { Authorization: auth } }, 8000);
         if (r.status === 401) return { ok: false, message: 'Planning Center rejected the Application ID or Secret (401)' };
         if (!r.ok) return { ok: false, message: `Planning Center answered with HTTP ${r.status}` };
@@ -267,7 +290,7 @@ module.exports = function createAdmin(ctx) {
         return { ok: true, message: `Connected. Service types: ${j.data.map(s => `${s.attributes.name} (${s.id})`).join(', ')}` };
       }
       if (what === 'prodcom') {
-        const key = secret(['prodcom', 'apiKey']);
+        const key = secret('apiKey', ['prodcom', 'apiKey']);
         const r = await ctx.fetchWithTimeout(`http://${c.host}:${c.port}/api/v1/channels`, { headers: key ? { Authorization: `Bearer ${key}` } : {} }, 3000);
         if (r.status === 401) return { ok: false, message: 'ProdCom wants an API key (or the key is wrong)' };
         if (!r.ok) return { ok: false, message: `ProdCom answered with HTTP ${r.status}` };
@@ -346,8 +369,37 @@ module.exports = function createAdmin(ctx) {
       if (!validToken(cookieToken(req))) return json(res, 401, { error: 'Please sign in' }), true;
       if (route === 'config' && req.method === 'GET') return json(res, 200, formConfig()), true;
       if (route === 'config' && req.method === 'POST') { const r = save((await body(req)).config); return json(res, r.ok ? 200 : 400, r), true; }
-      if (route === 'options') return json(res, 200, await options()), true;
-      if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {})), true; }
+      if (route === 'options') return json(res, 200, { ...await options(), campusLists: ctx.link && ctx.link.hub ? ctx.link.hub.lists() : {} }), true;
+      if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {}, b.campus || null)), true; }
+      if (route === 'link-status') {
+        const L = ctx.link || {};
+        return json(res, 200, { campuses: L.hub ? L.hub.summary() : {}, agent: L.agent ? L.agent() : null }), true;
+      }
+      if (route === 'link-live') {
+        const L = ctx.link || {};
+        return json(res, 200, { spl: L.hub ? L.hub.wantLive(String(url.searchParams.get('campus') || '')) : null }), true;
+      }
+      if (route === 'link-join' && req.method === 'POST') {
+        const { code } = await body(req);
+        let j;
+        try { j = await ctx.link.tryJoin(code); } catch (e) { return json(res, 400, { error: e.message }), true; }
+        const u = readUserCfg();
+        u.link = { hub: j.hub, campus: j.campus, key: j.key };
+        backup();
+        writeUserCfg(u);
+        fs.writeFileSync(ctx.link.cachePath, JSON.stringify({ hub: j.hub, campus: j.campus, version: j.version, at: Date.now(), config: j.config }, null, 2));
+        ctx.requestRestart(`joined ${j.hub} as ${j.name}`);
+        return json(res, 200, { ok: true, name: j.name, hub: j.hub }), true;
+      }
+      if (route === 'link-leave' && req.method === 'POST') {
+        const u = readUserCfg();
+        delete u.link;
+        backup();
+        writeUserCfg(u);
+        try { fs.unlinkSync(ctx.link.cachePath); } catch { /* already gone */ }
+        ctx.requestRestart('left the campus link');
+        return json(res, 200, { ok: true }), true;
+      }
       if (route === 'backups') return json(res, 200, { backups: listBackups() }), true;
       if (route === 'chat-clear' && req.method === 'POST') { ctx.chatClear(); return json(res, 200, { ok: true }), true; }
       if (route === 'restore' && req.method === 'POST') {
@@ -375,5 +427,5 @@ module.exports = function createAdmin(ctx) {
     }
   }
 
-  return { handle, validate };
+  return { handle, validate, test };
 };
