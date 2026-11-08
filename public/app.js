@@ -6,7 +6,7 @@
              shureMap: {}, shureShowUnassigned: true, lowBatteryBars: 1,
              prodcomEnabled: false, prodcomOnDashboard: false, prodcomDashboardLines: 4, prodcomProductionLines: 60,
              splEnabled: false, splOnDashboard: false, views: {}, aliases: {} };
-  var pp = null, ppRecv = 0, pco = null, live = { currentItemId: null }, shure = null, prodcom = null, spl = null;
+  var pp = null, ppRecv = 0, pco = null, live = { currentItemId: null }, shure = null, prodcom = null, spl = null, chat = null;
   var clockOffset = 0, lastTick = 0, build = null;
 
   function esc(s) {
@@ -352,25 +352,29 @@
   // with an optional transcript strip across the bottom
   var layoutSig = '';
   function applyLayout() {
-    var v = V(), mode = txMode();
+    var v = V(), mode = txMode(), cmode = chatMode();
     var showOrder = v.showOrder !== false, showTeam = v.showTeam !== false;
     var showNotes = pagePlanNotes().length > 0, showMics = cfg.showMics && v.showMics;
-    if (!showOrder && !showTeam && !showNotes && !showMics && mode !== 'panel') showOrder = true;
-    var sig = [VIEW, mode, showOrder, showTeam, showNotes, showMics, splVisible(), cfg.prodcomDashboardLines].join('|');
+    if (!showOrder && !showTeam && !showNotes && !showMics && mode !== 'panel' && cmode !== 'panel') showOrder = true;
+    var sig = [VIEW, mode, cmode, showOrder, showTeam, showNotes, showMics, splVisible(), cfg.prodcomDashboardLines, v.chatLines].join('|');
     if (sig === layoutSig) return;
     layoutSig = sig;
 
     var grid = document.querySelector('.grid');
     var P = { tx: $('txPanel'), oos: document.querySelector('.panel.oos'), notes: $('camPanel'),
-              team: document.querySelector('.panel.team'), mics: $('micPanel') };
+              team: document.querySelector('.panel.team'), mics: $('micPanel'), chat: $('chatPanel') };
     var cols = [], stacked = showNotes && showTeam;
     if (mode === 'panel') cols.push(['tx', '1.7fr']);
     if (showOrder) cols.push(['oos', '1.4fr']);
     if (showNotes || showTeam) cols.push(['side', '1fr']);
+    if (cmode === 'panel') cols.push(['chat', '0.95fr']);
     if (showMics) cols.push(['mics', '0.9fr']);
     var mainRows = stacked ? 2 : 1;
+    var strips = [];
+    if (mode === 'strip') strips.push('tx');
+    if (cmode === 'strip') strips.push('chat');
     grid.style.gridTemplateColumns = cols.map(function (c) { return c[1]; }).join(' ');
-    grid.style.gridTemplateRows = (stacked ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)') + (mode === 'strip' ? ' auto' : '');
+    grid.style.gridTemplateRows = (stacked ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)') + strips.map(function () { return ' auto'; }).join('');
     var place = function (el, col, row, rowSpan) {
       el.style.gridColumn = col;
       el.style.gridRow = row + (rowSpan > 1 ? ' / span ' + rowSpan : '');
@@ -385,7 +389,10 @@
       } else place(P[c[0]], col, '1', mainRows);
     });
     toggleClass(P.notes, 'alone', showNotes && !showTeam);
-    if (mode === 'strip') { P.tx.style.gridColumn = '1 / -1'; P.tx.style.gridRow = String(mainRows + 1); toggleClass(P.tx, 'hidden', false); }
+    strips.forEach(function (s, i) { P[s].style.gridColumn = '1 / -1'; P[s].style.gridRow = String(mainRows + 1 + i); toggleClass(P[s], 'hidden', false); });
+    toggleClass(document.body, 'chat-strip', cmode === 'strip');
+    toggleClass(document.body, 'chat-panel', cmode === 'panel');
+    document.documentElement.style.setProperty('--chat-lines', v.chatLines || 3);
     toggleClass(document.body, 'tx-strip', mode === 'strip');
     toggleClass(document.body, 'tx-panel', mode === 'panel');
     toggleClass($('splRow'), 'hidden', !splVisible());
@@ -499,6 +506,46 @@
       if (fn.textContent !== note) fn.textContent = note;
     }
   }
+
+  // ------------------------------------------------------------ crew chat
+  // Chat: false, "panel" (side column) or "strip" (along the bottom). ?chat=1 / ?chat=0 overrides for one TV.
+  function chatMode() {
+    if (!cfg.chatEnabled || QS.chat === '0') return false;
+    if (QS.chat === '1') return V().chat || 'panel';
+    return V().chat || false;
+  }
+  var CHAT_COLORS = { red: '#ff4d4f', amber: '#ffb020', orange: '#ff8a1f', yellow: '#ffd60a', green: '#34d17a',
+                      blue: '#4ea1ff', purple: '#c77dff', white: '#ffffff', pink: '#ff6fb5', teal: '#2dd4bf' };
+  var chatSig = '';
+  function renderChat() {
+    applyLayout();
+    var mode = chatMode();
+    if (!mode || !chat) return;
+    var want = lowerList(V().chatChannels == null ? ['*'] : V().chatChannels), all = want.indexOf('*') >= 0;
+    var colors = {};
+    (chat.channels || []).forEach(function (c) { colors[key(c.name)] = CHAT_COLORS[String(c.color).toLowerCase()] || safeColor(c.color) || CHAT_COLORS.blue; });
+    var oneChannel = !all && want.length === 1;
+    var limit = mode === 'panel' ? 60 : (V().chatLines || 3);
+    var list = (chat.messages || []).filter(function (m) { return all || want.indexOf(key(m.channel)) >= 0; }).slice(-limit);
+    var n = now();
+    var html = list.length ? list.map(function (m) {
+      var c = colors[key(m.channel)] || CHAT_COLORS.blue;
+      var d = new Date(m.at), hh = d.getHours() % 12 || 12;
+      return '<div class="chat-line' + (m.urgent ? ' urgent' : '') + (n - m.at < 20000 ? ' fresh' : '') + '">' +
+        '<span class="chat-time">' + hh + ':' + pad(d.getMinutes()) + '</span>' +
+        (oneChannel ? '' : '<span class="chat-ch" style="color:' + c + ';border-color:' + c + '">' + esc(m.channel) + '</span>') +
+        '<span class="chat-body"><span class="chat-who">' + esc(m.name) + (m.position ? ' <i>' + esc(m.position) + '</i>' : '') + '</span>' +
+        '<span class="chat-text">' + (m.urgent ? '<b class="chat-urgent">URGENT</b> ' : '') + esc(m.text) + '</span></span></div>';
+    }).join('') : '<div class="empty-note">No messages yet. Post from /chat on a phone or laptop.</div>';
+    var h2 = document.querySelector('#chatPanel h2');
+    var ttl = oneChannel ? V().chatChannels[0] + ' Chat' : 'Crew Chat';
+    if (h2.textContent !== ttl) h2.textContent = ttl;
+    if (html === chatSig) return;
+    chatSig = html;
+    $('chatList').innerHTML = html;
+    $('chatWrap').scrollTop = $('chatWrap').scrollHeight;   // newest at the bottom
+  }
+  setInterval(function () { chatSig = ''; if (chat) renderChat(); }, 10000);   // let the "new" glow fade
 
   // ------------------------------------------------------------ keyword alerts
   // When an alert's keyword is in the item notes of the NOW (or NEXT) item in Services Live,
@@ -654,6 +701,7 @@
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); }
   function onSpl(d) { spl = d; renderSpl(); }
+  function onChat(d) { chat = d; renderChat(); }
 
   function connect() {
     if (window.EventSource) {
@@ -665,9 +713,10 @@
       es.addEventListener('shure', function (e) { onShure(JSON.parse(e.data)); });
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
       es.addEventListener('spl', function (e) { onSpl(JSON.parse(e.data)); });
+      es.addEventListener('chat', function (e) { onChat(JSON.parse(e.data)); });
     } else {
       // Very old browsers: poll instead
-      var lastPP = '', lastPCO = '', lastLive = '', lastShure = '', lastPC = '', lastSpl = '';
+      var lastPP = '', lastPCO = '', lastLive = '', lastShure = '', lastPC = '', lastSpl = '', lastChat = '';
       setInterval(function () {
         var x = new XMLHttpRequest();
         x.open('GET', '/api/state');
@@ -680,6 +729,7 @@
           var d = JSON.stringify(s.shure); if (s.shure && d !== lastShure) { lastShure = d; onShure(s.shure); }
           var f = JSON.stringify(s.prodcom); if (s.prodcom && f !== lastPC) { lastPC = f; onProdcom(s.prodcom); }
           var g = JSON.stringify(s.spl); if (s.spl && g !== lastSpl) { lastSpl = g; onSpl(s.spl); }
+          var hc = JSON.stringify(s.chat); if (s.chat && hc !== lastChat) { lastChat = hc; onChat(s.chat); }
         };
         x.send();
       }, 500);
@@ -688,7 +738,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); };
   x.send();
 
   connect();

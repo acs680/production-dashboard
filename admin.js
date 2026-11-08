@@ -111,7 +111,8 @@ module.exports = function createAdmin(ctx) {
         errs.push({ path: p.join('.'), message: `must be a ${int ? 'whole ' : ''}number from ${lo} to ${hi}` });
     };
     if (!c || typeof c !== 'object' || Array.isArray(c)) return [{ path: '', message: 'Settings are not in the expected format' }];
-    num(['port'], 1, 65535); num(['keywordFlashSeconds'], 0, 3600);
+    num(['port'], 1, 65535); num(['keywordFlashSeconds'], 0, 3600); num(['chat', 'keepHours'], 1, 168, false);
+    if (get(c, ['chat', 'channels']) != null && !Array.isArray(get(c, ['chat', 'channels']))) errs.push({ path: 'chat.channels', message: 'must be a list' });
     if (c.keywordAlerts != null && !Array.isArray(c.keywordAlerts)) errs.push({ path: 'keywordAlerts', message: 'must be a list' });
     num(['propresenter', 'port'], 1, 65535); num(['propresenter', 'pollMs'], 100, 10000); num(['propresenter', 'warnSeconds'], 0, 3600);
     num(['pco', 'holdHours'], 0, 48, false); num(['pco', 'refreshSeconds'], 10, 3600); num(['pco', 'liveRefreshSeconds'], 2, 600);
@@ -149,7 +150,7 @@ module.exports = function createAdmin(ctx) {
     }
     for (const [name, v] of Object.entries(c.views || {})) {
       if (!/^[a-z0-9-]+$/.test(name)) errs.push({ path: `views.${name}`, message: 'page names can only use lowercase letters, numbers and dashes' });
-      if (['settings', 'api', 'events'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
+      if (['settings', 'api', 'events', 'chat'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
       if (v && v.splBoxes) checkBoxes(v.splBoxes, `views.${name}.splBoxes`);
     }
     return errs;
@@ -179,7 +180,8 @@ module.exports = function createAdmin(ctx) {
                 prodcomChannels: [], shureChannels: [], audioDevices: [], notes: [] };
     const add = (list, v) => { v = String(v || '').trim(); if (v && !list.some(x => x.toLowerCase() === v.toLowerCase())) list.push(v); };
     const pco = ctx.latest.pco || {};
-    for (const t of pco.teams || []) add(o.teams, t.name);
+    o.positions = [];
+    for (const t of pco.teams || []) { add(o.teams, t.name); for (const m of t.members || []) add(o.positions, m.position); }
     for (const it of pco.items || []) for (const n of it.notes || []) add(o.itemNoteCategories, n.category);
     for (const n of pco.planNotes || []) add(o.planNoteCategories, n.category);
     if (ctx.canUsePco()) {
@@ -197,7 +199,7 @@ module.exports = function createAdmin(ctx) {
     for (const c of ctx.prodcomChannels()) add(o.prodcomChannels, c);
     o.shureChannels = ctx.shureChannels();
     try { o.audioDevices = await ctx.audioDevices(); } catch (e) { o.notes.push('Audio devices: ' + e.message); }
-    for (const k of ['teams', 'itemNoteCategories', 'planNoteCategories', 'timers', 'prodcomChannels']) o[k].sort((a, b) => a.localeCompare(b));
+    for (const k of ['teams', 'itemNoteCategories', 'planNoteCategories', 'timers', 'prodcomChannels', 'positions']) o[k].sort((a, b) => a.localeCompare(b));
     optCache = o; optAt = Date.now();
     return o;
   }
@@ -304,6 +306,7 @@ module.exports = function createAdmin(ctx) {
       if (route === 'options') return json(res, 200, await options()), true;
       if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {})), true; }
       if (route === 'backups') return json(res, 200, { backups: listBackups() }), true;
+      if (route === 'chat-clear' && req.method === 'POST') { ctx.chatClear(); return json(res, 200, { ok: true }), true; }
       if (route === 'restore' && req.method === 'POST') {
         const { name } = await body(req);
         if (!/^config-[\d_-]+\.json$/.test(String(name)) || !fs.existsSync(path.join(backupDir, name))) return json(res, 404, { error: 'Backup not found' }), true;

@@ -323,3 +323,26 @@ body.idle-cursor, body.idle-cursor * { cursor: none !important; }
 @keyframes alertFlash { 0% { opacity: 1; } 50% { opacity: 0.15; } }
 @keyframes alertPulse { 50% { opacity: 0.35; } }
 
+/* Crew chat on the TV pages */
+.chat-list { padding: 0.5rem 1.1rem 0.7rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.chat-line { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0.7rem; font-size: 1.45rem; line-height: 1.3;
+  border-radius: 0.5rem; padding: 0.15rem 0.35rem; transition: background 1s; }
+.chat-line.fresh { background: rgba(78, 161, 255, 0.14); }
+.chat-line.urgent { background: rgba(255, 77, 79, 0.18); box-shadow: inset 0.3rem 0 0 var(--danger); }
+.chat-time { color: var(--dim); font-size: 0.72em; font-variant-numeric: tabular-nums; }
+.chat-ch { font-size: 0.68em; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap;
+  border: 1px solid currentColor; border-radius: 0.3rem; padding: 0.05rem 0.4rem; }
+.chat-body { min-width: 0; }
+.chat-who { font-weight: 700; margin-right: 0.5rem; }
+.chat-who i { font-style: normal; font-weight: 500; color: var(--muted); font-size: 0.85em; }
+.chat-text { overflow-wrap: anywhere; }
+.chat-urgent { color: var(--danger); font-size: 0.75em; letter-spacing: 0.08em; }
+#chatWrap { overflow: hidden; }
+/* Side panel: time + channel on one line, the message underneath */
+body.chat-panel .chat-line { display: block; font-size: 1.3rem; padding: 0.35rem 0.5rem; }
+body.chat-panel .chat-time { margin-right: 0.5rem; }
+body.chat-panel .chat-body { display: block; margin-top: 0.15rem; }
+body.chat-strip .panel.chat { height: calc(var(--chat-lines, 3) * 2.15rem + 4.4rem); }
+body.chat-strip .chat-line { font-size: 1.3rem; }
+body.chat-strip .chat-body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+

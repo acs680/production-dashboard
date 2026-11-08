@@ -52,7 +52,15 @@ const defaults = {
   // Keyword alerts: flash a colored border when a keyword is in the NOW or NEXT item's notes.
   // Each: { name, keywords: [..], when: "now" | "next" | "both", color, categories: [] (= all item note categories) }
   keywordAlerts: [],
-  keywordFlashSeconds: 0,        // 0 = keep flashing the whole time; otherwise flash this long, then a steady border
+  keywordFlashSeconds: 0,
+  // Crew chat: people post from /chat; pages choose which channels to show
+  chat: {
+    enabled: false,
+    pin: '',                     // optional PIN people must enter on /chat before posting
+    channels: [{ name: 'All Crew', color: 'blue' }],
+    positions: [],               // positions people can pick (e.g. "Producer", "FOH")
+    keepHours: 12,               // messages older than this are cleared
+  },        // 0 = keep flashing the whole time; otherwise flash this long, then a steady border
   propresenter: {
     host: '127.0.0.1',
     port: 1025,
@@ -215,7 +223,7 @@ function publish(event, data, key = JSON.stringify(data)) {
   lastKey[event] = key;
   latest[event] = data;
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of clients) res.write(msg);
+  for (const res of clients) if (!res.only || res.only.has(event)) res.write(msg);
 }
 
 setInterval(() => {
@@ -1001,6 +1009,7 @@ const VIEW_BASE = {
   spl: false, splBoxes: null,   // splBoxes: this page's own boxes (same format as spl.boxes)
   timers: [], showVideoCountdown: true, showServiceCountdown: true, showStageMessage: true, showPlanTimes: true,
   alerts: ['*'],                // keyword alerts this page shows: ["*"] = all, [] = none, or names
+  chat: false, chatChannels: ['*'], chatLines: null,   // chat: false | "panel" | "strip"
 };
 const VIEW_DEFAULTS = {
   // "/" keeps using the older settings, so existing TVs look the same
@@ -1024,13 +1033,15 @@ const VIEWS = {};
 {
   const user = cfg.views && typeof cfg.views === 'object' ? cfg.views : {};
   const names = [...new Set([...Object.keys(VIEW_DEFAULTS), ...Object.keys(user)])]
-    .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events'].includes(n.toLowerCase()));
+    .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events', 'chat'].includes(n.toLowerCase()));
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
-    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts'])
+    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels'])
       v[k] = idList(v[k]).map(x => String(typeof x === 'object' ? x.name || '' : x)).filter(Boolean);
     if (v.transcript === true) v.transcript = 'strip';
     if (!['strip', 'panel'].includes(v.transcript)) v.transcript = false;
+    if (v.chat === true) v.chat = 'panel';
+    if (!['strip', 'panel'].includes(v.chat)) v.chat = false;
     VIEWS[name.toLowerCase()] = v;
   }
 }
@@ -1376,6 +1387,29 @@ function parseAudioDevices(out) {
   }
   return list;
 }
+// ---------------------------------------------------------------- crew chat
+if (DEMO) {
+  cfg.chat = { ...cfg.chat, enabled: true,
+    channels: (userCfg.chat && userCfg.chat.channels) || [{ name: 'All Crew', color: 'blue' }, { name: 'Audio', color: 'green' },
+                                                          { name: 'Video', color: 'purple' }, { name: 'Lighting', color: 'amber' }],
+    positions: (userCfg.chat && userCfg.chat.positions) || ['Producer', 'FOH', 'Monitors', 'Director', 'Camera 1', 'Lighting', 'ProPresenter'] };
+}
+const chat = require('./chat')({ root: ROOT, cfg, publish });
+if (DEMO) {
+  const say = [['All Crew', 'Rachel', 'Producer', 'Two minutes to walk-in. Everyone in position?'],
+    ['Audio', 'Dave', 'FOH', 'Hannah, your wedge is up 3 dB'], ['Video', 'Rachel', 'Director', 'Cam 3, hold tight on the keys solo'],
+    ['Lighting', 'Marcus', 'Lighting', 'Haze is warming up'], ['All Crew', 'Rachel', 'Producer', 'Pastor is running 5 minutes long'],
+    ['Audio', 'Kyle', 'Monitors', 'Drum fill is too hot, pulling it back'], ['Video', 'Noah', 'Camera 1', 'Need a battery swap after this song']];
+  let k = 0;
+  const post = urgent => { const [channel, name, position, text] = say[k++ % say.length];
+    chat.add({ id: 'd' + Date.now() + k, at: Date.now(), channel, name, position, text, urgent: !!urgent }); };
+  for (let i = 0; i < 5; i++) post(i === 4);
+  setInterval(() => post(false), 20000);
+  for (const n of ['producer', 'sound']) if (VIEWS[n] && !(userCfg.views && userCfg.views[n] && 'chat' in userCfg.views[n]))
+    VIEWS[n].chat = n === 'producer' ? 'panel' : 'strip';
+  if (VIEWS.sound && !(userCfg.views && userCfg.views.sound && userCfg.views.sound.chatChannels)) VIEWS.sound.chatChannels = ['All Crew', 'Audio'];
+}
+
 const admin = require('./admin')({
   root: ROOT, cfgPath, readConfig, merge, defaults, demo: DEMO, latest, fetchWithTimeout, pcoApi: PCO_API,
   pcoAll, serviceTypeList, canUsePco: () => !!(pco.appId && pco.secret),
@@ -1398,6 +1432,7 @@ const admin = require('./admin')({
     proc.on('close', () => resolve((out.split('\n')[0] || 'ffmpeg found').slice(0, 120)));
   }),
   serveFile,
+  chatClear: () => chat.clear(),
   requestRestart: why => {
     console.log(`Settings: ${why}. Restarting the dashboard...`);
     setTimeout(() => process.exit(75), 400);
@@ -1407,11 +1442,15 @@ const admin = require('./admin')({
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (await admin.handle(req, res, url)) return;
+  if (await chat.handle(req, res, url)) return;
+  if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');
   if (url.pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
                          Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(`retry: 2000\n\nevent: tick\ndata: ${JSON.stringify({ now: Date.now(), build: BUILD })}\n\n`);
-    for (const [ev, data] of Object.entries(latest)) res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`);
+    const only = url.searchParams.get('only');
+    if (only) res.only = new Set(only.split(',').map(s => s.trim()).filter(Boolean));
+    for (const [ev, data] of Object.entries(latest)) if (!res.only || res.only.has(ev)) res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`);
     clients.add(res);
     req.on('close', () => clients.delete(res));
     return;
@@ -1427,7 +1466,8 @@ const server = http.createServer(async (req, res) => {
       splEnabled: !!splCfg.enabled || DEMO, splOnDashboard: !!splCfg.showOnDashboard,
       views: publicViews(), aliases: VIEW_ALIASES,
       micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '',
-      keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0 }));
+      keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled) }));
   }
   if (url.pathname === '/api/state') {   // polling fallback for very old TV browsers
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });

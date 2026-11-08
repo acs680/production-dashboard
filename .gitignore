@@ -13,3 +13,7 @@ node_modules/
 .DS_Store
 Thumbs.db
 *.log
+
+# Crew chat messages
+chat-history.json
+chat-history.json.tmp

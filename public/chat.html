@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1014">
+<title>Crew Chat</title>
+<link rel="stylesheet" href="chat.css">
+</head>
+<body>
+  <div id="off" class="center hidden">
+    <div class="card"><h1>Crew Chat</h1><p class="muted">Chat is turned off. It can be turned on in the dashboard's Settings page.</p></div>
+  </div>
+
+  <form id="who" class="center hidden">
+    <div class="card">
+      <h1>Crew Chat</h1>
+      <p class="muted">Messages you send here show up on the dashboard screens.</p>
+      <label class="fld"><span>Your name</span><input id="whoName" maxlength="40" autocomplete="given-name" required></label>
+      <label class="fld"><span>Position</span><select id="whoPos"></select></label>
+      <label class="fld hidden" id="whoPosOtherWrap"><span>Your position</span><input id="whoPosOther" maxlength="40"></label>
+      <label class="fld hidden" id="whoPinWrap"><span>Chat PIN</span><input id="whoPin" inputmode="numeric" autocomplete="off"></label>
+      <div id="whoErr" class="err"></div>
+      <button class="btn primary" type="submit">Start chatting</button>
+    </div>
+  </form>
+
+  <div id="app" class="app hidden">
+    <header class="bar">
+      <div class="me"><b id="meName"></b> <span id="mePos" class="muted"></span></div>
+      <span id="conn" class="conn" title="Connection"></span>
+      <button class="btn small ghost" id="change">Change</button>
+    </header>
+    <nav id="tabs" class="tabs"></nav>
+    <main id="list" class="list"></main>
+    <form id="compose" class="compose">
+      <label class="urgent-toggle" title="Show this message in red on every screen"><input type="checkbox" id="urgent"> Urgent</label>
+      <input id="text" autocomplete="off" placeholder="Message" maxlength="500" enterkeyhint="send">
+      <button class="btn primary" type="submit" id="send">Send</button>
+    </form>
+    <div id="sendErr" class="send-err hidden"></div>
+  </div>
+  <script src="chat.js"></script>
+</body>
+</html>

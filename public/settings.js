@@ -77,7 +77,7 @@
   async function load() {
     data = await api('config');
     work = clone(data.config);
-    dirty = false; errors = []; delete tagsUi.shureMapRows; delete tagsUi.alertRows;
+    dirty = false; errors = []; delete tagsUi.shureMapRows; delete tagsUi.alertRows; delete tagsUi.chatRows;
     $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
     render(); updateSaveBar();
     api('options').then(o => { opts = o; render(); }).catch(() => {});
@@ -98,7 +98,7 @@
     if (k) return `"${FIELD_LABELS[k]}"` + (p.startsWith('views.') ? ` on the ${p.split('.')[1]} page` : '');
     return p ? `"${p}"` : '';
   }
-  $('discard').addEventListener('click', () => { if (confirm('Discard all unsaved changes?')) { work = clone(data.config); dirty = false; errors = []; delete tagsUi.shureMapRows; delete tagsUi.alertRows; render(); updateSaveBar(); } });
+  $('discard').addEventListener('click', () => { if (confirm('Discard all unsaved changes?')) { work = clone(data.config); dirty = false; errors = []; delete tagsUi.shureMapRows; delete tagsUi.alertRows; delete tagsUi.chatRows; render(); updateSaveBar(); } });
   $('save').addEventListener('click', async () => {
     $('save').disabled = true;
     try {
@@ -121,8 +121,9 @@
       const f = c.spl.inputs[0]; c.spl.device = f.device; c.spl.channel = f.channel; c.spl.calibration = f.calibration;
     }
     for (const v of Object.values(c.views || {}))
-      for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts']) if (k in v) v[k] = nonEmpty(v[k]);
+      for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels']) if (k in v) v[k] = nonEmpty(v[k]);
     c.keywordAlerts = (c.keywordAlerts || []).filter(a => a.name && a.name.trim() && (a.keywords || []).length);
+    if (c.chat) { c.chat.channels = (c.chat.channels || []).filter(x => x.name && x.name.trim()); c.chat.positions = nonEmpty(c.chat.positions); }
     return c;
   }
   async function waitForRestart() {
@@ -440,6 +441,34 @@
         }),
         F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
     ] },
+    { id: 'chat', title: 'Crew chat', intro: 'People send messages from /chat on a phone, tablet or laptop. The TVs show them. Each page chooses which channels it shows (under Pages).', render: () => [
+      card('Chat', null,
+        F('chat.enabled', 'Use crew chat', null, () => toggle('chat.enabled')),
+        F(null, 'Chat page', 'Share this address with your team. It works best added to a phone’s home screen.', () =>
+          h('div', { class: 'inline' }, h('span', { class: 'page-head' }, h('span', { class: 'addr' }, `http://<this computer>:${get('port')}/chat`)),
+            h('a', { class: 'btn small', href: '/chat', target: '_blank', rel: 'noopener' }, 'Open chat ↗')), { showIf: () => get('chat.enabled') }),
+        F('chat.pin', 'Chat PIN', 'People enter this once on /chat before they can post. Recommended: without it, anyone on the church wifi can post to the screens.',
+          () => h('div', { class: 'ctl' }, textInput('chat.pin', { placeholder: 'No PIN' }),
+            !get('chat.pin') ? h('div', { class: 'empty-hint' }, 'No PIN set: anyone on the network can post.') : null), { showIf: () => get('chat.enabled') }),
+        F('chat.keepHours', 'Clear messages after', null, () => textInput('chat.keepHours', { type: 'number', min: 1, max: 168, unit: 'hours' }), { showIf: () => get('chat.enabled') }),
+        F(null, 'Clear chat now', 'Removes every message from every screen.', () => {
+          const b = h('button', { type: 'button', class: 'btn small danger', onclick: async () => {
+            if (!confirm('Delete all chat messages now?')) return;
+            await api('chat-clear', {}); b.textContent = 'Cleared ✓';
+          } }, 'Clear all messages');
+          return b;
+        }, { showIf: () => get('chat.enabled') })),
+      card('Channels', 'Like rooms: e.g. All Crew, Audio, Video, Lighting, Stage.',
+        F('chat.channels', 'Channels', null, () => {
+          const list = tagsUi.chatRows || (tagsUi.chatRows = (get('chat.channels') || []).map(c => ({ name: c.name || '', color: c.color || 'blue' })));
+          return rows(list, [
+            { key: 'name', label: 'Channel name', width: '1.5fr', placeholder: 'e.g. Audio' },
+            { key: 'color', label: 'Color', type: 'select', width: '1fr', options: [['blue', 'Blue'], ['green', 'Green'], ['purple', 'Purple'], ['amber', 'Amber'], ['red', 'Red'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['teal', 'Teal'], ['pink', 'Pink'], ['white', 'White']] },
+          ], (l, rr) => { set('chat.channels', l.map(r => ({ name: r.name, color: r.color }))); if (rr) render(); },
+            { addLabel: '+ Add channel', newRow: { name: '', color: 'blue' } });
+        }),
+        F('chat.positions', 'Positions', 'The positions people pick from on /chat (they can also type their own).', () => tags('chat.positions', { ordered: true, suggest: opts.positions, suggestLabel: 'From your Planning Center plan:', placeholder: 'e.g. Producer' }))),
+    ] },
     { id: 'pages', title: 'Pages', intro: 'Each TV opens one page. Choose what each page shows.', render: renderPages },
     { id: 'security', title: 'Password & backups', intro: 'Every save keeps a copy of the previous settings. Restore one if something goes wrong.', render: renderSecurity },
   ];
@@ -555,6 +584,11 @@
       card('Plan notes', 'Shown above the team panel, only when the plan has a matching note.',
         F(viewPath('planNoteCategories'), 'Plan note categories', 'With "All", the Mic Assignments note is left out (it has its own panel).', () => tags(viewPath('planNoteCategories'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.planNoteCategories })),
         F(viewPath('planNotesTitle'), 'Panel heading', null, () => textInput(viewPath('planNotesTitle'), { placeholder: 'Plan Notes' }), { showIf: () => (v.planNoteCategories || []).length > 0 })),
+      card('Crew chat', get('chat.enabled') ? null : 'Crew chat is turned off under Crew chat.',
+        F(viewPath('chat'), 'Chat', null, () => seg([[false, 'Off'], ['panel', 'Side panel'], ['strip', 'Strip along the bottom']],
+          v.chat === 'panel' || v.chat === 'strip' ? v.chat : false, val => { set(viewPath('chat'), val); render(); })),
+        F(viewPath('chatChannels'), 'Channels', null, () => tags(viewPath('chatChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('chat.channels') || []).map(c => c.name).filter(Boolean), suggestLabel: 'Your channels:' }), { showIf: () => !!v.chat }),
+        F(viewPath('chatLines'), 'Lines in the strip', null, () => textInput(viewPath('chatLines'), { type: 'number', min: 1, max: 10, unit: 'lines', placeholder: '3' }), { showIf: () => v.chat === 'strip' })),
       card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),
       card('Mics', null,
@@ -584,7 +618,7 @@
     const name = (prompt('Name for the new page (letters, numbers and dashes, e.g. "kids").\nIt will be at /<name>.') || '').trim().toLowerCase();
     if (!name) return;
     if (!/^[a-z0-9-]+$/.test(name)) return alert('Use only lowercase letters, numbers and dashes.');
-    if (['settings', 'api', 'events', 'production'].includes(name)) return alert(`"${name}" is reserved. Pick another name.`);
+    if (['settings', 'api', 'events', 'production', 'chat'].includes(name)) return alert(`"${name}" is reserved. Pick another name.`);
     if (work.views[name]) return alert('A page with that name already exists.');
     work.views[name] = { ...clone(data.viewBase), title: name.charAt(0).toUpperCase() + name.slice(1) };
     page = name; markDirty(); render();
@@ -622,7 +656,7 @@
 
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
-    const pre = { alerts: ['keywordAlerts', 'keywordFlashSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+    const pre = { chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
                   shure: ['shure.'], prodcom: ['prodcom.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }

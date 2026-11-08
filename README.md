@@ -189,6 +189,27 @@ Set them up in Settings → Keyword alerts, or in `config.json`:
 Matching ignores capital letters and also finds the keyword inside longer words ("baptism" matches
 "baptisms"). Alerts only appear while a Services Live session is running.
 
+## 4a-3. Crew chat
+Your team sends messages from **`http://<server-IP>:8080/chat`** on a phone, tablet or laptop; the TV
+pages show them. Set it up in Settings → Crew chat:
+- **Channels:** like rooms, e.g. All Crew, Audio, Video, Lighting, each with a color.
+- **Positions:** what people pick from (Producer, FOH, Camera 1…); they can also type their own.
+- **Chat PIN:** people enter it once on /chat before they can post. Strongly recommended, because
+  without it anyone on the church wifi can post to the screens.
+- **Clear messages after** (default 12 hours), and a **Clear all messages** button.
+
+On /chat each person enters their name and position once (the phone remembers them), picks a channel
+tab, and sends. **Urgent** messages show in red on every screen. A person can send up to 6 messages
+every 15 seconds.
+
+Each page chooses (Settings → Pages, or `views` in `config.json`):
+```json
+"video": { "chat": "panel", "chatChannels": ["All Crew", "Video"] }
+```
+`chat` is `false`, `"panel"` (a side column) or `"strip"` (along the bottom, `chatLines` lines tall).
+`chatChannels`: `["*"]` = all (the default), `[]` = none, or channel names. `?chat=1` / `?chat=0` on a
+TV's address overrides it for that TV. Messages are kept in `chat-history.json`, so they survive restarts.
+
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
 It reads them straight from your QLXD4, SLXD4, or SLXD4D receivers over the network (TCP port 2202,
