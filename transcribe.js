@@ -18,6 +18,9 @@ const { spawn, execFile } = require('child_process');
 const RATE = 16000;
 const KEEP = 400;
 
+// Low-latency capture: no input buffering, and every audio packet goes down the pipe at once
+const LOW_DELAY_IN = ['-fflags', 'nobuffer', '-flags', 'low_delay', '-probesize', '32', '-analyzeduration', '0'];
+const LOW_DELAY_OUT = ['-flush_packets', '1'];
 function inputArgs(device) {
   const d = device === undefined || device === null || device === '' ? null : String(device);
   if (process.env.COMMS_FFMPEG_FORMAT || process.env.SPL_FFMPEG_FORMAT) return ['-f', process.env.COMMS_FFMPEG_FORMAT || process.env.SPL_FFMPEG_FORMAT, '-i', d == null ? 'default' : d];
@@ -218,8 +221,8 @@ class CommsEngine {
   startCapture(device, list) {
     const n = list.length;
     const pan = `pan=${n === 1 ? 'mono' : n + 'c'}|` + list.map((c, i) => `c${i}=c${c.channel - 1}`).join('|');
-    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs(device),
-      '-af', pan, '-ar', String(RATE), '-ac', String(n), '-f', 's16le', 'pipe:1'];
+    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...LOW_DELAY_IN, ...inputArgs(device),
+      '-af', pan, '-ar', String(RATE), '-ac', String(n), ...LOW_DELAY_OUT, '-f', 's16le', 'pipe:1'];
     const cap = { device, list, proc: null, lastData: 0, err: '' };
     this.captures.push(cap);
     const go = () => {
@@ -289,12 +292,16 @@ function testChannel({ root, ffmpegPath, device, channel, language, seconds, pri
     const { cmd, args } = helperCommand(root);
     const h = spawn(cmd, [...args, '--locale', language || 'en-US'], { stdio: ['pipe', 'pipe', 'pipe'] });
     const ch = Math.max(1, parseInt(channel, 10) || 1);
-    const ff = spawn(ffmpegPath || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs(device),
-      '-af', `pan=mono|c0=c${ch - 1}`, '-ar', String(RATE), '-ac', '1', '-f', 's16le', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const ff = spawn(ffmpegPath || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...LOW_DELAY_IN, ...inputArgs(device),
+      '-af', `pan=mono|c0=c${ch - 1}`, '-ar', String(RATE), '-ac', '1', ...LOW_DELAY_OUT, '-f', 's16le', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
     const t0 = Date.now(), count = { partial: 0, final: 0 };
     let audioBytes = 0, buf = '', lastPartialAt = 0, gaps = [];
     const t = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(5) + 's';
-    ff.stdout.on('data', d => { audioBytes += d.length; if (h.stdin.writable) h.stdin.write(d); });
+    let lastChunk = 0; const chunkGaps = [];
+    ff.stdout.on('data', d => {
+      const now = Date.now(); if (lastChunk) chunkGaps.push(now - lastChunk); lastChunk = now;
+      audioBytes += d.length; if (h.stdin.writable) h.stdin.write(d);
+    });
     ff.stderr.on('data', d => print(`${t()}  ffmpeg: ${String(d).trim()}`));
     ff.on('error', e => reject(new Error('ffmpeg: ' + e.message)));
     h.stdin.on('error', () => {});
@@ -312,7 +319,10 @@ function testChannel({ root, ffmpegPath, device, channel, language, seconds, pri
     });
     const stop = () => { ff.kill(); setTimeout(() => { try { h.stdin.end(); } catch {} }, 300); };
     setTimeout(stop, (seconds || 30) * 1000);
-    h.on('close', () => resolve({ ...count, audioSeconds: audioBytes / (RATE * 2), gaps }));
+    h.on('close', () => {
+      const g = chunkGaps.slice(5).sort((a, b) => a - b);
+      resolve({ ...count, audioSeconds: audioBytes / (RATE * 2), gaps, chunkMs: g.length ? g[g.length >> 1] : null, chunkMaxMs: g.length ? g[g.length - 1] : null });
+    });
   });
 }
 

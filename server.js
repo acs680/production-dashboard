@@ -939,7 +939,7 @@ function pcMask(text) {
 
 function pcPublishSoon() {
   if (pcPublishTimer) return;
-  pcPublishTimer = setTimeout(() => { pcPublishTimer = null; pcPublish(); }, 200);
+  pcPublishTimer = setTimeout(() => { pcPublishTimer = null; pcPublish(); }, BUILTIN ? 50 : 200);   // built-in: live words straight to the TVs
 }
 
 function pcPublish() {
@@ -1901,6 +1901,7 @@ if (ARGS.includes('--list-service-types')) {
   Comms.testChannel({ root: ROOT, ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', device, channel, language: commsCfg.language, seconds, print: m => console.log(m) })
     .then(r => {
       console.log(`\n${r.partial} live updates, ${r.final} corrected lines, ${r.audioSeconds.toFixed(1)} s of audio received.`);
+      if (r.chunkMs != null) console.log(`Audio reached the speech engine every ${r.chunkMs} ms (longest wait ${r.chunkMaxMs} ms).`);
       if (!r.audioSeconds) console.log('No audio arrived: check the device and channel (node server.js --list-audio-devices).');
       else if (r.final && !r.partial) console.log('The engine sent corrected text but no live words.');
       process.exit(0);

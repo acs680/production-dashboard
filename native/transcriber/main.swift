@@ -50,14 +50,14 @@ let inFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, c
 // Calls back with 0.1 s buffers until stdin closes
 func readAudio(_ onBuffer: (AVAudioPCMBuffer) -> Void) {
     let stdin = FileHandle.standardInput
-    let chunkBytes = 3200   // 1600 frames * 2 bytes
+    let chunkBytes = 1600   // 800 frames (50 ms) * 2 bytes: small pieces keep the live words quick
     var pending = Data()
     while true {
         let d = stdin.readData(ofLength: chunkBytes)
         if d.isEmpty { break }
         pending.append(d)
         let frames = pending.count / 2
-        if frames < 1600 { continue }
+        if frames < 800 { continue }
         guard let buf = AVAudioPCMBuffer(pcmFormat: inFormat, frameCapacity: AVAudioFrameCount(frames)) else { continue }
         buf.frameLength = AVAudioFrameCount(frames)
         pending.withUnsafeBytes { raw in
@@ -107,7 +107,8 @@ func runAnalyzer() async throws {
         emit(["t": "status", "msg": "Downloading Apple's speech model for \(localeId)…"])
         try await req.downloadAndInstall()
     }
-    let analyzer = SpeechAnalyzer(modules: [transcriber])
+    // High priority (a command-line helper otherwise runs as background work) and keep the model loaded
+    let analyzer = SpeechAnalyzer(modules: [transcriber], options: SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime))
     if !words.isEmpty {
         let ctx = AnalysisContext()
         ctx.contextualStrings[.general] = words
@@ -118,9 +119,10 @@ func runAnalyzer() async throws {
     }
     let converter = fmt == inFormat ? nil : AVAudioConverter(from: inFormat, to: fmt)
     let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
+    try? await analyzer.prepareToAnalyze(in: fmt)
     try await analyzer.start(inputSequence: stream)
 
-    let results = Task {
+    let results = Task(priority: .userInitiated) {
         var seg = 0
         for try await r in transcriber.results {
             let text = String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
