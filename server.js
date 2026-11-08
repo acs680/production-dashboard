@@ -53,6 +53,7 @@ const defaults = {
   // Each: { name, keywords: [..], when: "now" | "next" | "both", color, categories: [] (= all item note categories) }
   keywordAlerts: [],
   keywordFlashSeconds: 0,
+  keywordChatSeconds: 30,       // how long an alert set off by a chat message stays up
   // Crew chat: people post from /chat; pages choose which channels to show
   chat: {
     enabled: false,
@@ -585,6 +586,7 @@ async function refreshPCO() {
         key: i.attributes.key_name || '',
         position: i.attributes.service_position, // pre | during | post
         description: stripHtml(i.attributes.description).split('\n')[0].trim(),
+        details: stripHtml(i.attributes.description).replace(/\s+/g, ' ').trim(),   // full description, for keyword alerts
         notes: notesFor(i),
       }));
 
@@ -1229,6 +1231,8 @@ function startDemo() {
   if (!userCfg.keywordAlerts) cfg.keywordAlerts = [
     { name: 'House lights', keywords: ['dim house', 'house lights'], when: 'both', color: 'amber' },
     { name: 'Keys solo', keywords: ['solo'], when: 'next', color: 'blue' },
+    { name: 'Scripture', keywords: ['colossians'], when: 'both', color: 'purple', sources: ['description'] },
+    { name: 'Pastor long', keywords: ['running', 'long'], color: 'red', sources: ['chat'], chatChannels: ['All Crew'] },
   ];
   const tm = (team, list) => ({ name: team, members: list.map(([position, name, status = 'C']) => ({ position, name, status })) });
   publish('pco', {
@@ -1363,6 +1367,9 @@ function keywordAlerts() {
     when: ['now', 'next', 'both'].includes(a.when) ? a.when : 'both',
     color: String(a.color || 'red'),
     categories: nameList(a.categories).map(k => String(k).trim()).filter(Boolean),
+    // where to look: item notes, item descriptions, chat messages (older alerts: notes only)
+    sources: (() => { const s = nameList(a.sources).map(x => String(x).toLowerCase()).filter(x => ['notes', 'description', 'chat'].includes(x)); return s.length ? s : ['notes']; })(),
+    chatChannels: nameList(a.chatChannels).map(k => String(k).trim()).filter(Boolean),
   })).filter(a => a.name && a.keywords.length);
 }
 
@@ -1477,6 +1484,7 @@ const server = http.createServer(async (req, res) => {
       views: publicViews(), aliases: VIEW_ALIASES,
       micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '',
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
+      keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30,
       chatEnabled: !!(cfg.chat && cfg.chat.enabled) }));
   }
   if (url.pathname === '/api/state') {   // polling fallback for very old TV browsers

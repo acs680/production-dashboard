@@ -640,8 +640,9 @@
   });
 
   // ------------------------------------------------------------ keyword alerts
-  // When an alert's keyword is in the item notes of the NOW (or NEXT) item in Services Live,
-  // flash a colored border around the screen with the alert's name at the top.
+  // Flash a colored border with the alert's name at the top when an alert's keyword is in:
+  //  - the item notes and/or item description of the NOW (or NEXT) item in Services Live, or
+  //  - a chat message from the last keywordChatSeconds (optionally only some channels).
   var ALERT_COLORS = { red: '#ff4d4f', amber: '#ffb020', orange: '#ff8a1f', yellow: '#ffd60a', green: '#34d17a',
                        blue: '#4ea1ff', purple: '#c77dff', white: '#ffffff' };
   var alertSig = '', alertSince = 0;
@@ -649,37 +650,64 @@
     var want = lowerList(V().alerts == null ? ['*'] : V().alerts), all = want.indexOf('*') >= 0;
     return (cfg.keywordAlerts || []).filter(function (a) { return all || want.indexOf(key(a.name)) >= 0; });
   }
+  function hasKeyword(text, a) {
+    text = String(text || '').toLowerCase();
+    return !!text && a.keywords.some(function (k) { return k && text.indexOf(String(k).toLowerCase()) >= 0; });
+  }
+  function looksIn(a, s) { return (a.sources || ['notes']).indexOf(s) >= 0; }
   function noteHits(item, a) {
-    if (!item || !item.notes) return false;
-    var cats = lowerList(a.categories);
-    var text = item.notes.filter(function (n) { return !cats.length || cats.indexOf(key(n.category)) >= 0; })
-      .map(function (n) { return n.content; }).join('\n').toLowerCase();
-    if (!text) return false;
-    return a.keywords.some(function (k) { return k && text.indexOf(String(k).toLowerCase()) >= 0; });
+    if (!item) return false;
+    if (looksIn(a, 'notes') && item.notes) {
+      var cats = lowerList(a.categories);
+      var notes = item.notes.filter(function (n) { return !cats.length || cats.indexOf(key(n.category)) >= 0; })
+        .map(function (n) { return n.content; }).join('\n');
+      if (hasKeyword(notes, a)) return true;
+    }
+    return looksIn(a, 'description') && hasKeyword(item.details || item.description, a);
+  }
+  // The newest matching chat message from the last keywordChatSeconds
+  function chatHit(a) {
+    if (!looksIn(a, 'chat') || !chat || !chat.messages) return null;
+    var since = now() - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.chatChannels);
+    for (var i = chat.messages.length - 1; i >= 0; i--) {
+      var m = chat.messages[i];
+      if (m.at < since) break;
+      if (chans.length && chans.indexOf(key(m.channel)) < 0) continue;
+      if (hasKeyword(m.text, a)) return m;
+    }
+    return null;
   }
   function renderAlerts() {
     var frame = $('alertFrame'), banner = $('alertBanner'), active = [];
     var items = (pco && pco.items) || [], cur = live && live.currentItemId, ci = -1, ni = -1, i;
     for (i = 0; i < items.length; i++) if (items[i].id === cur) ci = i;
     if (ci >= 0) for (i = ci + 1; i < items.length; i++) if (items[i].type !== 'header') { ni = i; break; }
-    if (ci >= 0) alertsForPage().forEach(function (a) {
-      if (a.when !== 'next' && noteHits(items[ci], a)) active.push({ a: a, when: 'now', item: items[ci] });
-      else if (a.when !== 'now' && ni >= 0 && noteHits(items[ni], a)) active.push({ a: a, when: 'next', item: items[ni] });
+    alertsForPage().forEach(function (a) {
+      if (ci >= 0 && a.when !== 'next' && noteHits(items[ci], a)) active.push({ a: a, when: 'now', item: items[ci] });
+      else if (ci >= 0 && a.when !== 'now' && ni >= 0 && noteHits(items[ni], a)) active.push({ a: a, when: 'next', item: items[ni] });
+      else { var m = chatHit(a); if (m) active.push({ a: a, when: 'chat', msg: m }); }
     });
-    var sig = active.map(function (x) { return x.a.name + x.when + x.item.id; }).join('|');
+    active.sort(function (x, y) { return (x.when === 'next') - (y.when === 'next'); });   // NOW and chat first, then NEXT
+    var sig = active.map(function (x) { return x.a.name + x.when + (x.item ? x.item.id : x.msg.id); }).join('|');
     if (sig === alertSig) return;
     alertSig = sig; alertSince = Date.now();
     if (!active.length) { frame.className = 'alert-frame hidden'; banner.className = 'alert-banner hidden'; return; }
-    var lead = active[0], hasNow = active.some(function (x) { return x.when === 'now'; });
-    if (hasNow) lead = active.filter(function (x) { return x.when === 'now'; })[0];
+    // NOW and chat alerts flash fast; NEXT alone pulses gently
+    var urgentOnes = active.filter(function (x) { return x.when !== 'next'; }), hasNow = urgentOnes.length > 0;
+    var lead = hasNow ? urgentOnes[0] : active[0];
     var color = ALERT_COLORS[String(lead.a.color).toLowerCase()] || safeColor(lead.a.color) || ALERT_COLORS.red;
     document.documentElement.style.setProperty('--alert', color);
     frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next');
     banner.innerHTML = active.map(function (x) {
-      return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + (x.when === 'now' ? 'Now' : 'Next') + ': ' + esc(x.item.title) + '</small></span>';
+      var sub = x.when === 'chat'
+        ? 'Chat \u00b7 ' + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
+        : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
+      return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
     }).join('<span class="al-sep"></span>');
   }
+  // Chat alerts expire on their own, so check again every second
+  setInterval(function () { if (cfg.keywordAlerts && cfg.keywordAlerts.length) renderAlerts(); }, 1000);
   // After keywordFlashSeconds, stop flashing and keep a steady border
   setInterval(function () {
     var secs = cfg.keywordFlashSeconds || 0, frame = $('alertFrame');
@@ -793,7 +821,7 @@
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); }
   function onSpl(d) { spl = d; renderSpl(); }
-  function onChat(d) { chat = d; renderChat(); renderCompose(); }
+  function onChat(d) { chat = d; renderChat(); renderCompose(); renderAlerts(); }
 
   function connect() {
     if (window.EventSource) {

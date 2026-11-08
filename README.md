@@ -169,25 +169,34 @@ Category and team names must match Planning Center (capital letters don't matter
 
 ## 4a-2. Keyword alerts
 Flash a colored border around the screen, with the alert's name in a banner at the top, when a keyword
-appears in the item notes of the item that is **NOW** or **NEXT** in Planning Center Services Live.
+appears in:
+- the **item notes** and/or **item description** of the item that is **NOW** or **NEXT** in Planning
+  Center Services Live, or
+- a **crew chat message** (for `keywordChatSeconds`, 30 by default; the banner shows who sent it).
+
 Set them up in Settings → Keyword alerts, or in `config.json`:
 ```json
 "keywordAlerts": [
-  { "name": "Baptism", "keywords": ["baptism", "baptize"], "when": "both", "color": "blue" },
-  { "name": "Haze", "keywords": ["haze"], "when": "now", "color": "amber", "categories": ["Lighting"] }
+  { "name": "Baptism", "keywords": ["baptism", "baptize"], "sources": ["notes", "description"], "when": "both", "color": "blue" },
+  { "name": "Haze", "keywords": ["haze"], "when": "now", "color": "amber", "categories": ["Lighting"] },
+  { "name": "Wrap up", "keywords": ["wrap it up", "land the plane"], "sources": ["chat"], "chatChannels": ["All Crew"], "color": "red" }
 ],
+"keywordChatSeconds": 30,
 "keywordFlashSeconds": 0
 ```
-- `when`: `"now"`, `"next"` or `"both"`. A NOW alert flashes fast; a NEXT alert pulses more gently.
+- `sources`: any of `"notes"`, `"description"`, `"chat"` (leave it out for notes only).
+- `when` (notes and descriptions): `"now"`, `"next"` or `"both"`. NOW and chat alerts flash fast; NEXT
+  alerts pulse more gently.
+- `categories`: only search these item note categories. `chatChannels`: only these chat channels.
+  Leave either out for all.
 - `color`: red, amber, orange, yellow, green, blue, purple or white.
-- `categories`: only search these item note categories (leave it out to search all).
-- `keywordFlashSeconds`: `0` flashes the whole time the item is live; otherwise flash that many seconds,
-  then keep a steady border.
+- `keywordFlashSeconds`: `0` flashes the whole time; otherwise flash that long, then a steady border.
 - Each page picks which alerts it shows with `"alerts"` in its `views` section: `["*"]` = all (the
   default), `[]` = none, or a list of alert names.
 
 Matching ignores capital letters and also finds the keyword inside longer words ("baptism" matches
-"baptisms"). Alerts only appear while a Services Live session is running.
+"baptisms"). Note and description alerts only appear while a Services Live session is running; chat
+alerts appear any time.
 
 ## 4a-3. Crew chat
 Your team sends messages from **`http://<server-IP>:8080/chat`** on a phone, tablet or laptop; the TV

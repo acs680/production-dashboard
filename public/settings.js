@@ -422,23 +422,32 @@
             { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
         })),
     ] },
-    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the item notes of the item that is NOW or NEXT in Planning Center Services Live.', render: () => [
+    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the notes or description of the item that is NOW or NEXT in Services Live, or in a crew chat message.', render: () => [
       card('Alerts', 'Each page chooses which alerts it shows (under Pages). Alerts only appear while a Services Live session is running.',
-        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Categories: which item note categories to search (blank = all).', () => {
+        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages set the alert off as they arrive. Note categories / Chat channels: blank = all.', () => {
+          const SRC = [['notes', 'Item notes'], ['description', 'Item descriptions'], ['notes,description', 'Notes + descriptions'],
+                       ['chat', 'Chat messages'], ['notes,chat', 'Notes + chat'], ['description,chat', 'Descriptions + chat'], ['notes,description,chat', 'Everything']];
+          const srcKey = s => { const o = ['notes', 'description', 'chat'].filter(x => (s || ['notes']).includes(x)); return (o.length ? o : ['notes']).join(','); };
           const list = tagsUi.alertRows || (tagsUi.alertRows = (get('keywordAlerts') || []).map(a => ({
-            name: a.name || '', keywords: (a.keywords || []).join(', '), when: a.when || 'both', color: a.color || 'red', categories: (a.categories || []).join(', ') })));
+            name: a.name || '', keywords: (a.keywords || []).join(', '), sources: srcKey(a.sources), when: a.when || 'both', color: a.color || 'red',
+            categories: (a.categories || []).join(', '), chatChannels: (a.chatChannels || []).join(', ') })));
           const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
           return rows(list, [
             { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. Baptism' },
-            { key: 'keywords', label: 'Keywords', width: '1.5fr', placeholder: 'baptism, baptize' },
-            { key: 'when', label: 'When', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']] },
+            { key: 'keywords', label: 'Keywords', width: '1.4fr', placeholder: 'baptism, baptize' },
+            { key: 'sources', label: 'Look in', type: 'select', width: '1.2fr', options: SRC },
+            { key: 'when', label: 'When', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']],
+              enabled: r => r.sources !== 'chat' },
             { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: [['red', 'Red'], ['amber', 'Amber'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['white', 'White']] },
-            { key: 'categories', label: 'Categories', width: '1.2fr', placeholder: 'All', suggest: opts.itemNoteCategories },
+            { key: 'categories', label: 'Note categories', width: '1fr', placeholder: 'All', suggest: opts.itemNoteCategories, enabled: r => r.sources.includes('notes') },
+            { key: 'chatChannels', label: 'Chat channels', width: '1fr', placeholder: 'All', suggest: (get('chat.channels') || []).map(c => c.name), enabled: r => r.sources.includes('chat') },
           ], (l, rr) => {
-            set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), when: r.when, color: r.color, categories: split(r.categories) })));
+            set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), sources: String(r.sources || 'notes').split(','), when: r.when, color: r.color,
+                                              categories: split(r.categories), chatChannels: split(r.chatChannels) })));
             if (rr) render();
-          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', when: 'both', color: 'red', categories: '' } });
+          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: 'notes', when: 'both', color: 'red', categories: '', chatChannels: '' } });
         }),
+        F('keywordChatSeconds', 'Chat alerts stay up for', 'How long an alert set off by a chat message shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
         F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
     ] },
     { id: 'chat', title: 'Crew chat', intro: 'People send messages from /chat on a phone, tablet or laptop. The TVs show them. Each page chooses which channels it shows (under Pages).', render: () => [
@@ -657,7 +666,7 @@
 
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
-    const pre = { chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+    const pre = { chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
                   shure: ['shure.'], prodcom: ['prodcom.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
