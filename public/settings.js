@@ -588,6 +588,7 @@
         F(viewPath('chat'), 'Chat', null, () => seg([[false, 'Off'], ['panel', 'Side panel'], ['strip', 'Strip along the bottom']],
           v.chat === 'panel' || v.chat === 'strip' ? v.chat : false, val => { set(viewPath('chat'), val); render(); })),
         F(viewPath('chatChannels'), 'Channels', null, () => tags(viewPath('chatChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('chat.channels') || []).map(c => c.name).filter(Boolean), suggestLabel: 'Your channels:' }), { showIf: () => !!v.chat }),
+        F(viewPath('chatCompose'), 'Send from this page', 'Adds a message box under the chat. Turn on only for pages on a computer with a keyboard (e.g. the producer\u2019s screen).', () => toggle(viewPath('chatCompose')), { showIf: () => !!v.chat }),
         F(viewPath('chatLines'), 'Lines in the strip', null, () => textInput(viewPath('chatLines'), { type: 'number', min: 1, max: 10, unit: 'lines', placeholder: '3' }), { showIf: () => v.chat === 'strip' })),
       card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),

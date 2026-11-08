@@ -207,7 +207,11 @@ Each page chooses (Settings → Pages, or `views` in `config.json`):
 "video": { "chat": "panel", "chatChannels": ["All Crew", "Video"] }
 ```
 `chat` is `false`, `"panel"` (a side column) or `"strip"` (along the bottom, `chatLines` lines tall).
-`chatChannels`: `["*"]` = all (the default), `[]` = none, or channel names. `?chat=1` / `?chat=0` on a
+`chatChannels`: `["*"]` = all (the default), `[]` = none, or channel names.
+`"chatCompose": true` adds a message box under the chat so people can send from that page too; use it
+for pages on a computer with a keyboard, such as the producer's screen. The first time, it asks for a
+name, position and the chat PIN; that computer remembers them (shared with /chat in the same browser).
+The channel picker only offers that page's channels. `?chat=1` / `?chat=0` on a
 TV's address overrides it for that TV. Messages are kept in `chat-history.json`, so they survive restarts.
 
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)

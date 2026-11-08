@@ -344,6 +344,14 @@ function idList(x) {
   if (typeof x === 'object') return [x];
   return String(x).split(/[\s,]+/).filter(Boolean);
 }
+// Lists of names (teams, categories, channels, keywords...): names can contain spaces ("All Crew",
+// "Worship Team", "dim house"), so each list entry stays whole; a single string splits only at commas.
+function nameList(x) {
+  if (x == null || x === '') return [];
+  if (Array.isArray(x)) return x.flatMap(v => (v && typeof v === 'object') ? [v] : [String(v).trim()]).filter(v => v !== '');
+  if (typeof x === 'object') return [x];
+  return String(x).split(',').map(s => s.trim()).filter(Boolean);
+}
 
 function planEntries() {
   const out = [], seen = new Set();
@@ -1010,6 +1018,7 @@ const VIEW_BASE = {
   timers: [], showVideoCountdown: true, showServiceCountdown: true, showStageMessage: true, showPlanTimes: true,
   alerts: ['*'],                // keyword alerts this page shows: ["*"] = all, [] = none, or names
   chat: false, chatChannels: ['*'], chatLines: null,   // chat: false | "panel" | "strip"
+  chatCompose: false,           // true: people can also send messages from this page (needs a keyboard)
 };
 const VIEW_DEFAULTS = {
   // "/" keeps using the older settings, so existing TVs look the same
@@ -1037,10 +1046,11 @@ const VIEWS = {};
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
     for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels'])
-      v[k] = idList(v[k]).map(x => String(typeof x === 'object' ? x.name || '' : x)).filter(Boolean);
+      v[k] = nameList(v[k]).map(x => String(typeof x === 'object' ? x.name || '' : x)).filter(Boolean);
     if (v.transcript === true) v.transcript = 'strip';
     if (!['strip', 'panel'].includes(v.transcript)) v.transcript = false;
     if (v.chat === true) v.chat = 'panel';
+    v.chatCompose = v.chatCompose === true;
     if (!['strip', 'panel'].includes(v.chat)) v.chat = false;
     VIEWS[name.toLowerCase()] = v;
   }
@@ -1349,10 +1359,10 @@ function keywordAlerts() {
   const list = Array.isArray(cfg.keywordAlerts) ? cfg.keywordAlerts : [];
   return list.map(a => ({
     name: String(a.name || '').trim(),
-    keywords: idList(a.keywords).map(k => String(k).trim()).filter(Boolean),
+    keywords: nameList(a.keywords).map(k => String(k).trim()).filter(Boolean),
     when: ['now', 'next', 'both'].includes(a.when) ? a.when : 'both',
     color: String(a.color || 'red'),
-    categories: idList(a.categories).map(k => String(k).trim()).filter(Boolean),
+    categories: nameList(a.categories).map(k => String(k).trim()).filter(Boolean),
   })).filter(a => a.name && a.keywords.length);
 }
 

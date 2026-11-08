@@ -547,6 +547,98 @@
   }
   setInterval(function () { chatSig = ''; if (chat) renderChat(); }, 10000);   // let the "new" glow fade
 
+  // ------------------------------------------------------------ sending chat from this page
+  // Only on pages with "chatCompose": a message box under the chat. The sender's name, position and
+  // PIN are remembered on this computer (shared with the /chat page in the same browser).
+  var chatConf = null, ccSetup = false;
+  function lsGet(k, d) { try { var v = localStorage.getItem('chat.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem('chat.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  function chatPost(route, body, done) {
+    var x = new XMLHttpRequest();
+    x.open('POST', '/api/chat/' + route);
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.setRequestHeader('X-Dashboard-Chat', '1');
+    x.onload = function () { var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} done(x.status, j); };
+    x.onerror = function () { done(0, { error: 'Can’t reach the dashboard server' }); };
+    x.send(JSON.stringify(body));
+  }
+  function composeOn() { return !!chatMode() && V().chatCompose === true; }
+  function pageChannels() {
+    var all = (chat && chat.channels) || (chatConf && chatConf.channels) || [];
+    var want = lowerList(V().chatChannels == null ? ['*'] : V().chatChannels);
+    if (want.indexOf('*') >= 0) return all;
+    return all.filter(function (c) { return want.indexOf(key(c.name)) >= 0; });
+  }
+  function renderCompose() {
+    var on = composeOn(), form = $('chatCompose'), who = $('chatWhoForm');
+    toggleClass(document.body, 'with-chat-compose', on);
+    if (!on) { toggleClass(form, 'hidden', true); toggleClass(who, 'hidden', true); return; }
+    if (!chatConf) {
+      var x = new XMLHttpRequest();
+      x.open('GET', '/api/chat/config');
+      x.onload = function () { try { chatConf = JSON.parse(x.responseText); } catch (e) { chatConf = {}; } renderCompose(); };
+      x.send();
+      return;
+    }
+    var me = lsGet('me', null);
+    var needWho = ccSetup || !me || !me.name || (chatConf.needPin && !lsGet('pin', ''));
+    if (needWho && who.className.indexOf('hidden') >= 0) fillWho();   // the form is about to appear: fill it in
+    toggleClass(form, 'hidden', needWho); toggleClass(who, 'hidden', !needWho);
+    toggleClass(document.body, 'with-chat-setup', needWho);
+    if (needWho) return;
+    // channel picker: this page's channels; remember the last one used here
+    var chans = pageChannels(), sel = $('ccChannel'), last = lsGet('ccChannel.' + VIEW, '');
+    var sig = chans.map(function (c) { return c.name; }).join('|');
+    if (sel.getAttribute('data-sig') !== sig) {
+      sel.innerHTML = chans.map(function (c) { return '<option>' + esc(c.name) + '</option>'; }).join('');
+      sel.setAttribute('data-sig', sig);
+      if (last) sel.value = last;
+    }
+    toggleClass(sel, 'hidden', chans.length <= 1);
+    $('ccWho').textContent = me.name + (me.position ? ' · ' + me.position : '');
+  }
+  function openWho() { ccSetup = true; renderCompose(); $('cwName').focus(); }
+  function fillWho() {
+    var me = lsGet('me', {}) || {}, pos = (chatConf && chatConf.positions) || [];
+    $('cwName').value = me.name || '';
+    $('cwPos').innerHTML = '<option value="">Position…</option>' + pos.map(function (p) { return '<option>' + esc(p) + '</option>'; }).join('') + '<option value="__other">Other…</option>';
+    if (me.position && pos.indexOf(me.position) >= 0) $('cwPos').value = me.position;
+    else if (me.position) { $('cwPos').value = '__other'; $('cwPosOther').value = me.position; }
+    toggleClass($('cwPosOther'), 'hidden', $('cwPos').value !== '__other');
+    toggleClass($('cwPin'), 'hidden', !(chatConf && chatConf.needPin));
+    $('cwPin').value = lsGet('pin', '') || '';
+    toggleClass($('cwErr'), 'hidden', true);
+  }
+  $('cwPos').addEventListener('change', function () { toggleClass($('cwPosOther'), 'hidden', $('cwPos').value !== '__other'); });
+  $('ccWho').addEventListener('click', openWho);
+  $('cwCancel').addEventListener('click', function () { ccSetup = false; renderCompose(); });
+  $('chatWhoForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = $('cwName').value.replace(/^\s+|\s+$/g, ''), pos = $('cwPos').value === '__other' ? $('cwPosOther').value : $('cwPos').value;
+    var showErr = function (t) { $('cwErr').textContent = t; toggleClass($('cwErr'), 'hidden', false); };
+    if (!name) return showErr('Enter your name');
+    var finish = function () { lsSet('me', { name: name, position: String(pos || '').replace(/^\s+|\s+$/g, '') }); ccSetup = false; renderCompose(); $('ccText').focus(); };
+    if (chatConf && chatConf.needPin) {
+      var pin = $('cwPin').value.replace(/\s+/g, '');
+      chatPost('check-pin', { pin: pin }, function (st, j) { if (st !== 200) return showErr(j.error || 'Wrong PIN'); lsSet('pin', pin); finish(); });
+    } else finish();
+  });
+  $('chatCompose').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = $('ccText').value.replace(/^\s+|\s+$/g, ''); if (!text) return;
+    var me = lsGet('me', {}) || {}, ch = $('ccChannel').value || (pageChannels()[0] || {}).name;
+    var err = $('ccErr');
+    $('ccSend').disabled = true;
+    chatPost('send', { channel: ch, name: me.name, position: me.position, text: text, urgent: $('ccUrgent').checked, pin: lsGet('pin', '') }, function (st, j) {
+      $('ccSend').disabled = false;
+      if (st === 401) { lsSet('pin', ''); openWho(); $('cwErr').textContent = 'The chat PIN has changed. Enter the new one.'; toggleClass($('cwErr'), 'hidden', false); return; }
+      if (st !== 200) { err.textContent = j.error || 'Could not send'; toggleClass(err, 'hidden', false); return; }
+      toggleClass(err, 'hidden', true);
+      lsSet('ccChannel.' + VIEW, ch);
+      $('ccText').value = ''; $('ccUrgent').checked = false; $('ccText').focus();
+    });
+  });
+
   // ------------------------------------------------------------ keyword alerts
   // When an alert's keyword is in the item notes of the NOW (or NEXT) item in Services Live,
   // flash a colored border around the screen with the alert's name at the top.
@@ -701,7 +793,7 @@
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); }
   function onSpl(d) { spl = d; renderSpl(); }
-  function onChat(d) { chat = d; renderChat(); }
+  function onChat(d) { chat = d; renderChat(); renderCompose(); }
 
   function connect() {
     if (window.EventSource) {
@@ -738,7 +830,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); };
   x.send();
 
   connect();
@@ -748,6 +840,9 @@
   autoScroll($('micsWrap'));
   setInterval(function () { renderClock(); renderTimers(); renderStatus(); }, 200);
   applyLayout(); renderClock(); renderTimers(); renderItems();
+
+  // The dashboard is a fixed, full-screen layout: undo any scroll the browser makes (e.g. when a chat box gets focus)
+  window.addEventListener('scroll', function () { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
 
   // Mouse pointer: visible while it moves, hidden after 3 seconds without movement
   var idleTimer = null;

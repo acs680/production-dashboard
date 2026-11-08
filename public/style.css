@@ -343,6 +343,26 @@ body.chat-panel .chat-line { display: block; font-size: 1.3rem; padding: 0.35rem
 body.chat-panel .chat-time { margin-right: 0.5rem; }
 body.chat-panel .chat-body { display: block; margin-top: 0.15rem; }
 body.chat-strip .panel.chat { height: calc(var(--chat-lines, 3) * 2.15rem + 4.4rem); }
+body.chat-strip.with-chat-compose .panel.chat { height: calc(var(--chat-lines, 3) * 2.15rem + 8rem); }
+body.chat-strip.with-chat-setup .panel.chat { height: auto; max-height: 40vh; }
 body.chat-strip .chat-line { font-size: 1.3rem; }
 body.chat-strip .chat-body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Sending chat from a page */
+.chat-compose, .chat-whoform { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.6rem 0.9rem 0.7rem;
+  border-top: 1px solid var(--line); background: var(--panel-2); }
+.chat-compose input, .chat-compose select, .chat-whoform input, .chat-whoform select, .chat-compose button, .chat-whoform button {
+  font: inherit; font-size: 1.15rem; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.45rem 0.6rem; }
+.chat-compose input#ccText { flex: 1 1 12rem; min-width: 0; }
+.chat-whoform input { flex: 1 1 9rem; min-width: 0; }
+.chat-compose button[type=submit], .chat-whoform button[type=submit] { background: var(--next); border-color: var(--next); color: #00142b; font-weight: 700; cursor: pointer; }
+.chat-compose button, .chat-whoform button { cursor: pointer; }
+.cc-urgent { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); font-size: 1.05rem; white-space: nowrap; }
+.cc-who { background: transparent !important; border: 0 !important; color: var(--muted) !important; font-size: 0.95rem !important; padding: 0.2rem 0.3rem !important; text-decoration: underline dotted; }
+.cc-label { color: var(--muted); font-size: 1.05rem; flex-basis: 100%; }
+.cc-err { flex-basis: 100%; color: var(--danger); font-size: 1rem; }
+.chat-compose, .chat-whoform { cursor: auto; }
+/* In the side panel, the message box gets its own full-width line */
+body.chat-panel .chat-compose input#ccText { flex-basis: 100%; order: -1; }
+.grid > .panel { min-width: 0; }
 
