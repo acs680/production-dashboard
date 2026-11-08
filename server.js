@@ -1071,6 +1071,7 @@ const VIEW_BASE = {
   chatCompose: false,           // true: people can also send messages from this page (needs a keyboard)
   // Main campus strip (only at the other campuses): the main campus's clocks, NOW / NEXT and ProdCom, delayed
   mainFeed: false, mainTimers: [], mainNowNext: true, mainProdcomChannels: [],
+  mainDelayControls: false,     // +/– buttons on the strip to nudge this campus's delay live (needs a mouse)
 };
 const VIEW_DEFAULTS = {
   // "/" keeps using the older settings, so existing TVs look the same
@@ -1422,6 +1423,8 @@ function keywordAlerts() {
     sources: (() => { const s = nameList(a.sources).map(x => String(x).toLowerCase()).filter(x => ['notes', 'description', 'chat', 'prodcom'].includes(x)); return s.length ? s : ['notes']; })(),
     // chat / ProdCom channels to watch ([] = all); "chatChannels" is the older name
     channels: [...new Set([...nameList(a.channels), ...nameList(a.chatChannels)].map(k => String(k).trim()).filter(Boolean))],
+    // with campuses: watch this campus ("here"), the main campus's delayed feed ("main"), or "both"
+    from: ['here', 'main', 'both'].includes(a.from) ? a.from : 'here',
   })).filter(a => a.name && a.keywords.length);
 }
 
@@ -1510,12 +1513,28 @@ const followCfg = (thisCampus && thisCampus.follow) || {};
 const follow = {
   order: (LINK && ['own', 'main'].includes(LINK.order)) ? LINK.order : followCfg.order === 'main' ? 'main' : 'own',
   orderFromHub: followCfg.order === 'main' ? 'main' : 'own',
-  delaySeconds: Math.max(0, Math.min(900, Number(followCfg.delaySeconds ?? 300) || 0)),
+  hubDelaySeconds: Math.max(0, Math.min(900, Number(followCfg.delaySeconds ?? 300) || 0)),
 };
+// The campus can nudge its delay live (+/– on a page, or its Settings page); that stays until reset
+follow.delaySeconds = LINK && typeof LINK.delaySeconds === 'number' ? Math.max(0, Math.min(900, LINK.delaySeconds)) : follow.hubDelaySeconds;
+function setDelay(seconds, reset) {
+  follow.delaySeconds = reset ? follow.hubDelaySeconds : Math.max(0, Math.min(900, Math.round(seconds)));
+  if (reset) delete LINK.delaySeconds; else LINK.delaySeconds = follow.delaySeconds;
+  try {   // remember it in this computer's own config.json (the hub's settings never change it)
+    const u = readConfig(fs.readFileSync(cfgPath, 'utf8'));
+    u.link = { ...(u.link || {}) };
+    if (reset) delete u.link.delaySeconds; else u.link.delaySeconds = follow.delaySeconds;
+    fs.writeFileSync(cfgPath + '.tmp', JSON.stringify(u, null, 2) + '\n'); fs.renameSync(cfgPath + '.tmp', cfgPath);
+  } catch (e) { console.warn('Could not save the delay: ' + e.message); }
+  if (linkAgent) linkAgent.rewind();
+  console.log(`Main campus delay: ${follow.delaySeconds} s${reset ? ' (main campus setting)' : ''}`);
+  mainStatus();
+}
 const main = { pp: null, live: null, pco: null, prodcom: null, connected: false, lastRecv: 0, lostAt: 0 };
 const FALLBACK_AFTER_MS = 30e3;   // a short blip in the link doesn't flip the order of service back and forth
 function mainStatus() {
   publish('mainstatus', { name: hubCampus ? hubCampus.name : 'Main campus', delaySeconds: follow.delaySeconds,
+    hubDelaySeconds: follow.hubDelaySeconds, delayChanged: follow.delaySeconds !== follow.hubDelaySeconds,
     connected: main.connected, following: followOn, order: follow.order, hasData: !!(main.pp || main.live) });
 }
 function followedPco() {
@@ -1576,7 +1595,7 @@ const admin = require('./admin')({
   link: {
     hub: linkHub,
     agent: () => LINK ? { hub: LINK.hub, campus: LINK.campus, campusName: thisCampus ? thisCampus.name : LINK.campus,
-                          follow: { order: follow.order, override: LINK.order || '', orderFromHub: follow.orderFromHub, delaySeconds: follow.delaySeconds,
+                          follow: { order: follow.order, override: LINK.order || '', orderFromHub: follow.orderFromHub, delaySeconds: follow.delaySeconds, hubDelaySeconds: follow.hubDelaySeconds,
                                     following: followOn, feedConnected: main.connected, hubName: hubCampus ? hubCampus.name : 'the main campus' },
                           cachedAt: linkCache ? linkCache.at : null, ...(linkAgent ? linkAgent.state : {}) } : null,
     tryJoin: code => Link.tryJoin(code, fetchWithTimeout),
@@ -1621,6 +1640,7 @@ if (LINK) {
           prodcom: pc.enabled ? !!pcState.connected : null,
           spl: splCfg.enabled ? !!(latest.spl && latest.spl.ok) : null,
           settingsFrom: linkCache ? linkCache.at : null,
+          delaySeconds: follow.delaySeconds, following: followOn, feed: main.connected,
         },
         lists: {
           timers: ppAllTimerNames, prodcomChannels: pcState.channels.map(c => c.name),
@@ -1667,6 +1687,21 @@ const server = http.createServer(async (req, res) => {
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30,
       chatEnabled: !!(cfg.chat && cfg.chat.enabled) }));
+  }
+  // +/– on the main campus strip (campus Macs only). The header keeps other websites from doing this.
+  if (url.pathname === '/api/main/delay' && req.method === 'POST') {
+    if (!LINK || req.headers['x-dashboard-main'] !== '1') { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end('{"error":"Not available here"}'); }
+    let b = '';
+    req.on('data', d => { b += d; if (b.length > 1000) req.destroy(); });
+    req.on('end', () => {
+      let j = {}; try { j = JSON.parse(b || '{}'); } catch { /* ignore */ }
+      if (j.reset) setDelay(0, true);
+      else if (Number.isFinite(Number(j.delta)) && Math.abs(Number(j.delta)) <= 600) setDelay(follow.delaySeconds + Number(j.delta), false);
+      else if (Number.isFinite(Number(j.seconds))) setDelay(Number(j.seconds), false);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, delaySeconds: follow.delaySeconds, hubDelaySeconds: follow.hubDelaySeconds }));
+    });
+    return;
   }
   if (url.pathname === '/api/state') {   // polling fallback for very old TV browsers
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });

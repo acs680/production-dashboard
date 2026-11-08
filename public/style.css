@@ -393,3 +393,8 @@ body.chat-panel .chat-compose input#ccText { flex-basis: 100%; order: -1; }
 .main-tx i { color: var(--next); font-style: normal; font-weight: 700; margin-right: 0.4rem; }
 .badge.follow { background: rgba(78, 161, 255, 0.16); color: var(--next); }
 .chat-who i.chat-campus { color: var(--next); }
+.main-delay-btns { display: flex; gap: 0.3rem; margin-top: 0.35rem; flex-wrap: wrap; }
+.main-delay-btns button { font: inherit; font-size: 0.95rem; font-weight: 700; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 0.4rem; padding: 0.15rem 0.45rem; cursor: pointer; }
+.main-delay-btns button:hover { border-color: var(--next); }
+.main-delay-btns button[data-reset] { color: var(--warn); }

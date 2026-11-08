@@ -303,7 +303,8 @@ function createAgent(ctx) {
       const ctl = new AbortController();
       let watchdog = null;
       try {
-        const since = Date.now() - ctx.feed.delayMs() - 15e3;
+        // First time: 16 minutes back, so the delay can later be made longer without a gap
+        const since = Object.keys(lastAt).length ? Date.now() - ctx.feed.delayMs() - 15e3 : Date.now() - 16 * 60e3;
         const r = await fetch(link.hub + '/api/link/feed?since=' + since, { headers, signal: ctl.signal });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         feedState.lastData = Date.now();
@@ -337,12 +338,31 @@ function createAgent(ctx) {
       wait = Math.min(wait * 2, 10e3);
     }
   }
+  const played = [];   // what was already shown (last 16 minutes), so a longer delay can step back at once
   function releaseDue() {
     const cutoff = Date.now() - ctx.feed.delayMs();
     queue.sort((a, b) => a.at - b.at);
-    while (queue.length && queue[0].at <= cutoff) { const it = queue.shift(); ctx.feed.deliver(it.e, it.d, it.at); }
+    const due = [];
+    while (queue.length && queue[0].at <= cutoff) due.push(queue.shift());
+    const newest = {};
+    for (const it of due) newest[it.e] = it;
+    for (const it of due) { played.push(it); if (newest[it.e] === it) ctx.feed.deliver(it.e, it.d, it.at); }   // skip states already out of date
+    while (played.length && played[0].at < Date.now() - 16 * 60e3) played.shift();
     // Never hold more than 20 minutes (e.g. if the delay was shortened)
     while (queue.length > 1 && queue[0].at < Date.now() - 20 * 60e3) queue.shift();
+  }
+  // The delay got longer: put back what is now "in the future" and show, for each kind, the newest item
+  // that is still due. (A shorter delay needs nothing: releaseDue catches up straight away.)
+  function rewind() {
+    const cutoff = Date.now() - ctx.feed.delayMs();
+    const back = [];
+    while (played.length && played[played.length - 1].at > cutoff) back.unshift(played.pop());
+    if (!back.length) return;
+    queue.unshift(...back);
+    const kinds = new Set(back.map(x => x.e));
+    for (const e of kinds) {
+      for (let i = played.length - 1; i >= 0; i--) if (played[i].e === e) { ctx.feed.deliver(e, played[i].d, played[i].at); break; }
+    }
   }
   // Shared chat messages from this campus go to the hub, which passes them to the other campuses
   const outbox = [];
@@ -360,7 +380,7 @@ function createAgent(ctx) {
     setInterval(() => { if (state.connected && Date.now() - lastStatus > 30e3) sendStatus(true); }, 5e3);
     setInterval(() => { if (state.connected && Date.now() < liveUntil) sendStatus(false); }, 1500);
   }
-  return { start, state, sendChat, feedState };
+  return { start, state, sendChat, feedState, rewind };
 }
 
 // Check a join code by fetching the settings once (used when joining from the Settings page)

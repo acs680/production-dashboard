@@ -506,7 +506,8 @@
             name: a.name || '', keywords: (a.keywords || []).join(', '),
             sources: SRC.map(x => x[0]).filter(x => (a.sources && a.sources.length ? a.sources : ['notes']).includes(x)),
             when: a.when || 'both', color: a.color || 'red', categories: (a.categories || []).join(', '),
-            channels: [...new Set([...(a.channels || []), ...(a.chatChannels || [])])].join(', ') })));
+            channels: [...new Set([...(a.channels || []), ...(a.chatChannels || [])])].join(', '), from: a.from || 'here' })));
+          const hubName = campusMode() ? ((work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'Main campus') : '';
           const feed = r => r.sources.includes('chat') || r.sources.includes('prodcom');
           const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
           return rows(list, [
@@ -518,11 +519,13 @@
             { key: 'categories', label: 'Note categories', width: '1fr', placeholder: 'All', suggest: opts.itemNoteCategories, enabled: r => r.sources.includes('notes') },
             { key: 'channels', label: 'Chat / ProdCom channels', width: '1fr', placeholder: 'All', enabled: feed,
               suggest: [...(get('chat.channels') || []).map(c => c.name), ...(opts.prodcomChannels || [])] },
+            ...(campusMode() ? [{ key: 'from', label: 'Campus (notes, description, ProdCom)', type: 'select', width: '1.1fr',
+              options: [['here', 'Each campus’s own'], ['main', `${hubName}’s (delayed at the others)`], ['both', 'Both']] }] : []),
           ], (l, rr) => {
             set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), sources: r.sources.length ? r.sources : ['notes'], when: r.when, color: r.color,
-                                              categories: split(r.categories), channels: split(r.channels) })));
+                                              categories: split(r.categories), channels: split(r.channels), ...(r.from && r.from !== 'here' ? { from: r.from } : {}) })));
             if (rr) render();
-          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '' } });
+          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '', from: 'here' } });
         }, { wide: true }),
         F('keywordChatSeconds', 'Chat & ProdCom alerts stay up for', 'How long an alert set off by a chat message or ProdCom line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
         F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
@@ -681,6 +684,7 @@
         F(viewPath('mainFeed'), 'Show the main campus strip', null, () => toggle(viewPath('mainFeed'))),
         F(viewPath('mainTimers'), 'Main campus timers', 'From the main campus’s ProPresenter.', () => tags(viewPath('mainTimers'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.timers, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainNowNext'), 'NOW / NEXT', 'The main campus’s current and next item in Services Live.', () => toggle(viewPath('mainNowNext')), { showIf: () => !!v.mainFeed }),
+        F(viewPath('mainDelayControls'), 'Delay buttons', 'Adds −30s / −5s / +5s / +30s buttons to the strip so the producer can line the main campus’s clocks up with the video they’re playing. Needs a mouse on that screen. The change applies to the whole campus and stays until reset.', () => toggle(viewPath('mainDelayControls')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainProdcomChannels'), 'ProdCom', 'The latest line from these ProdCom channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
       card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),
@@ -792,6 +796,7 @@
   const sections = () => isAgent() ? [...AGENT_SECTIONS, SECTIONS.find(x => x.id === 'security')] : SECTIONS;
   const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : new Date(t).toLocaleString(); };
   const isLinked = c => !!(data.secretsSet[`campuses.${c.id}.link`] || (c.link && c.link.newKey));
+  const fmtDelay = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   function linkLine(c) {
     if (c.link && c.link.newKey) return `New join code below. Save, then paste it into Settings on ${c.name}'s Mac.`;
     if (!isLinked(c) || (c.link && c.link.revoke)) return `${c.name || c.id}'s Mac isn't linked yet. Its settings are kept here and used once it joins (Campuses → Make join code). Lists and connection tests need its Mac connected.`;
@@ -800,7 +805,8 @@
     const i = st.info || {}, mark = v => v == null ? null : v ? '✓' : '✗';
     return [`${c.name}: connected`, i.tvs != null ? `${i.tvs} screen${i.tvs === 1 ? '' : 's'} open` : null,
       mark(i.propresenter) && `ProPresenter ${mark(i.propresenter)}`, i.plan ? `Plan: ${i.plan}` : i.planError ? `Planning Center ✗ ${i.planError}` : null,
-      mark(i.prodcom) && `ProdCom ${mark(i.prodcom)}`, mark(i.spl) && `SPL ${mark(i.spl)}`].filter(Boolean).join(' · ');
+      mark(i.prodcom) && `ProdCom ${mark(i.prodcom)}`, mark(i.spl) && `SPL ${mark(i.spl)}`,
+      i.delaySeconds != null ? `${fmtDelay(i.delaySeconds)} behind${i.following ? ', following' : ''}` : null].filter(Boolean).join(' · ');
   }
   function refreshLinkStatus() {
     if (!work || document.hidden) return;
@@ -908,7 +914,16 @@
         h('div', { class: 'ctl' }, seg([['', `${hub}’s setting (${f.orderFromHub === 'main' ? 'follow' : 'own'})`], ['own', 'Run on our own'], ['main', `Follow ${hub}`]], f.override || '', async val => {
           try { const r = await api('link-order', { order: val }); data.link.agent = r.agent; render(); }
           catch (e) { msg.className = 'err-inline'; msg.textContent = e.message; }
-        }), h('div', { class: 'help', 'data-follow-state': '' }, state), msg)));
+        }), h('div', { class: 'help', 'data-follow-state': '' }, state), msg)),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Delay', h('div', { class: 'help' }, `How far behind ${hub} this campus’s TVs show its clocks, NOW / NEXT and ProdCom.`)),
+        h('div', { class: 'ctl' }, h('div', { class: 'inline' },
+          h('b', null, fmtDelay(f.delaySeconds || 0)),
+          ...[[-30, '−30s'], [-5, '−5s'], [5, '+5s'], [30, '+30s']].map(([d, l]) => h('button', { type: 'button', class: 'btn small', onclick: () => nudge({ delta: d }) }, l)),
+          f.delaySeconds !== f.hubDelaySeconds ? h('button', { type: 'button', class: 'btn small', onclick: () => nudge({ reset: true }) }, `Reset to ${hub}’s setting (${fmtDelay(f.hubDelaySeconds || 0)})`) : null))));
+  }
+  async function nudge(body) {
+    await fetch('/api/main/delay', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard-Main': '1' }, body: JSON.stringify(body) });
+    const j = await api('link-status'); if (j.agent) data.link.agent = j.agent; render();
   }
   function renderAgent() {
     const a = data.link.agent || {};

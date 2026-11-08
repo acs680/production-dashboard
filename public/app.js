@@ -120,18 +120,45 @@
     want.forEach(function (w) { list.forEach(function (x) { if (key(x.name) === w) out.push(x); }); });
     return out;
   }
+  // +/– to nudge this campus's delay live (pages with "mainDelayControls"; needs a mouse)
+  var dbSig = '';
+  function renderDelayButtons(st) {
+    var on = !!V().mainDelayControls, el = $('mainDelayBtns');
+    var sig = on + '|' + !!st.delayChanged;
+    if (sig === dbSig) return;
+    dbSig = sig;
+    toggleClass(el, 'hidden', !on);
+    if (!on) return;
+    el.innerHTML = [['-30', '\u221230s'], ['-5', '\u22125s'], ['5', '+5s'], ['30', '+30s']].map(function (b) {
+      return '<button type="button" data-d="' + b[0] + '">' + b[1] + '</button>';
+    }).join('') + (st.delayChanged ? '<button type="button" data-reset="1" title="Back to the main campus setting">Reset</button>' : '');
+  }
+  function nudgeDelay(body) {
+    var x = new XMLHttpRequest();
+    x.open('POST', '/api/main/delay');
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.setRequestHeader('X-Dashboard-Main', '1');
+    x.send(JSON.stringify(body));
+  }
+  $('mainDelayBtns').addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'BUTTON') return;
+    nudgeDelay(t.getAttribute('data-reset') ? { reset: true } : { delta: Number(t.getAttribute('data-d')) });
+  });
   function renderMain() {
     var row = $('mainRow');
     if (!mainVisible()) { toggleClass(row, 'hidden', true); return; }
     toggleClass(row, 'hidden', false);
     var st = mainSt || {}, name = st.name || (cfg.mainCampus && cfg.mainCampus.name) || 'Main campus';
-    var mins = Math.round((st.delaySeconds || 0) / 6) / 10;
+    var ds = st.delaySeconds || 0;
+    var delayTxt = ds < 60 ? ds + ' s delay' : Math.floor(ds / 60) + ':' + pad(ds % 60) + ' delay';
     var off = mainSt && !mainSt.connected;
     if (!off) mainOffAt = 0; else if (!mainOffAt) mainOffAt = Date.now();
     var longOff = off && Date.now() - mainOffAt > 30000;   // brief blips: the delayed feed keeps playing from what's buffered
     toggleClass(row, 'offline', !!longOff);
     $('mainName').textContent = name;
-    $('mainDelay').textContent = longOff ? 'Feed offline' : off ? 'Reconnecting\u2026' : (mainSt && !mainSt.hasData ? 'Starting…' : (mins ? mins + ' min delay' : 'Live'));
+    $('mainDelay').textContent = longOff ? 'Feed offline' : off ? 'Reconnecting\u2026' : (mainSt && !mainSt.hasData ? 'Starting…' : (ds ? delayTxt : 'Live'));
+    renderDelayButtons(st);
     // Timers
     var timers = mainPP && mainPP.connected ? pickNames(mainPP.timers || [], V().mainTimers) : [];
     var sig = timers.map(function (t) { return t.name; }).join('|');
@@ -746,12 +773,14 @@
     }
     return null;
   }
-  // The newest finished ProdCom line from the last keywordChatSeconds with a keyword
-  function prodcomHit(a) {
-    if (!looksIn(a, 'prodcom') || !prodcom || !prodcom.entries) return null;
-    var since = now() - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.channels);
-    for (var i = prodcom.entries.length - 1; i >= 0; i--) {
-      var e = prodcom.entries[i], at = Date.parse(e.date);
+  // The newest finished ProdCom line from the last keywordChatSeconds with a keyword.
+  // pc: this campus's ProdCom, or the main campus's (lagMs = its delay, since those lines arrive late on purpose)
+  function prodcomHit(a, pc, lagMs) {
+    pc = pc === undefined ? prodcom : pc;
+    if (!looksIn(a, 'prodcom') || !pc || !pc.entries) return null;
+    var since = now() - (lagMs || 0) - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.channels);
+    for (var i = pc.entries.length - 1; i >= 0; i--) {
+      var e = pc.entries[i], at = Date.parse(e.date);
       if (e.inProgress) continue;                 // still being recognized
       if (!isNaN(at) && at < since) break;
       if (chans.length && chans.indexOf(key(e.channel)) < 0 && chans.indexOf(key(e.channelId)) < 0) continue;
@@ -759,18 +788,32 @@
     }
     return null;
   }
+  // Where an alert looks: this campus, the main campus (its delayed feed), or both.
+  // At the main campus itself (or with one campus) "main campus" simply means here.
+  function alertSets(a) {
+    var from = a.from || 'here', remote = !!cfg.mainCampus, out = [];
+    if (from !== 'main' || !remote) out.push({ items: (pco && pco.items) || [], cur: live && live.currentItemId, pc: prodcom, lag: 0, where: '' });
+    if (from !== 'here' && remote) out.push({ items: (mainPco && mainPco.items) || [], cur: mainLive && mainLive.currentItemId, pc: mainPC,
+      lag: ((mainSt && mainSt.delaySeconds) || 0) * 1000, where: (mainSt && mainSt.name) || cfg.mainCampus.name });
+    return out;
+  }
   function renderAlerts() {
     var frame = $('alertFrame'), banner = $('alertBanner'), active = [];
-    var items = (pco && pco.items) || [], cur = live && live.currentItemId, ci = -1, ni = -1, i;
-    for (i = 0; i < items.length; i++) if (items[i].id === cur) ci = i;
-    if (ci >= 0) for (i = ci + 1; i < items.length; i++) if (items[i].type !== 'header') { ni = i; break; }
     alertsForPage().forEach(function (a) {
-      if (ci >= 0 && a.when !== 'next' && noteHits(items[ci], a)) active.push({ a: a, when: 'now', item: items[ci] });
-      else if (ci >= 0 && a.when !== 'now' && ni >= 0 && noteHits(items[ni], a)) active.push({ a: a, when: 'next', item: items[ni] });
-      else { var m = chatHit(a) || prodcomHit(a); if (m) active.push({ a: a, when: 'chat', msg: m }); }
+      var sets = alertSets(a), hit = null, k;
+      for (k = 0; k < sets.length && !hit; k++) {
+        var S = sets[k], items = S.items, ci = -1, ni = -1, i;
+        for (i = 0; i < items.length; i++) if (items[i].id === S.cur) ci = i;
+        if (ci >= 0) for (i = ci + 1; i < items.length; i++) if (items[i].type !== 'header') { ni = i; break; }
+        if (ci >= 0 && a.when !== 'next' && noteHits(items[ci], a)) hit = { a: a, when: 'now', item: items[ci], where: S.where };
+        else if (ci >= 0 && a.when !== 'now' && ni >= 0 && noteHits(items[ni], a)) hit = { a: a, when: 'next', item: items[ni], where: S.where };
+      }
+      if (!hit) { var m = chatHit(a); if (m) hit = { a: a, when: 'chat', msg: m }; }
+      for (k = 0; k < sets.length && !hit; k++) { var p = prodcomHit(a, sets[k].pc, sets[k].lag); if (p) hit = { a: a, when: 'chat', msg: p, where: sets[k].where }; }
+      if (hit) active.push(hit);
     });
     active.sort(function (x, y) { return (x.when === 'next') - (y.when === 'next'); });   // NOW and chat first, then NEXT
-    var sig = active.map(function (x) { return x.a.name + x.when + (x.item ? x.item.id : x.msg.id); }).join('|');
+    var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg.id); }).join('|');
     if (sig === alertSig) return;
     alertSig = sig; alertSince = Date.now();
     if (!active.length) { frame.className = 'alert-frame hidden'; banner.className = 'alert-banner hidden'; return; }
@@ -785,6 +828,7 @@
       var sub = x.when === 'chat'
         ? (x.msg.prodcom ? 'ProdCom \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
+      if (x.where) sub = x.where + ' \u00b7 ' + sub;
       return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
     }).join('<span class="al-sep"></span>');
   }
@@ -912,6 +956,7 @@
     else if (kind === 'pc') mainPC = d;
     else if (kind === 'st') mainSt = d;
     renderMain();
+    if (kind !== 'pp') renderAlerts();
   }
   function onChat(d) { chat = d; renderChat(); renderCompose(); renderAlerts(); }
 

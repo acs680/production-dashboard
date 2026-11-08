@@ -293,6 +293,15 @@ a moment carries on without a gap.
     its own plan by itself, and follows again when the link is back.
   - A campus can switch this for the day on its own Settings page (**Order of service today**: use
     Papermill's setting, run on our own, or follow Papermill). It applies straight away.
+- **Delay buttons**: on a page with the strip, turn on **Delay buttons** to get −30s / −5s / +5s / +30s
+  on the strip (needs a mouse on that screen), so the producer can line Papermill's clocks up with the
+  video they're actually playing. The change applies to the whole campus straight away, is remembered
+  on that Mac, and stays until **Reset** (on the strip or the campus's Settings page, which also has
+  the buttons). Papermill's Campuses page shows each campus's current delay.
+- **Keyword alerts from Papermill**: each alert has a **Campus** choice: each campus's own notes,
+  descriptions and ProdCom (the default), Papermill's, or both. With Papermill's, the alert goes off at
+  Papermill straight away and at Powell and West when their delayed feed reaches that item or line,
+  and the banner says it came from Papermill. Chat alerts work on shared channels at every campus.
 - **Chat across campuses**: under **Crew chat**, tick **All campuses** for a channel (e.g. All Crew).
   Messages on that channel reach every campus, labeled with the campus they came from. Other
   channels stay at their own campus.
