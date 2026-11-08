@@ -546,11 +546,12 @@
         }, { showIf: () => get('chat.enabled') })),
       card('Channels', 'Like rooms: e.g. All Crew, Audio, Video, Lighting, Stage.',
         F('chat.channels', 'Channels', null, () => {
-          const list = tagsUi.chatRows || (tagsUi.chatRows = (get('chat.channels') || []).map(c => ({ name: c.name || '', color: c.color || 'blue' })));
+          const list = tagsUi.chatRows || (tagsUi.chatRows = (get('chat.channels') || []).map(c => ({ name: c.name || '', color: c.color || 'blue', shared: c.allCampuses ? ['all'] : [] })));
           return rows(list, [
             { key: 'name', label: 'Channel name', width: '1.5fr', placeholder: 'e.g. Audio' },
             { key: 'color', label: 'Color', type: 'select', width: '1fr', options: [['blue', 'Blue'], ['green', 'Green'], ['purple', 'Purple'], ['amber', 'Amber'], ['red', 'Red'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['teal', 'Teal'], ['pink', 'Pink'], ['white', 'White']] },
-          ], (l, rr) => { set('chat.channels', l.map(r => ({ name: r.name, color: r.color }))); if (rr) render(); },
+            ...(campusMode() ? [{ key: 'shared', label: 'Campuses', type: 'checks', width: '1fr', options: [['all', 'All campuses']] }] : []),
+          ], (l, rr) => { set('chat.channels', l.map(r => ({ name: r.name, color: r.color, ...((r.shared || []).includes('all') ? { allCampuses: true } : {}) }))); if (rr) render(); },
             { addLabel: '+ Add channel', newRow: { name: '', color: 'blue' } });
         }),
         F('chat.positions', 'Positions', 'The positions people pick from on /chat (they can also type their own).', () => tags('chat.positions', { ordered: true, suggest: opts.positions, suggestLabel: 'From your Planning Center plan:', placeholder: 'e.g. Producer' }))),
@@ -676,6 +677,11 @@
         F(viewPath('chatChannels'), 'Channels', null, () => tags(viewPath('chatChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('chat.channels') || []).map(c => c.name).filter(Boolean), suggestLabel: 'Your channels:' }), { showIf: () => !!v.chat }),
         F(viewPath('chatCompose'), 'Send from this page', 'Adds a message box under the chat. Turn on only for pages on a computer with a keyboard (e.g. the producer\u2019s screen).', () => toggle(viewPath('chatCompose')), { showIf: () => !!v.chat }),
         F(viewPath('chatLines'), 'Lines in the strip', null, () => textInput(viewPath('chatLines'), { type: 'number', min: 1, max: 10, unit: 'lines', placeholder: '3' }), { showIf: () => v.chat === 'strip' })),
+      campusMode() ? card('Main campus strip', `Only on the other campuses’ TVs: ${(work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'the main campus'}’s clocks, NOW / NEXT and ProdCom, shown after each campus’s delay (set under Campuses).`,
+        F(viewPath('mainFeed'), 'Show the main campus strip', null, () => toggle(viewPath('mainFeed'))),
+        F(viewPath('mainTimers'), 'Main campus timers', 'From the main campus’s ProPresenter.', () => tags(viewPath('mainTimers'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.timers, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.mainFeed }),
+        F(viewPath('mainNowNext'), 'NOW / NEXT', 'The main campus’s current and next item in Services Live.', () => toggle(viewPath('mainNowNext')), { showIf: () => !!v.mainFeed }),
+        F(viewPath('mainProdcomChannels'), 'ProdCom', 'The latest line from these ProdCom channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
       card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),
       card('Mics', null,
@@ -807,6 +813,8 @@
         const c = (work.campuses || []).find(x => x.id === el.dataset.linkLine);
         if (c) el.textContent = linkLine(c);
       });
+      const fs = document.querySelector('[data-follow-state]');
+      if (fs && j.agent) fs.textContent = followState(j.agent);
       const a = document.querySelector('[data-agent-status]');
       if (a) a.replaceWith(agentStatus());
     }).catch(() => {});
@@ -842,8 +850,22 @@
             h('button', { type: 'button', class: 'btn small', onclick: async () => { box.select(); try { await navigator.clipboard.writeText(box.value); } catch { document.execCommand('copy'); } } }, 'Copy')),
             h('div', { class: 'help' }, `Copy it now and click Save & apply: the code is only shown until you leave this page. Then on ${c.name}'s Mac open Settings → Campuses → Join a main campus and paste it.`));
         }
+        const fl = c.follow || {};
+        const setF = (k, val) => { c.follow = { ...(c.follow || {}), [k]: val }; markDirty(); };
+        const hubName = (work.campuses.find(x => x.id === work.thisCampus) || {}).name || 'the main campus';
+        const followCtl = h('div', { class: 'inline' },
+          h('span', null, 'Order of service:'),
+          h('select', { onchange: e => setF('order', e.target.value) },
+            h('option', { value: 'own', selected: fl.order !== 'main' ? true : null }, `${c.name} runs its own (its service type, its own Services Live)`),
+            h('option', { value: 'main', selected: fl.order === 'main' ? true : null }, `Follow ${hubName}’s Live, delayed`)),
+          h('span', null, 'Delay'),
+          h('input', { type: 'number', min: 0, max: 15, step: 0.5, style: 'max-width:6rem', value: fl.delaySeconds == null ? 5 : Math.round(fl.delaySeconds / 6) / 10,
+            oninput: e => setF('delaySeconds', e.target.value === '' ? null : Math.round(Number(e.target.value) * 60)) }),
+          h('span', { class: 'unit' }, 'min'));
         return h('div', { class: 'row' }, h('div', { class: 'lbl' }, c.name, h('div', { class: 'help', 'data-link-line': id }, linkLine({ ...c, id }))),
-          h('div', { class: 'ctl' }, h('div', { class: 'inline' },
+          h('div', { class: 'ctl' }, followCtl,
+            h('div', { class: 'help' }, `The delay applies to ${hubName}’s clocks, NOW / NEXT and ProdCom on ${c.name}’s TVs. With “runs its own”, ${c.name} keeps working even when it can’t reach ${hubName}; with “Follow”, it falls back to its own plan if the link drops. ${c.name} can also switch this for the day on its own Settings page.`),
+            h('div', { class: 'inline' },
             h('button', { type: 'button', class: 'btn small' + (linked ? '' : ' primary'), onclick: make }, linked ? 'Make a new join code' : 'Make join code'),
             linked || fresh ? h('button', { type: 'button', class: 'btn small danger', onclick: () => {
               if (!confirm(`Unlink ${c.name}? Its Mac keeps its last settings but stops getting changes until it joins again.`)) return;
@@ -871,6 +893,23 @@
       : h('span', { class: 'test-out bad' }, `✗ Not connected${a.error ? ': ' + a.error : ''}`),
       h('div', { class: 'help' }, a.cachedAt ? `Running on the settings received ${new Date(a.cachedAt).toLocaleString()}.` : 'No settings received yet.'));
   }
+  function followState(a) {
+    const f = a.follow || {}, hub = f.hubName || 'the main campus';
+    return f.following ? `Now: following ${hub}’s order of service (${Math.round((f.delaySeconds || 0) / 6) / 10} min behind).`
+      : f.order === 'main' ? `Now: using ${a.campusName}’s own plan until ${hub}’s feed comes back.` : `Now: running on ${a.campusName}’s own plan and Services Live.`;
+  }
+  function followCard() {
+    const a = data.link.agent || {}, f = a.follow || {}, hub = f.hubName || 'the main campus';
+    const msg = h('div', { class: 'help' });
+    const state = followState(a);
+    return h('div', { class: 'card' }, h('h3', null, 'Order of service today'),
+      h('div', { class: 'card-help' }, `Choose whether this campus’s TVs follow ${hub}’s order of service and Services Live (delayed), or run on this campus’s own service type and Services Live. This only changes this campus, takes effect straight away, and stays until you change it back.`),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Order of service'),
+        h('div', { class: 'ctl' }, seg([['', `${hub}’s setting (${f.orderFromHub === 'main' ? 'follow' : 'own'})`], ['own', 'Run on our own'], ['main', `Follow ${hub}`]], f.override || '', async val => {
+          try { const r = await api('link-order', { order: val }); data.link.agent = r.agent; render(); }
+          catch (e) { msg.className = 'err-inline'; msg.textContent = e.message; }
+        }), h('div', { class: 'help', 'data-follow-state': '' }, state), msg)));
+  }
   function renderAgent() {
     const a = data.link.agent || {};
     return [h('div', { class: 'card' }, h('h3', null, `This Mac is the ${a.campusName || a.campus} campus`),
@@ -879,6 +918,7 @@
         h('div', { class: 'ctl' }, h('div', null, h('a', { class: 'btn small primary', href: a.hub + '/settings', target: '_blank', rel: 'noopener' }, 'Open the main campus’s Settings')),
           h('span', { class: 'help' }, a.hub))),
       h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Link'), h('div', { class: 'ctl' }, agentStatus()))),
+    followCard(),
     h('div', { class: 'card' }, h('h3', null, 'Leave the campus link'),
       h('div', { class: 'card-help' }, 'This Mac goes back to its own settings (the ones it had before joining).'),
       h('div', null, h('button', { type: 'button', class: 'btn small danger', onclick: async () => {

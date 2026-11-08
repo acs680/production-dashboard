@@ -255,12 +255,24 @@ const clients = new Set();
 const latest = {};       // last payload per event, sent to new clients on connect
 const lastKey = {};      // dedupe key per event
 
-function publish(event, data, key = JSON.stringify(data)) {
+// Campus link: the main campus also sends some events to the other campuses (feedSink). A campus that
+// follows the main campus's order of service keeps its own "pco"/"live" aside (ownLatest) and shows the main one.
+let feedSink = null, followOn = false;
+const ownLatest = {};
+const FEED_EVENTS = new Set(['pp', 'live', 'pco', 'prodcom']);
+function publish(event, data, key = JSON.stringify(data), fromMain = false) {
+  if ((event === 'pco' || event === 'live') && !fromMain) {
+    ownLatest[event] = data;
+    if (followOn) { if (event === 'pco') publish('pco', followedPco(), undefined, true); return; }   // keep this campus's team, mics, times
+  }
   if (lastKey[event] === key) return;
   lastKey[event] = key;
   latest[event] = data;
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) if (!res.only || res.only.has(event)) res.write(msg);
+  if (feedSink && !fromMain && FEED_EVENTS.has(event)) {
+    try { feedSink(event, event === 'prodcom' ? { ...data, entries: (data.entries || []).slice(-30) } : data); } catch { /* never break the TVs */ }
+  }
 }
 
 setInterval(() => {
@@ -1057,6 +1069,8 @@ const VIEW_BASE = {
   alerts: ['*'],                // keyword alerts this page shows: ["*"] = all, [] = none, or names
   chat: false, chatChannels: ['*'], chatLines: null,   // chat: false | "panel" | "strip"
   chatCompose: false,           // true: people can also send messages from this page (needs a keyboard)
+  // Main campus strip (only at the other campuses): the main campus's clocks, NOW / NEXT and ProdCom, delayed
+  mainFeed: false, mainTimers: [], mainNowNext: true, mainProdcomChannels: [],
 };
 const VIEW_DEFAULTS = {
   // "/" keeps using the older settings, so existing TVs look the same
@@ -1449,7 +1463,8 @@ if (DEMO) {
                                                           { name: 'Video', color: 'purple' }, { name: 'Lighting', color: 'amber' }],
     positions: (userCfg.chat && userCfg.chat.positions) || ['Producer', 'FOH', 'Monitors', 'Director', 'Camera 1', 'Lighting', 'ProPresenter'] };
 }
-const chat = require('./chat')({ root: ROOT, cfg, publish });
+const chat = require('./chat')({ root: ROOT, cfg, publish, campusName: thisCampus ? thisCampus.name : '',
+  onShared: m => { if (linkHub) linkHub.shareChat(m); else if (linkAgent) linkAgent.sendChat(m); } });
 if (DEMO) {
   const say = [['All Crew', 'Rachel', 'Producer', 'Two minutes to walk-in. Everyone in position?'],
     ['Audio', 'Dave', 'FOH', 'Hannah, your wedge is up 3 dB'], ['Video', 'Rachel', 'Director', 'Cam 3, hold tight on the keys solo'],
@@ -1467,7 +1482,63 @@ if (DEMO) {
 
 // ---------------------------------------------------------------- campus link
 const Link = require('./link');
-const linkHub = LINK ? null : Link.createHub({ readUserCfg: () => readConfig(fs.readFileSync(cfgPath, 'utf8')) });
+const linkHub = LINK ? null : Link.createHub({
+  readUserCfg: () => readConfig(fs.readFileSync(cfgPath, 'utf8')),
+  sharedChat: () => chat.sharedRecent(),
+  // A shared-channel message from another campus: keep it here and pass it on to every campus
+  onCampusChat: (m, campus) => {
+    if (!m || !chat.isShared(m.channel)) return false;
+    const msg = { ...m, campus: m.campus || campus.name || campus.id };
+    if (chat.addExternal(msg)) linkHub.shareChat(msg);
+    return true;
+  },
+});
+if (linkHub && thisCampus) {
+  feedSink = linkHub.record;
+  const histFile = path.join(ROOT, 'feed-history.json');
+  linkHub.loadHistory(histFile);
+  process.on('exit', () => linkHub.saveHistory(histFile));
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
+}
+
+// ---------------------------------------------------------------- main campus feed (at the other campuses)
+// The main campus's clocks, Live item and ProdCom arrive here and are shown after this campus's delay.
+// "order": "own" = this campus runs its own plan and Services Live (default); "main" = follow the main
+// campus's order of service and Live item (delayed). If the feed drops, it goes back to its own.
+const hubCampus = LINK ? campusList.find(c => c.id === cfg.hubCampus) || null : null;
+const followCfg = (thisCampus && thisCampus.follow) || {};
+const follow = {
+  order: (LINK && ['own', 'main'].includes(LINK.order)) ? LINK.order : followCfg.order === 'main' ? 'main' : 'own',
+  orderFromHub: followCfg.order === 'main' ? 'main' : 'own',
+  delaySeconds: Math.max(0, Math.min(900, Number(followCfg.delaySeconds ?? 300) || 0)),
+};
+const main = { pp: null, live: null, pco: null, prodcom: null, connected: false, lastRecv: 0, lostAt: 0 };
+const FALLBACK_AFTER_MS = 30e3;   // a short blip in the link doesn't flip the order of service back and forth
+function mainStatus() {
+  publish('mainstatus', { name: hubCampus ? hubCampus.name : 'Main campus', delaySeconds: follow.delaySeconds,
+    connected: main.connected, following: followOn, order: follow.order, hasData: !!(main.pp || main.live) });
+}
+function followedPco() {
+  const o = ownLatest.pco && ownLatest.pco.ok ? ownLatest.pco : {};
+  const m = main.pco || {};
+  return { serviceTimes: m.serviceTimes, planTimes: m.planTimes, ...o, ok: true, plan: m.plan, items: m.items || [], followMain: true };
+}
+function applyFollow(changed) {
+  const want = !!(LINK && follow.order === 'main' && main.pco && (main.connected || Date.now() - main.lostAt < FALLBACK_AFTER_MS));
+  if (want !== followOn) {
+    followOn = want;
+    console.log(want ? `Order of service: following ${hubCampus ? hubCampus.name : 'the main campus'} (${Math.round(follow.delaySeconds / 60 * 10) / 10} min delay)`
+                     : `Order of service: using ${thisCampus ? thisCampus.name : 'this campus'}'s own plan`);
+    if (want) { publish('pco', followedPco(), undefined, true); if (main.live) publish('live', main.live, undefined, true); }
+    else { if (ownLatest.pco) publish('pco', ownLatest.pco, undefined, true); if (ownLatest.live) publish('live', ownLatest.live, undefined, true); }
+    mainStatus();
+    return;
+  }
+  if (followOn && changed === 'pco') publish('pco', followedPco(), undefined, true);
+  if (followOn && changed === 'live' && main.live) publish('live', main.live, undefined, true);
+}
+if (LINK) setInterval(() => applyFollow(), 5e3);
+
 let linkAgent = null;
 const restartWorker = why => {
   console.log(`Settings: ${why}. Restarting the dashboard...`);
@@ -1505,8 +1576,11 @@ const admin = require('./admin')({
   link: {
     hub: linkHub,
     agent: () => LINK ? { hub: LINK.hub, campus: LINK.campus, campusName: thisCampus ? thisCampus.name : LINK.campus,
+                          follow: { order: follow.order, override: LINK.order || '', orderFromHub: follow.orderFromHub, delaySeconds: follow.delaySeconds,
+                                    following: followOn, feedConnected: main.connected, hubName: hubCampus ? hubCampus.name : 'the main campus' },
                           cachedAt: linkCache ? linkCache.at : null, ...(linkAgent ? linkAgent.state : {}) } : null,
     tryJoin: code => Link.tryJoin(code, fetchWithTimeout),
+    setOrder: o => { LINK.order = o; follow.order = ['own', 'main'].includes(o) ? o : follow.orderFromHub; applyFollow(); mainStatus(); },
     cachePath: linkCachePath,
   },
 });
@@ -1518,6 +1592,20 @@ if (LINK) {
     restart: restartWorker,
     runTest: (what, c) => admin.test(what, c),
     collectSpl: compactSpl,
+    feed: {
+      delayMs: () => follow.delaySeconds * 1000,
+      deliver: (e, d) => {
+        main[e] = d; main.lastRecv = Date.now();
+        if (e === 'pp') publish('mainpp', d);
+        else if (e === 'live') publish('mainlive', d);
+        else if (e === 'pco') publish('mainpco', { plan: d.plan || null, items: d.items || [], ok: !!d.ok });
+        else if (e === 'prodcom') publish('mainprodcom', { connected: !!d.connected, channels: d.channels || [], entries: d.entries || [] });
+        if (e === 'pco' || e === 'live') applyFollow(e);
+        if (e === 'pp' || e === 'live') mainStatus();
+      },
+      status: up => { main.connected = up; if (up) main.lastRecv = Date.now(); else main.lostAt = Date.now(); applyFollow(); mainStatus(); },
+      chat: m => chat.addExternal(m),
+    },
     collect: async () => {
       if (!audioListCache || Date.now() - audioListAt > 5 * 60e3) {
         try { audioListCache = parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')); } catch { audioListCache = []; }
@@ -1575,6 +1663,7 @@ const server = http.createServer(async (req, res) => {
       micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '',
       campus: thisCampus ? { id: thisCampus.id, name: thisCampus.name } : null,
       campuses: campusList.map(c => ({ id: c.id, name: c.name })),
+      mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30,
       chatEnabled: !!(cfg.chat && cfg.chat.enabled) }));
@@ -1728,7 +1817,7 @@ if (ARGS.includes('--list-service-types')) {
   server.listen(cfg.port, () => {
     console.log(`Dashboard running: http://localhost:${cfg.port}  (open http://<this-computer's-IP>:${cfg.port} on each TV)`);
     if (thisCampus) console.log(`Campus: ${thisCampus.name} (one of ${campusList.map(c => c.name).join(', ')})`);
-    if (LINK) { console.log(`Campus link: settings come from ${LINK.hub}`); linkAgent.start(); }
+    if (LINK) { console.log(`Campus link: settings come from ${LINK.hub}`); linkAgent.start(); mainStatus(); }
     if (DEMO) { console.log('DEMO MODE: showing sample data'); startDemo(); return; }
     pollPP();
     startShure();

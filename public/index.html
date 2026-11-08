@@ -22,6 +22,13 @@
 
   <section id="timers" class="timers"></section>
 
+  <section id="mainRow" class="main-row hidden">
+    <div class="main-side"><div id="mainName" class="main-name">Main campus</div><div id="mainDelay" class="main-delay"></div></div>
+    <div id="mainTimers" class="main-timers"></div>
+    <div id="mainNowNext" class="main-nn"></div>
+    <div id="mainTx" class="main-tx hidden"></div>
+  </section>
+
   <section id="splRow" class="spl-row hidden">
     <div class="spl-side"><div class="spl-name">SPL</div><div id="splStatus" class="spl-status"></div></div>
     <div id="splBoxes" class="spl-boxes"></div>
@@ -29,7 +36,7 @@
 
   <main class="grid">
     <section class="panel oos">
-      <h2>Order of Service <span id="liveBadge" class="badge hidden">LIVE</span></h2>
+      <h2>Order of Service <span id="liveBadge" class="badge hidden">LIVE</span> <span id="followBadge" class="badge follow hidden"></span></h2>
       <div class="scroll" id="itemsWrap"><ol id="items" class="items"></ol></div>
     </section>
     <section class="panel camnotes hidden" id="camPanel">

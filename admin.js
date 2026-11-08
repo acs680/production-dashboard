@@ -133,6 +133,9 @@ module.exports = function createAdmin(ctx) {
         else if (ids.has(cp.id)) errs.push({ path: `campuses.${i}`, message: `two campuses use the id "${cp.id}"` });
         else ids.add(cp.id);
         if (!cp || !String(cp.name || '').trim()) errs.push({ path: `campuses.${i}`, message: 'every campus needs a name' });
+        const f = cp && cp.follow;
+        if (f && f.delaySeconds != null && (typeof f.delaySeconds !== 'number' || f.delaySeconds < 0 || f.delaySeconds > 900))
+          errs.push({ path: `campuses.${i}.follow`, message: `${cp.name || cp.id}: the delay must be from 0 to 15 minutes` });
         // check this campus's equipment settings the same way as a single campus
         const merged = { ...c };
         for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'spl']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
@@ -390,6 +393,17 @@ module.exports = function createAdmin(ctx) {
         fs.writeFileSync(ctx.link.cachePath, JSON.stringify({ hub: j.hub, campus: j.campus, version: j.version, at: Date.now(), config: j.config }, null, 2));
         ctx.requestRestart(`joined ${j.hub} as ${j.name}`);
         return json(res, 200, { ok: true, name: j.name, hub: j.hub }), true;
+      }
+      if (route === 'link-order' && req.method === 'POST') {
+        // A campus's own choice for today: follow the main campus's order of service, run its own, or use the main campus's setting
+        const { order } = await body(req);
+        const o = ['own', 'main'].includes(order) ? order : '';
+        const u = readUserCfg();
+        if (!u.link || !ctx.link.agent()) return json(res, 400, { error: 'This computer isn\'t linked to a main campus' }), true;
+        if (o) u.link.order = o; else delete u.link.order;
+        writeUserCfg(u);
+        ctx.link.setOrder(o);
+        return json(res, 200, { ok: true, agent: ctx.link.agent() }), true;
       }
       if (route === 'link-leave' && req.method === 'POST') {
         const u = readUserCfg();

@@ -25,12 +25,12 @@
   function now() { return Date.now() + clockOffset; }   // server-corrected time
 
   // ------------------------------------------------------------ timers
-  function displaySeconds(t) {
+  function displaySeconds(t, recv) {
     if (t.seconds == null) return null;
     var running = t.state === 'running' || t.state === 'overrunning';
     if (!running) return t.seconds;
     // Keep ticking locally between updates so wifi hiccups don't freeze the clock
-    var e = Math.min(Math.floor((performance.now() - ppRecv) / 1000), 60);
+    var e = Math.min(Math.floor((performance.now() - (recv == null ? ppRecv : recv)) / 1000), 60);
     if (t.type === 'elapsed') return t.seconds + e;
     var v = t.seconds - e;
     return (!t.allowsOverrun && v < 0) ? 0 : v;
@@ -108,6 +108,71 @@
     }
   }
 
+  // ------------------------------------------------------------ main campus strip
+  // At the other campuses: the main campus's clocks, NOW / NEXT and latest ProdCom line, already delayed by the server
+  var mainOffAt = 0, mainPP = null, mainRecv = 0, mainLive = null, mainPco = null, mainPC = null, mainSt = null, mainSig = '';
+  function mainVisible() { return !!(cfg.mainCampus && V().mainFeed && QS.main !== '0'); }
+  function pickNames(list, want) {
+    want = lowerList(want || []);
+    if (!want.length) return [];
+    if (want.indexOf('*') >= 0) return list;
+    var out = [];
+    want.forEach(function (w) { list.forEach(function (x) { if (key(x.name) === w) out.push(x); }); });
+    return out;
+  }
+  function renderMain() {
+    var row = $('mainRow');
+    if (!mainVisible()) { toggleClass(row, 'hidden', true); return; }
+    toggleClass(row, 'hidden', false);
+    var st = mainSt || {}, name = st.name || (cfg.mainCampus && cfg.mainCampus.name) || 'Main campus';
+    var mins = Math.round((st.delaySeconds || 0) / 6) / 10;
+    var off = mainSt && !mainSt.connected;
+    if (!off) mainOffAt = 0; else if (!mainOffAt) mainOffAt = Date.now();
+    var longOff = off && Date.now() - mainOffAt > 30000;   // brief blips: the delayed feed keeps playing from what's buffered
+    toggleClass(row, 'offline', !!longOff);
+    $('mainName').textContent = name;
+    $('mainDelay').textContent = longOff ? 'Feed offline' : off ? 'Reconnecting\u2026' : (mainSt && !mainSt.hasData ? 'Starting…' : (mins ? mins + ' min delay' : 'Live'));
+    // Timers
+    var timers = mainPP && mainPP.connected ? pickNames(mainPP.timers || [], V().mainTimers) : [];
+    var sig = timers.map(function (t) { return t.name; }).join('|');
+    if (sig !== mainSig) {
+      mainSig = sig;
+      $('mainTimers').innerHTML = timers.map(function (t) { return '<div class="main-timer"><div class="label">' + esc(t.name) + '</div><div class="value">--:--</div></div>'; }).join('');
+    }
+    var cards = $('mainTimers').querySelectorAll('.main-timer');
+    for (var i = 0; i < timers.length && i < cards.length; i++) {
+      var t = timers[i], s = displaySeconds(t, mainRecv);
+      var cls = 'main-timer ' + (t.state === 'overrunning' ? 'running' : t.state || '');
+      if (t.type !== 'elapsed' && s != null && s < 0) cls += ' over';
+      else if (t.type !== 'elapsed' && s != null && s <= cfg.warnSeconds && t.state === 'running') cls += ' warn';
+      if (cards[i].className !== cls) cards[i].className = cls;
+      var txt = fmt(s);
+      if (cards[i].lastChild.textContent !== txt) cards[i].lastChild.textContent = txt;
+    }
+    // NOW / NEXT
+    var nn = '';
+    if (V().mainNowNext !== false && mainPco && mainPco.items) {
+      var items = mainPco.items, cur = mainLive && mainLive.currentItemId, ci = -1, ni = -1, k;
+      for (k = 0; k < items.length; k++) if (items[k].id === cur) ci = k;
+      if (ci >= 0) for (k = ci + 1; k < items.length; k++) if (items[k].type !== 'header') { ni = k; break; }
+      nn = ci >= 0 ? '<div class="n"><b>NOW</b>' + esc(items[ci].title) + '</div>' + (ni >= 0 ? '<div class="x"><b>NEXT</b>' + esc(items[ni].title) + '</div>' : '')
+                   : '<div class="x">' + esc(name) + ' isn’t live in Services Live' + '</div>';
+    }
+    if ($('mainNowNext').innerHTML !== nn) $('mainNowNext').innerHTML = nn;
+    toggleClass($('mainNowNext'), 'hidden', !nn);
+    // Latest ProdCom line from the chosen channels
+    var tx = '', want = lowerList(V().mainProdcomChannels || []);
+    if (want.length && mainPC && mainPC.entries) {
+      var chans = {};
+      (mainPC.channels || []).forEach(function (c) { chans[c.id] = c.name; });
+      var list = mainPC.entries.filter(function (e) { var n = e.channel || chans[e.channelId] || ''; return want.indexOf('*') >= 0 || want.indexOf(key(n)) >= 0; });
+      var last = list[list.length - 1];
+      if (last) tx = '<span><i>' + esc(last.channel || chans[last.channelId] || '') + '</i>' + esc(last.translated || last.text) + '</span>';
+    }
+    if ($('mainTx').innerHTML !== tx) $('mainTx').innerHTML = tx;
+    toggleClass($('mainTx'), 'hidden', !tx);
+  }
+
   // ------------------------------------------------------------ clock
   function renderClock() {
     var d = new Date(now());
@@ -125,6 +190,9 @@
     for (i = 0; i < pco.items.length; i++) if (pco.items[i].id === cur) curIdx = i;
     if (curIdx >= 0) for (i = curIdx + 1; i < pco.items.length; i++) if (pco.items[i].type !== 'header') { nextIdx = i; break; }
     $('liveBadge').className = curIdx >= 0 ? 'badge' : 'badge hidden';
+    var fb = $('followBadge');
+    if (pco.followMain && cfg.mainCampus) { fb.textContent = 'FOLLOWING ' + String(cfg.mainCampus.name).toUpperCase(); fb.className = 'badge follow'; }
+    else fb.className = 'badge follow hidden';
 
     el.innerHTML = pco.items.map(function (it, idx) {
       if (it.type === 'header') return '<li class="header"><span class="t">' + esc(it.title) + '</span></li>';
@@ -534,7 +602,8 @@
       return '<div class="chat-line' + (m.urgent ? ' urgent' : '') + (n - m.at < 20000 ? ' fresh' : '') + '">' +
         '<span class="chat-time">' + hh + ':' + pad(d.getMinutes()) + '</span>' +
         (oneChannel ? '' : '<span class="chat-ch" style="color:' + c + ';border-color:' + c + '">' + esc(m.channel) + '</span>') +
-        '<span class="chat-body"><span class="chat-who">' + esc(m.name) + (m.position ? ' <i>' + esc(m.position) + '</i>' : '') + '</span>' +
+        '<span class="chat-body"><span class="chat-who">' + esc(m.name) + (m.position ? ' <i>' + esc(m.position) + '</i>' : '') +
+        (m.campus && !(cfg.campus && cfg.campus.name === m.campus) ? ' <i class="chat-campus">' + esc(m.campus) + '</i>' : '') + '</span>' +
         '<span class="chat-text">' + (m.urgent ? '<b class="chat-urgent">URGENT</b> ' : '') + esc(m.text) + '</span></span></div>';
     }).join('') : '<div class="empty-note">No messages yet. Post from /chat on a phone or laptop.</div>';
     var h2 = document.querySelector('#chatPanel h2');
@@ -836,6 +905,14 @@
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); renderAlerts(); }
   function onSpl(d) { spl = d; renderSpl(); }
+  function onMain(kind, d) {
+    if (kind === 'pp') { mainPP = d; mainRecv = performance.now(); }
+    else if (kind === 'live') mainLive = d;
+    else if (kind === 'pco') mainPco = d;
+    else if (kind === 'pc') mainPC = d;
+    else if (kind === 'st') mainSt = d;
+    renderMain();
+  }
   function onChat(d) { chat = d; renderChat(); renderCompose(); renderAlerts(); }
 
   function connect() {
@@ -849,6 +926,11 @@
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
       es.addEventListener('spl', function (e) { onSpl(JSON.parse(e.data)); });
       es.addEventListener('chat', function (e) { onChat(JSON.parse(e.data)); });
+      es.addEventListener('mainpp', function (e) { onMain('pp', JSON.parse(e.data)); });
+      es.addEventListener('mainlive', function (e) { onMain('live', JSON.parse(e.data)); });
+      es.addEventListener('mainpco', function (e) { onMain('pco', JSON.parse(e.data)); });
+      es.addEventListener('mainprodcom', function (e) { onMain('pc', JSON.parse(e.data)); });
+      es.addEventListener('mainstatus', function (e) { onMain('st', JSON.parse(e.data)); });
     } else {
       // Very old browsers: poll instead
       var lastPP = '', lastPCO = '', lastLive = '', lastShure = '', lastPC = '', lastSpl = '', lastChat = '';
@@ -865,6 +947,8 @@
           var f = JSON.stringify(s.prodcom); if (s.prodcom && f !== lastPC) { lastPC = f; onProdcom(s.prodcom); }
           var g = JSON.stringify(s.spl); if (s.spl && g !== lastSpl) { lastSpl = g; onSpl(s.spl); }
           var hc = JSON.stringify(s.chat); if (s.chat && hc !== lastChat) { lastChat = hc; onChat(s.chat); }
+          if (s.mainpp) onMain('pp', s.mainpp); if (s.mainlive) mainLive = s.mainlive; if (s.mainpco) mainPco = s.mainpco;
+          if (s.mainprodcom) mainPC = s.mainprodcom; if (s.mainstatus) mainSt = s.mainstatus;
         };
         x.send();
       }, 500);
@@ -873,7 +957,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); };
   x.send();
 
   connect();
@@ -881,7 +965,7 @@
   autoScroll($('teamsWrap'));
   autoScroll($('camWrap'));
   autoScroll($('micsWrap'));
-  setInterval(function () { renderClock(); renderTimers(); renderStatus(); }, 200);
+  setInterval(function () { renderClock(); renderTimers(); renderStatus(); renderMain(); }, 200);
   applyLayout(); renderClock(); renderTimers(); renderItems();
 
   // The dashboard is a fixed, full-screen layout: undo any scroll the browser makes (e.g. when a chat box gets focus)

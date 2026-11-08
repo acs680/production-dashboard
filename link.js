@@ -82,6 +82,40 @@ function createHub(ctx) {
       req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); } });
     });
   }
+  // ---- main-campus feed: clocks, order of service, Live and ProdCom, with 20 minutes of history so a
+  // campus that (re)connects can replay what it missed and keep its delay
+  const HISTORY_MS = 20 * 60e3;
+  const history = { pp: [], live: [], prodcom: [] };
+  let latestPco = null;
+  const feedClients = new Set();
+  const feedSend = (res, item) => res.write(`data: ${JSON.stringify(item)}\n\n`);
+  function record(e, d) {
+    const item = { e, at: Date.now(), d };
+    if (e === 'pco') latestPco = item;
+    else if (history[e]) {
+      const h = history[e];
+      h.push(item);
+      while (h.length > 1 && h[1].at < item.at - HISTORY_MS) h.shift();
+    } else return;
+    for (const res of feedClients) feedSend(res, item);
+  }
+  // Kept across the restart that follows a settings save, so delayed campuses don't lose minutes of the feed
+  function saveHistory(file) {
+    try { fs.writeFileSync(file, JSON.stringify({ at: Date.now(), history, latestPco })); } catch { /* not important */ }
+  }
+  function loadHistory(file) {
+    try {
+      const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!j || Date.now() - j.at > HISTORY_MS) return;
+      for (const k of Object.keys(history)) if (Array.isArray(j.history && j.history[k])) history[k] = j.history[k].filter(x => x && x.at > Date.now() - HISTORY_MS);
+      if (j.latestPco) latestPco = j.latestPco;
+    } catch { /* none saved */ }
+  }
+  function shareChat(m) {
+    const item = { e: 'chat', at: Date.now(), d: m };
+    for (const res of feedClients) feedSend(res, item);
+  }
+
   const isLive = id => Date.now() - (liveWanted[id] || 0) < 15e3;
   function wake(id, extra) {
     const set = waiters.get(id);
@@ -113,6 +147,30 @@ function createHub(ctx) {
         if (!waiters.has(id)) waiters.set(id, new Set());
         waiters.get(id).add(w);
         res.on('close', () => { clearTimeout(w.timer); waiters.get(id).delete(w); });
+        return true;
+      }
+      if (route === 'feed' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+        const since = Number(url.searchParams.get('since')) || Date.now();
+        if (latestPco) feedSend(res, latestPco);
+        for (const h of Object.values(history)) {
+          // Everything from "since" on, plus the state just before it (unless that's too old to mean anything)
+          const i = h.findIndex(x => x.at >= since);
+          const before = (i < 0 ? h[h.length - 1] : h[i - 1]) || null;
+          if (before && before.at >= since - 60e3) feedSend(res, before);
+          if (i >= 0) for (const item of h.slice(i)) feedSend(res, item);
+        }
+        for (const m of (ctx.sharedChat ? ctx.sharedChat() : [])) feedSend(res, { e: 'chat', at: m.at, d: m });
+        res.write(': ready\n\n');
+        feedClients.add(res);
+        const ping = setInterval(() => res.write(': ping\n\n'), 15e3);
+        res.on('close', () => { clearInterval(ping); feedClients.delete(res); });
+        return true;
+      }
+      if (route === 'chat' && req.method === 'POST') {
+        const b = await body(req);
+        const ok = ctx.onCampusChat ? ctx.onCampusChat(b.message, who.campus) : false;
+        json(res, ok ? 200 : 400, ok ? { ok: true } : { error: 'Not a shared channel' });
         return true;
       }
       if (route === 'status' && req.method === 'POST') {
@@ -169,7 +227,7 @@ function createHub(ctx) {
     return out;
   }
   const lists = () => Object.fromEntries(Object.entries(status).map(([id, s]) => [id, s.lists || {}]));
-  return { handle, remoteTest, summary, lists, wantLive, online };
+  return { handle, remoteTest, summary, lists, wantLive, online, record, shareChat, saveHistory, loadHistory };
 }
 
 // ---------------------------------------------------------------- agent
@@ -234,12 +292,75 @@ function createAgent(ctx) {
       }
     }
   }
+  // ---- main-campus feed (Server-Sent Events from the hub), replayed after the campus's delay
+  // ctx.feed: { delayMs(), deliver(event, data, at), status(connected), chat(message) }
+  const feedState = { connected: false, lastData: 0 };
+  const queue = [];
+  const lastAt = {};
+  async function feedLoop() {
+    let wait = 2000;
+    while (true) {
+      const ctl = new AbortController();
+      let watchdog = null;
+      try {
+        const since = Date.now() - ctx.feed.delayMs() - 15e3;
+        const r = await fetch(link.hub + '/api/link/feed?since=' + since, { headers, signal: ctl.signal });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        feedState.lastData = Date.now();
+        watchdog = setInterval(() => { if (Date.now() - feedState.lastData > 45e3) ctl.abort(); }, 5e3);
+        const reader = r.body.getReader(), dec = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          feedState.lastData = Date.now();
+          if (!feedState.connected) { feedState.connected = true; ctx.feed.status(true); }
+          wait = 2000;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+            const line = chunk.split('\n').find(l => l.startsWith('data: '));
+            if (!line) continue;
+            let item; try { item = JSON.parse(line.slice(6)); } catch { continue; }
+            if (item.e === 'chat') { ctx.feed.chat(item.d); continue; }
+            if (item.e === 'pco') { ctx.feed.deliver('pco', item.d, item.at); continue; }   // the plan itself isn't delayed
+            if (lastAt[item.e] && item.at <= lastAt[item.e]) continue;                       // already have it
+            lastAt[item.e] = item.at;
+            queue.push(item);
+          }
+        }
+      } catch { /* reconnect below */ }
+      clearInterval(watchdog);
+      if (feedState.connected) { feedState.connected = false; ctx.feed.status(false); }
+      await new Promise(r => setTimeout(r, wait));
+      wait = Math.min(wait * 2, 10e3);
+    }
+  }
+  function releaseDue() {
+    const cutoff = Date.now() - ctx.feed.delayMs();
+    queue.sort((a, b) => a.at - b.at);
+    while (queue.length && queue[0].at <= cutoff) { const it = queue.shift(); ctx.feed.deliver(it.e, it.d, it.at); }
+    // Never hold more than 20 minutes (e.g. if the delay was shortened)
+    while (queue.length > 1 && queue[0].at < Date.now() - 20 * 60e3) queue.shift();
+  }
+  // Shared chat messages from this campus go to the hub, which passes them to the other campuses
+  const outbox = [];
+  async function flushChat() {
+    while (outbox.length) {
+      try { await call('chat', { method: 'POST', body: JSON.stringify({ message: outbox[0] }) }); outbox.shift(); }
+      catch (e) { if (/HTTP 400|Not a shared/.test(e.message)) outbox.shift(); else return; }
+    }
+  }
+  function sendChat(m) { outbox.push(m); flushChat(); }
+
   function start() {
     loop();
+    if (ctx.feed) { feedLoop(); setInterval(releaseDue, 250); setInterval(flushChat, 10e3); }
     setInterval(() => { if (state.connected && Date.now() - lastStatus > 30e3) sendStatus(true); }, 5e3);
     setInterval(() => { if (state.connected && Date.now() < liveUntil) sendStatus(false); }, 1500);
   }
-  return { start, state };
+  return { start, state, sendChat, feedState };
 }
 
 // Check a join code by fetching the settings once (used when joining from the Settings page)

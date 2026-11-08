@@ -366,3 +366,30 @@ body.chat-strip .chat-body { white-space: nowrap; overflow: hidden; text-overflo
 body.chat-panel .chat-compose input#ccText { flex-basis: 100%; order: -1; }
 .grid > .panel { min-width: 0; }
 
+
+/* Main campus strip (at the other campuses): the main campus's clocks, NOW / NEXT and ProdCom, delayed */
+.main-row { display: flex; gap: 1rem; flex: 0 0 auto; align-items: stretch; background: var(--panel); border: 1px solid #3a4a66;
+  border-radius: var(--radius); padding: 0.6rem 0.8rem; }
+.main-row.offline { opacity: 0.55; border-style: dashed; }
+.main-side { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; padding: 0 0.6rem; min-width: 9rem; }
+.main-name { font-size: 1.4rem; font-weight: 800; color: var(--next); text-transform: uppercase; letter-spacing: 0.06em; }
+.main-delay { color: var(--muted); font-size: 1.05rem; }
+.main-row.offline .main-delay { color: var(--warn); }
+.main-timers { display: flex; gap: 0.7rem; flex: 0 1 auto; min-width: 0; }
+.main-timer { background: var(--panel-2); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.35rem 0.9rem 0.45rem; min-width: 11rem; }
+.main-timer .label { font-size: 1rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.main-timer .value { font-size: 3rem; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.main-timer.stopped .value, .main-timer.complete .value { color: var(--dim); }
+.main-timer.warn .value { color: var(--warn); }
+.main-timer.over .value { color: var(--danger); }
+.main-nn { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.2rem; font-size: 1.5rem; }
+.main-nn div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.main-nn b { display: inline-block; min-width: 4.2rem; font-size: 0.8em; letter-spacing: 0.06em; }
+.main-nn .n b { color: var(--live); }
+.main-nn .x b { color: var(--next); }
+.main-nn .x { color: var(--muted); }
+.main-tx { flex: 1 1 0; min-width: 0; display: flex; align-items: center; font-size: 1.35rem; color: var(--text); border-left: 1px solid var(--line); padding-left: 1rem; }
+.main-tx span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.main-tx i { color: var(--next); font-style: normal; font-weight: 700; margin-right: 0.4rem; }
+.badge.follow { background: rgba(78, 161, 255, 0.16); color: var(--next); }
+.chat-who i.chat-campus { color: var(--next); }

@@ -76,7 +76,7 @@
     const list = $('list'), atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
     list.innerHTML = msgs.length ? msgs.map(m => {
       const d = new Date(m.at), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      return `<div class="msg${myIds.has(m.id) ? ' mine' : ''}${m.urgent ? ' urgent' : ''}"><div class="who">${esc(m.name)}${m.position ? ` <i>${esc(m.position)}</i>` : ''}<time>${t}</time></div>` +
+      return `<div class="msg${myIds.has(m.id) ? ' mine' : ''}${m.urgent ? ' urgent' : ''}"><div class="who">${esc(m.name)}${m.position ? ` <i>${esc(m.position)}</i>` : ''}${m.campus && m.campus !== conf.campus ? ` <i class="campus">${esc(m.campus)}</i>` : ''}<time>${t}</time></div>` +
              `<div class="txt">${m.urgent ? '<span class="tag">URGENT</span> ' : ''}${esc(m.text)}</div></div>`;
     }).join('') : `<div class="empty">No messages in ${esc(tab || 'this channel')} yet.</div>`;
     if (atBottom || !render.done) list.scrollTop = list.scrollHeight;

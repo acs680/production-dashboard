@@ -51,3 +51,4 @@ input:focus, select:focus { outline: 2px solid var(--accent); border-color: tran
 .urgent-toggle { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); font-size: 0.85em; white-space: nowrap; cursor: pointer; }
 .urgent-toggle input { width: auto; accent-color: var(--bad); }
 .send-err { color: var(--bad); padding: 0 16px 0.5rem; background: var(--panel); font-size: 0.9em; }
+.msg .who i.campus { color: var(--accent, #4ea1ff); }

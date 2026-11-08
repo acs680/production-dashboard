@@ -12,12 +12,12 @@ const crypto = require('crypto');
 
 const MAX_LEN = 500, MAX_KEEP = 1000, SEND_LIMIT = 6, SEND_WINDOW_MS = 15000;
 
-module.exports = function createChat({ root, cfg, publish }) {
+module.exports = function createChat({ root, cfg, publish, campusName = '', onShared = null }) {
   const file = path.join(root, 'chat-history.json');
   const c = () => cfg.chat || {};
   const key = s => String(s == null ? '' : s).trim().toLowerCase().replace(/[\s\-_.,:;'"’()\/&]+/g, '');
   const channels = () => (Array.isArray(c().channels) ? c().channels : [])
-    .map(ch => ({ name: String(ch.name || '').trim(), color: String(ch.color || 'blue') }))
+    .map(ch => ({ name: String(ch.name || '').trim(), color: String(ch.color || 'blue'), allCampuses: !!ch.allCampuses }))
     .filter(ch => ch.name);
   const keepMs = () => Math.max(1, Number(c().keepHours) || 12) * 3600e3;
 
@@ -65,6 +65,19 @@ module.exports = function createChat({ root, cfg, publish }) {
     messages.push(m);
     prune(); save(); broadcast();
   }
+  // Channels marked "All campuses" are shared through the campus link
+  const isShared = name => channels().some(ch => ch.allCampuses && key(ch.name) === key(name));
+  // A message from another campus (or passed on by the main campus): kept once, in time order
+  function addExternal(m) {
+    if (!m || !m.id || !m.text || !m.at || !isShared(m.channel) || messages.some(x => x.id === m.id)) return false;
+    const clean = { id: String(m.id).slice(0, 40), at: Number(m.at), channel: String(m.channel).slice(0, 60), name: String(m.name || '').slice(0, 40),
+                    position: String(m.position || '').slice(0, 40), text: String(m.text).slice(0, MAX_LEN), urgent: !!m.urgent, campus: String(m.campus || '').slice(0, 40) };
+    messages.push(clean);
+    messages.sort((a, b) => a.at - b.at);
+    prune(); save(); broadcast();
+    return true;
+  }
+  const sharedRecent = () => messages.filter(m => isShared(m.channel)).slice(-200);
   function clear() { messages = []; save(); broadcast(); }
 
   // ---------------------------------------------------------------- HTTP
@@ -83,7 +96,7 @@ module.exports = function createChat({ root, cfg, publish }) {
     try {
       if (route === 'config') {
         json(res, 200, { enabled: !!c().enabled, needPin: !!c().pin, channels: channels(),
-                         positions: (Array.isArray(c().positions) ? c().positions : []).map(String).filter(Boolean), maxLength: MAX_LEN });
+                         positions: (Array.isArray(c().positions) ? c().positions : []).map(String).filter(Boolean), maxLength: MAX_LEN, campus: campusName || '' });
         return true;
       }
       if (req.method !== 'POST' || req.headers['x-dashboard-chat'] !== '1') { json(res, 400, { error: 'Bad request' }); return true; }
@@ -102,7 +115,9 @@ module.exports = function createChat({ root, cfg, publish }) {
         if (!name) { json(res, 400, { error: 'Enter your name' }); return true; }
         const m = { id: crypto.randomBytes(6).toString('hex'), at: Date.now(), channel: ch.name, name,
                     position: String(b.position || '').trim().slice(0, 40), text, urgent: !!b.urgent };
+        if (campusName) m.campus = campusName;
         add(m);
+        if (onShared && ch.allCampuses) onShared(m);
         json(res, 200, { ok: true, message: m });
         return true;
       }
@@ -111,5 +126,5 @@ module.exports = function createChat({ root, cfg, publish }) {
     } catch (e) { json(res, 500, { error: e.message }); return true; }
   }
 
-  return { handle, clear, add, channels };
+  return { handle, clear, add, channels, addExternal, isShared, sharedRecent };
 };

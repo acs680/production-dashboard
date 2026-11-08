@@ -21,3 +21,4 @@ chat-history.json.tmp
 # Settings a campus Mac got from the main campus (contains secrets)
 hub-config.json
 hub-config.json.tmp
+feed-history.json

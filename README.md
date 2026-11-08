@@ -272,6 +272,31 @@ From then on:
 Only the campuses connect to Papermill, never the other way, and each campus has its own key.
 Papermill stores only a hash of each key.
 
+### The main campus on the other campuses' TVs (delayed)
+
+Each linked campus gets Papermill's ProPresenter clocks, Services Live item and ProdCom transcript,
+and plays them back after that campus's **delay** (Settings → Campuses → next to each campus; default
+5 minutes, 0–15). Papermill keeps 20 minutes of this, so a campus that restarts or loses the link for
+a moment carries on without a gap.
+
+- **Main campus strip**: under **Pages**, turn on **Main campus strip** for a page (e.g. Producer or
+  Sound). On Powell's and West's TVs that page shows a strip with Papermill's timers (pick which),
+  NOW / NEXT, and the latest line from the ProdCom channels you choose (e.g. the director). Papermill's
+  own TVs never show it. `?main=0` on a TV's address hides it for that TV.
+- **Order of service: runs its own, or follows Papermill.** Next to each campus at Papermill:
+  - **Runs its own** (the default): the campus shows its own service type's plan and its own Services
+    Live. It doesn't need Papermill for this at all, so it keeps working if the link or the internet
+    to Papermill is down.
+  - **Follow Papermill's Live, delayed**: the campus shows Papermill's order of service and moves
+    through it with Papermill's Services Live, behind by the delay. Its own team, mics and service
+    times still come from its own plan. If Papermill can't be reached for 30 seconds, it goes back to
+    its own plan by itself, and follows again when the link is back.
+  - A campus can switch this for the day on its own Settings page (**Order of service today**: use
+    Papermill's setting, run on our own, or follow Papermill). It applies straight away.
+- **Chat across campuses**: under **Crew chat**, tick **All campuses** for a channel (e.g. All Crew).
+  Messages on that channel reach every campus, labeled with the campus they came from. Other
+  channels stay at their own campus.
+
 In config.json this is a `"campuses"` list (each with `id`, `name` and its own `propresenter`,
 `pco` service types/plans, `mics`, `shure`, `prodcom`, `spl`) plus `"thisCampus": "papermill"`.
 
