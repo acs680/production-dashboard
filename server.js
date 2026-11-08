@@ -26,7 +26,7 @@ const BUILD = String(Date.now());
 // ---------------------------------------------------------------- supervisor
 // The dashboard runs in a child process. When the Settings page saves, the child exits with code 75
 // and is started again with the new settings. If it ever crashes, it is restarted after 3 seconds.
-const CLI_ONLY = ARGS.some(a => /^--(list|check|test-audio|build)/.test(a));  // includes --list-note-categories
+const CLI_ONLY = ARGS.some(a => /^--(list|check|test-audio|test-transcriber|build)/.test(a));  // includes --list-note-categories
 if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
   const { fork } = require('child_process');
   let child = null, stopping = false;
@@ -1893,6 +1893,18 @@ if (ARGS.includes('--list-service-types')) {
     console.log('');
     process.exit(0);
   }, e => { console.error('Could not listen to the device: ' + e.message + '\n'); process.exit(1); });
+} else if (ARGS.includes('--test-transcriber')) {
+  // node server.js --test-transcriber "<device>" <channel> [seconds]   e.g. --test-transcriber 2 1 30
+  const i = ARGS.indexOf('--test-transcriber');
+  const device = ARGS[i + 1] || '', channel = ARGS[i + 2] || 1, seconds = Number(ARGS[i + 3]) || 30;
+  console.log(`\nListening to device "${device || 'default'}" channel ${channel} for ${seconds} seconds. Talk into it...\n`);
+  Comms.testChannel({ root: ROOT, ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', device, channel, language: commsCfg.language, seconds, print: m => console.log(m) })
+    .then(r => {
+      console.log(`\n${r.partial} live updates, ${r.final} corrected lines, ${r.audioSeconds.toFixed(1)} s of audio received.`);
+      if (!r.audioSeconds) console.log('No audio arrived: check the device and channel (node server.js --list-audio-devices).');
+      else if (r.final && !r.partial) console.log('The engine sent corrected text but no live words.');
+      process.exit(0);
+    }, e => { console.error(e.message); process.exit(1); });
 } else if (ARGS.includes('--build-transcriber')) {
   Comms.buildHelper(ROOT).then(m => { console.log(m); return Comms.checkHelper(ROOT, commsCfg.language); })
     .then(c => { console.log(`Apple speech engine: ${c.analyzer ? 'SpeechAnalyzer (macOS 26+)' : c.legacy ? 'on-device dictation' + (c.legacyOnDevice ? '' : ' (not on-device for this language)') : 'not available'}; permission: ${c.auth}`); process.exit(0); },

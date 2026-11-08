@@ -100,7 +100,9 @@ func runAnalyzer() async throws {
     guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: want) else {
         throw NSError(domain: "transcriber", code: 1, userInfo: [NSLocalizedDescriptionKey: "Apple's speech engine doesn't support \(localeId) on this Mac"])
     }
-    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+    // .volatileResults: live words before the corrected text. .fastResults: send those live words as soon
+    // as possible (without it they can arrive at nearly the same time as the corrected text).
+    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
     if let req = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
         emit(["t": "status", "msg": "Downloading Apple's speech model for \(localeId)…"])
         try await req.downloadAndInstall()

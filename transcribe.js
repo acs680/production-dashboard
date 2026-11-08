@@ -281,4 +281,39 @@ class CommsEngine {
   }
 }
 
-module.exports = { CommsEngine, buildHelper, checkHelper, helperReady, wordRe };
+// node server.js --test-transcriber "<device>" <channel> [seconds]
+// Runs one channel through ffmpeg and the speech engine and prints exactly what the engine sends, with times.
+function testChannel({ root, ffmpegPath, device, channel, language, seconds, print }) {
+  return new Promise((resolve, reject) => {
+    if (!helperReady(root)) return reject(new Error('The speech engine isn’t built yet. Run: node server.js --build-transcriber'));
+    const { cmd, args } = helperCommand(root);
+    const h = spawn(cmd, [...args, '--locale', language || 'en-US'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const ch = Math.max(1, parseInt(channel, 10) || 1);
+    const ff = spawn(ffmpegPath || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs(device),
+      '-af', `pan=mono|c0=c${ch - 1}`, '-ar', String(RATE), '-ac', '1', '-f', 's16le', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const t0 = Date.now(), count = { partial: 0, final: 0 };
+    let audioBytes = 0, buf = '', lastPartialAt = 0, gaps = [];
+    const t = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(5) + 's';
+    ff.stdout.on('data', d => { audioBytes += d.length; if (h.stdin.writable) h.stdin.write(d); });
+    ff.stderr.on('data', d => print(`${t()}  ffmpeg: ${String(d).trim()}`));
+    ff.on('error', e => reject(new Error('ffmpeg: ' + e.message)));
+    h.stdin.on('error', () => {});
+    h.stderr.on('data', () => {});
+    h.stdout.on('data', d => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        let m; try { m = JSON.parse(line); } catch { print(`${t()}  (other) ${line}`); continue; }
+        if (m.t === 'partial') { count.partial++; lastPartialAt = Date.now(); print(`${t()}  live    #${m.seg}  ${m.text}`); }
+        else if (m.t === 'final') { count.final++; if (lastPartialAt) gaps.push((Date.now() - lastPartialAt) / 1000); print(`${t()}  FINAL   #${m.seg}  ${m.text}`); lastPartialAt = 0; }
+        else print(`${t()}  ${m.t}: ${m.engine || m.msg || ''}`);
+      }
+    });
+    const stop = () => { ff.kill(); setTimeout(() => { try { h.stdin.end(); } catch {} }, 300); };
+    setTimeout(stop, (seconds || 30) * 1000);
+    h.on('close', () => resolve({ ...count, audioSeconds: audioBytes / (RATE * 2), gaps }));
+  });
+}
+
+module.exports = { CommsEngine, buildHelper, checkHelper, helperReady, wordRe, testChannel };

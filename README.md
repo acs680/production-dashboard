@@ -400,6 +400,13 @@ then click **Build now** (or run `node server.js --build-transcriber`). The firs
 the Mac asks to allow **Speech Recognition** for the program running the dashboard (usually Terminal);
 click Allow.
 
+To see exactly what Apple's engine sends for one channel (live words and corrected lines, with times),
+stop the dashboard and run this with the device and channel from Settings (e.g. device 2, channel 1, for 30 seconds):
+
+```bash
+node server.js --test-transcriber 2 1 30
+```
+
 Everything else works the same as with ProdCom: the transcript strip and panel on pages,
 **Channels sent to the TVs**, keyword alerts, and the other campuses' main campus strip.
 
