@@ -53,7 +53,7 @@ const defaults = {
   // Each: { name, keywords: [..], when: "now" | "next" | "both", color, categories: [] (= all item note categories) }
   keywordAlerts: [],
   keywordFlashSeconds: 0,
-  keywordChatSeconds: 30,       // how long an alert set off by a chat message stays up
+  keywordChatSeconds: 30,       // how long an alert set off by a chat message or ProdCom line stays up
   // Crew chat: people post from /chat; pages choose which channels to show
   chat: {
     enabled: false,
@@ -1232,7 +1232,8 @@ function startDemo() {
     { name: 'House lights', keywords: ['dim house', 'house lights'], when: 'both', color: 'amber' },
     { name: 'Keys solo', keywords: ['solo'], when: 'next', color: 'blue' },
     { name: 'Scripture', keywords: ['colossians'], when: 'both', color: 'purple', sources: ['description'] },
-    { name: 'Pastor long', keywords: ['running', 'long'], color: 'red', sources: ['chat'], chatChannels: ['All Crew'] },
+    { name: 'Pastor long', keywords: ['running', 'long'], color: 'red', sources: ['chat'], channels: ['All Crew'] },
+    { name: 'Camera standby', keywords: ['standby camera', 'camera one'], color: 'yellow', sources: ['prodcom'], channels: ['Director'] },
   ];
   const tm = (team, list) => ({ name: team, members: list.map(([position, name, status = 'C']) => ({ position, name, status })) });
   publish('pco', {
@@ -1368,8 +1369,9 @@ function keywordAlerts() {
     color: String(a.color || 'red'),
     categories: nameList(a.categories).map(k => String(k).trim()).filter(Boolean),
     // where to look: item notes, item descriptions, chat messages (older alerts: notes only)
-    sources: (() => { const s = nameList(a.sources).map(x => String(x).toLowerCase()).filter(x => ['notes', 'description', 'chat'].includes(x)); return s.length ? s : ['notes']; })(),
-    chatChannels: nameList(a.chatChannels).map(k => String(k).trim()).filter(Boolean),
+    sources: (() => { const s = nameList(a.sources).map(x => String(x).toLowerCase()).filter(x => ['notes', 'description', 'chat', 'prodcom'].includes(x)); return s.length ? s : ['notes']; })(),
+    // chat / ProdCom channels to watch ([] = all); "chatChannels" is the older name
+    channels: [...new Set([...nameList(a.channels), ...nameList(a.chatChannels)].map(k => String(k).trim()).filter(Boolean))],
   })).filter(a => a.name && a.keywords.length);
 }
 

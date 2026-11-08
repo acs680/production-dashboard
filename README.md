@@ -172,23 +172,25 @@ Flash a colored border around the screen, with the alert's name in a banner at t
 appears in:
 - the **item notes** and/or **item description** of the item that is **NOW** or **NEXT** in Planning
   Center Services Live, or
-- a **crew chat message** (for `keywordChatSeconds`, 30 by default; the banner shows who sent it).
+- a **crew chat message** or a finished **ProdCom transcript line** (for `keywordChatSeconds`, 30 by
+  default; the banner shows who sent it, or the ProdCom channel).
 
 Set them up in Settings → Keyword alerts, or in `config.json`:
 ```json
 "keywordAlerts": [
   { "name": "Baptism", "keywords": ["baptism", "baptize"], "sources": ["notes", "description"], "when": "both", "color": "blue" },
   { "name": "Haze", "keywords": ["haze"], "when": "now", "color": "amber", "categories": ["Lighting"] },
-  { "name": "Wrap up", "keywords": ["wrap it up", "land the plane"], "sources": ["chat"], "chatChannels": ["All Crew"], "color": "red" }
+  { "name": "Wrap up", "keywords": ["wrap it up", "land the plane"], "sources": ["chat", "prodcom"], "channels": ["All Crew", "Director"], "color": "red" }
 ],
 "keywordChatSeconds": 30,
 "keywordFlashSeconds": 0
 ```
-- `sources`: any of `"notes"`, `"description"`, `"chat"` (leave it out for notes only).
+- `sources`: any of `"notes"`, `"description"`, `"chat"`, `"prodcom"` (leave it out for notes only). ProdCom lines
+  only count once ProdCom has finished recognizing them; words marked sensitive in ProdCom never reach alerts.
 - `when` (notes and descriptions): `"now"`, `"next"` or `"both"`. NOW and chat alerts flash fast; NEXT
   alerts pulse more gently.
-- `categories`: only search these item note categories. `chatChannels`: only these chat channels.
-  Leave either out for all.
+- `categories`: only search these item note categories. `channels`: only chat messages or ProdCom lines
+  from these channels (chat channel names and ProdCom channel names can be mixed). Leave either out for all.
 - `color`: red, amber, orange, yellow, green, blue, purple or white.
 - `keywordFlashSeconds`: `0` flashes the whole time; otherwise flash that long, then a steady border.
 - Each page picks which alerts it shows with `"alerts"` in its `views` section: `["*"]` = all (the
@@ -196,7 +198,7 @@ Set them up in Settings → Keyword alerts, or in `config.json`:
 
 Matching ignores capital letters and also finds the keyword inside longer words ("baptism" matches
 "baptisms"). Note and description alerts only appear while a Services Live session is running; chat
-alerts appear any time.
+and ProdCom alerts appear any time.
 
 ## 4a-3. Crew chat
 Your team sends messages from **`http://<server-IP>:8080/chat`** on a phone, tablet or laptop; the TV

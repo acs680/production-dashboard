@@ -642,7 +642,7 @@
   // ------------------------------------------------------------ keyword alerts
   // Flash a colored border with the alert's name at the top when an alert's keyword is in:
   //  - the item notes and/or item description of the NOW (or NEXT) item in Services Live, or
-  //  - a chat message from the last keywordChatSeconds (optionally only some channels).
+  //  - a chat message or finished ProdCom line from the last keywordChatSeconds (optionally only some channels).
   var ALERT_COLORS = { red: '#ff4d4f', amber: '#ffb020', orange: '#ff8a1f', yellow: '#ffd60a', green: '#34d17a',
                        blue: '#4ea1ff', purple: '#c77dff', white: '#ffffff' };
   var alertSig = '', alertSince = 0;
@@ -668,12 +668,25 @@
   // The newest matching chat message from the last keywordChatSeconds
   function chatHit(a) {
     if (!looksIn(a, 'chat') || !chat || !chat.messages) return null;
-    var since = now() - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.chatChannels);
+    var since = now() - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.channels || a.chatChannels);
     for (var i = chat.messages.length - 1; i >= 0; i--) {
       var m = chat.messages[i];
       if (m.at < since) break;
       if (chans.length && chans.indexOf(key(m.channel)) < 0) continue;
       if (hasKeyword(m.text, a)) return m;
+    }
+    return null;
+  }
+  // The newest finished ProdCom line from the last keywordChatSeconds with a keyword
+  function prodcomHit(a) {
+    if (!looksIn(a, 'prodcom') || !prodcom || !prodcom.entries) return null;
+    var since = now() - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.channels);
+    for (var i = prodcom.entries.length - 1; i >= 0; i--) {
+      var e = prodcom.entries[i], at = Date.parse(e.date);
+      if (e.inProgress) continue;                 // still being recognized
+      if (!isNaN(at) && at < since) break;
+      if (chans.length && chans.indexOf(key(e.channel)) < 0 && chans.indexOf(key(e.channelId)) < 0) continue;
+      if (hasKeyword(e.text, a)) return { id: 'pc' + e.id, name: e.channel || 'ProdCom', text: e.text, prodcom: true };
     }
     return null;
   }
@@ -685,7 +698,7 @@
     alertsForPage().forEach(function (a) {
       if (ci >= 0 && a.when !== 'next' && noteHits(items[ci], a)) active.push({ a: a, when: 'now', item: items[ci] });
       else if (ci >= 0 && a.when !== 'now' && ni >= 0 && noteHits(items[ni], a)) active.push({ a: a, when: 'next', item: items[ni] });
-      else { var m = chatHit(a); if (m) active.push({ a: a, when: 'chat', msg: m }); }
+      else { var m = chatHit(a) || prodcomHit(a); if (m) active.push({ a: a, when: 'chat', msg: m }); }
     });
     active.sort(function (x, y) { return (x.when === 'next') - (y.when === 'next'); });   // NOW and chat first, then NEXT
     var sig = active.map(function (x) { return x.a.name + x.when + (x.item ? x.item.id : x.msg.id); }).join('|');
@@ -701,7 +714,7 @@
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next');
     banner.innerHTML = active.map(function (x) {
       var sub = x.when === 'chat'
-        ? 'Chat \u00b7 ' + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
+        ? (x.msg.prodcom ? 'ProdCom \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
     }).join('<span class="al-sep"></span>');
@@ -819,7 +832,7 @@
   function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); }
   function onLive(d) { live = d; renderItems(); renderAlerts(); }
   function onShure(d) { shure = d; renderMics(); }
-  function onProdcom(d) { prodcom = d; renderTranscript(); }
+  function onProdcom(d) { prodcom = d; renderTranscript(); renderAlerts(); }
   function onSpl(d) { spl = d; renderSpl(); }
   function onChat(d) { chat = d; renderChat(); renderCompose(); renderAlerts(); }
 

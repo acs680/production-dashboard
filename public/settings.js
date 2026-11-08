@@ -247,6 +247,16 @@
     if (list.length) box.append(h('div', { class: 'rows-head', style: `grid-template-columns:${tpl}` }, cols.map(c => h('span', null, c.label)), h('span')));
     list.forEach((r, i) => {
       const cells = cols.map(c => {
+        if (c.type === 'checks') {
+          const val = Array.isArray(r[c.key]) ? r[c.key] : [];
+          return h('span', { class: 'checks' }, c.options.map(([v, l]) => h('label', null,
+            h('input', { type: 'checkbox', checked: val.includes(v), onchange: e => {
+              const now = (Array.isArray(r[c.key]) ? r[c.key] : []).filter(x => x !== v);
+              if (e.target.checked) now.push(v);
+              r[c.key] = c.options.map(o => o[0]).filter(x => now.includes(x));
+              onChange(list, true);
+            } }), ' ' + l)));
+        }
         if (c.type === 'select') return h('select', { onchange: e => { r[c.key] = c.options[e.target.selectedIndex][0]; onChange(list, true); } },
           c.options.map(([v, l]) => h('option', { selected: String(v) === String(r[c.key]) ? true : null }, l)));
         const disabled = c.enabled && !c.enabled(r);
@@ -304,7 +314,7 @@
     if (f.showIf && !f.showIf()) return null;
     if (f.path) FIELD_LABELS[f.path.replace(/^views\.[^.]+\./, 'views.*.')] = FIELD_LABELS[f.path] = f.label;
     const err = f.path && errors.find(e => e.path === f.path || e.path.startsWith(f.path + '.'));
-    return h('div', { class: 'row' + (f.advanced ? ' adv-only' : '') },
+    return h('div', { class: 'row' + (f.advanced ? ' adv-only' : '') + (f.wide ? ' wide' : '') },
       h('div', { class: 'lbl' }, f.label, f.help ? h('div', { class: 'help' }, f.help) : null),
       h('div', { class: 'ctl' }, f.render(), err ? h('div', { class: 'field-err' }, err.message) : null));
   }
@@ -420,34 +430,35 @@
           const list = clone(get('spl.boxes') || []);
           return rows(list, boxCols(), (l, rr) => { set('spl.boxes', cleanBoxes(l)); if (rr) render(); },
             { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
-        })),
+        }, { wide: true })),
     ] },
-    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the notes or description of the item that is NOW or NEXT in Services Live, or in a crew chat message.', render: () => [
-      card('Alerts', 'Each page chooses which alerts it shows (under Pages). Alerts only appear while a Services Live session is running.',
-        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages set the alert off as they arrive. Note categories / Chat channels: blank = all.', () => {
-          const SRC = [['notes', 'Item notes'], ['description', 'Item descriptions'], ['notes,description', 'Notes + descriptions'],
-                       ['chat', 'Chat messages'], ['notes,chat', 'Notes + chat'], ['description,chat', 'Descriptions + chat'], ['notes,description,chat', 'Everything']];
-          const srcKey = s => { const o = ['notes', 'description', 'chat'].filter(x => (s || ['notes']).includes(x)); return (o.length ? o : ['notes']).join(','); };
+    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the notes or description of the item that is NOW or NEXT in Services Live, in a crew chat message, or in the ProdCom transcript.', render: () => [
+      card('Alerts', 'Each page chooses which alerts it shows (under Pages). Note and description alerts appear while a Services Live session is running; chat and ProdCom alerts appear any time.',
+        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished ProdCom lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or ProdCom line matches when its channel is listed.', () => {
+          const SRC = [['notes', 'Notes'], ['description', 'Description'], ['chat', 'Chat'], ['prodcom', 'ProdCom']];
           const list = tagsUi.alertRows || (tagsUi.alertRows = (get('keywordAlerts') || []).map(a => ({
-            name: a.name || '', keywords: (a.keywords || []).join(', '), sources: srcKey(a.sources), when: a.when || 'both', color: a.color || 'red',
-            categories: (a.categories || []).join(', '), chatChannels: (a.chatChannels || []).join(', ') })));
+            name: a.name || '', keywords: (a.keywords || []).join(', '),
+            sources: SRC.map(x => x[0]).filter(x => (a.sources && a.sources.length ? a.sources : ['notes']).includes(x)),
+            when: a.when || 'both', color: a.color || 'red', categories: (a.categories || []).join(', '),
+            channels: [...new Set([...(a.channels || []), ...(a.chatChannels || [])])].join(', ') })));
+          const feed = r => r.sources.includes('chat') || r.sources.includes('prodcom');
           const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
           return rows(list, [
             { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. Baptism' },
             { key: 'keywords', label: 'Keywords', width: '1.4fr', placeholder: 'baptism, baptize' },
-            { key: 'sources', label: 'Look in', type: 'select', width: '1.2fr', options: SRC },
-            { key: 'when', label: 'When', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']],
-              enabled: r => r.sources !== 'chat' },
+            { key: 'sources', label: 'Look in', type: 'checks', width: '1.5fr', options: SRC },
+            { key: 'when', label: 'When (notes / description)', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']] },
             { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: [['red', 'Red'], ['amber', 'Amber'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['white', 'White']] },
             { key: 'categories', label: 'Note categories', width: '1fr', placeholder: 'All', suggest: opts.itemNoteCategories, enabled: r => r.sources.includes('notes') },
-            { key: 'chatChannels', label: 'Chat channels', width: '1fr', placeholder: 'All', suggest: (get('chat.channels') || []).map(c => c.name), enabled: r => r.sources.includes('chat') },
+            { key: 'channels', label: 'Chat / ProdCom channels', width: '1fr', placeholder: 'All', enabled: feed,
+              suggest: [...(get('chat.channels') || []).map(c => c.name), ...(opts.prodcomChannels || [])] },
           ], (l, rr) => {
-            set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), sources: String(r.sources || 'notes').split(','), when: r.when, color: r.color,
-                                              categories: split(r.categories), chatChannels: split(r.chatChannels) })));
+            set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), sources: r.sources.length ? r.sources : ['notes'], when: r.when, color: r.color,
+                                              categories: split(r.categories), channels: split(r.channels) })));
             if (rr) render();
-          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: 'notes', when: 'both', color: 'red', categories: '', chatChannels: '' } });
-        }),
-        F('keywordChatSeconds', 'Chat alerts stay up for', 'How long an alert set off by a chat message shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
+          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '' } });
+        }, { wide: true }),
+        F('keywordChatSeconds', 'Chat & ProdCom alerts stay up for', 'How long an alert set off by a chat message or ProdCom line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
         F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
     ] },
     { id: 'chat', title: 'Crew chat', intro: 'People send messages from /chat on a phone, tablet or laptop. The TVs show them. Each page chooses which channels it shows (under Pages).', render: () => [
