@@ -922,8 +922,7 @@
           f.delaySeconds !== f.hubDelaySeconds ? h('button', { type: 'button', class: 'btn small', onclick: () => nudge({ reset: true }) }, `Reset to ${hub}’s setting (${fmtDelay(f.hubDelaySeconds || 0)})`) : null))));
   }
   async function nudge(body) {
-    await fetch('/api/main/delay', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard-Main': '1' }, body: JSON.stringify(body) });
-    const j = await api('link-status'); if (j.agent) data.link.agent = j.agent; render();
+    const j = await api('link-delay', body); if (j.agent) data.link.agent = j.agent; render();
   }
   function renderAgent() {
     const a = data.link.agent || {};

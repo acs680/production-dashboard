@@ -394,6 +394,11 @@ module.exports = function createAdmin(ctx) {
         ctx.requestRestart(`joined ${j.hub} as ${j.name}`);
         return json(res, 200, { ok: true, name: j.name, hub: j.hub }), true;
       }
+      if (route === 'link-delay' && req.method === 'POST') {   // the campus's Settings page (signed in, so no chat PIN)
+        if (!ctx.link.agent()) return json(res, 400, { error: 'This computer isn\'t linked to a main campus' }), true;
+        ctx.link.changeDelay(await body(req));
+        return json(res, 200, { ok: true, agent: ctx.link.agent() }), true;
+      }
       if (route === 'link-order' && req.method === 'POST') {
         // A campus's own choice for today: follow the main campus's order of service, run its own, or use the main campus's setting
         const { order } = await body(req);

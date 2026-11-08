@@ -133,11 +133,22 @@
       return '<button type="button" data-d="' + b[0] + '">' + b[1] + '</button>';
     }).join('') + (st.delayChanged ? '<button type="button" data-reset="1" title="Back to the main campus setting">Reset</button>' : '');
   }
-  function nudgeDelay(body) {
+  // Needs the crew chat PIN when one is set: remembered on this screen (shared with the chat box and /chat)
+  function nudgeDelay(body, asked) {
+    body.pin = lsGet('pin', '');
     var x = new XMLHttpRequest();
     x.open('POST', '/api/main/delay');
     x.setRequestHeader('Content-Type', 'application/json');
     x.setRequestHeader('X-Dashboard-Main', '1');
+    x.onload = function () {
+      if (x.status !== 401) return;
+      var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (asked && j.error === 'Wrong PIN') { lsSet('pin', ''); alert('Wrong PIN. The delay wasn\u2019t changed.'); return; }
+      var pin = window.prompt('Chat PIN (needed to change the delay):', '');
+      if (!pin) return;
+      lsSet('pin', pin);
+      nudgeDelay(body, true);
+    };
     x.send(JSON.stringify(body));
   }
   $('mainDelayBtns').addEventListener('click', function (e) {

@@ -126,5 +126,5 @@ module.exports = function createChat({ root, cfg, publish, campusName = '', onSh
     } catch (e) { json(res, 500, { error: e.message }); return true; }
   }
 
-  return { handle, clear, add, channels, addExternal, isShared, sharedRecent };
+  return { handle, clear, add, channels, addExternal, isShared, sharedRecent, pinOk };
 };

@@ -298,6 +298,9 @@ a moment carries on without a gap.
   video they're actually playing. The change applies to the whole campus straight away, is remembered
   on that Mac, and stays until **Reset** (on the strip or the campus's Settings page, which also has
   the buttons). Papermill's Campuses page shows each campus's current delay.
+  If crew chat has a PIN, the strip's buttons ask for it the first time and that screen remembers it
+  (shared with the chat box and /chat in the same browser). The campus's Settings page doesn't ask,
+  since you're already signed in there. With no chat PIN, the buttons work without one.
 - **Keyword alerts from Papermill**: each alert has a **Campus** choice: each campus's own notes,
   descriptions and ProdCom (the default), Papermill's, or both. With Papermill's, the alert goes off at
   Papermill straight away and at Powell and West when their delayed feed reaches that item or line,

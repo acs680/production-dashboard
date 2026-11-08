@@ -1517,6 +1517,11 @@ const follow = {
 };
 // The campus can nudge its delay live (+/– on a page, or its Settings page); that stays until reset
 follow.delaySeconds = LINK && typeof LINK.delaySeconds === 'number' ? Math.max(0, Math.min(900, LINK.delaySeconds)) : follow.hubDelaySeconds;
+function changeDelay(j) {
+  if (j.reset) setDelay(0, true);
+  else if (Number.isFinite(Number(j.delta)) && Math.abs(Number(j.delta)) <= 600) setDelay(follow.delaySeconds + Number(j.delta), false);
+  else if (Number.isFinite(Number(j.seconds))) setDelay(Number(j.seconds), false);
+}
 function setDelay(seconds, reset) {
   follow.delaySeconds = reset ? follow.hubDelaySeconds : Math.max(0, Math.min(900, Math.round(seconds)));
   if (reset) delete LINK.delaySeconds; else LINK.delaySeconds = follow.delaySeconds;
@@ -1599,6 +1604,7 @@ const admin = require('./admin')({
                                     following: followOn, feedConnected: main.connected, hubName: hubCampus ? hubCampus.name : 'the main campus' },
                           cachedAt: linkCache ? linkCache.at : null, ...(linkAgent ? linkAgent.state : {}) } : null,
     tryJoin: code => Link.tryJoin(code, fetchWithTimeout),
+    changeDelay: j => { if (LINK) changeDelay(j); },
     setOrder: o => { LINK.order = o; follow.order = ['own', 'main'].includes(o) ? o : follow.orderFromHub; applyFollow(); mainStatus(); },
     cachePath: linkCachePath,
   },
@@ -1691,13 +1697,17 @@ const server = http.createServer(async (req, res) => {
   // +/– on the main campus strip (campus Macs only). The header keeps other websites from doing this.
   if (url.pathname === '/api/main/delay' && req.method === 'POST') {
     if (!LINK || req.headers['x-dashboard-main'] !== '1') { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end('{"error":"Not available here"}'); }
+    // Same PIN as crew chat (when one is set), so not everyone on the network can move the delay
     let b = '';
     req.on('data', d => { b += d; if (b.length > 1000) req.destroy(); });
-    req.on('end', () => {
+    req.on('end', async () => {
       let j = {}; try { j = JSON.parse(b || '{}'); } catch { /* ignore */ }
-      if (j.reset) setDelay(0, true);
-      else if (Number.isFinite(Number(j.delta)) && Math.abs(Number(j.delta)) <= 600) setDelay(follow.delaySeconds + Number(j.delta), false);
-      else if (Number.isFinite(Number(j.seconds))) setDelay(Number(j.seconds), false);
+      if (!chat.pinOk(j.pin)) {
+        await new Promise(r => setTimeout(r, 800));
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ error: j.pin ? 'Wrong PIN' : 'Enter the chat PIN', needPin: true }));
+      }
+      changeDelay(j);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, delaySeconds: follow.delaySeconds, hubDelaySeconds: follow.hubDelaySeconds }));
     });
