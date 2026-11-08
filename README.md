@@ -225,6 +225,26 @@ name, position and the chat PIN; that computer remembers them (shared with /chat
 The channel picker only offers that page's channels. `?chat=1` / `?chat=0` on a
 TV's address overrides it for that TV. Messages are kept in `chat-history.json`, so they survive restarts.
 
+## 4a-4. Campuses (optional)
+
+A single-campus dashboard needs nothing here and works exactly as before. To run more than one
+campus, open **Settings → Campuses**, type this campus's name (e.g. Papermill) and press
+**Set up campuses**. Your current ProPresenter, Planning Center service types/plans, mic, Shure,
+ProdCom and SPL settings move to that campus; then add the others (Powell, West). The Planning Center
+sign-in, pages, alerts and chat stay shared.
+
+On the ProPresenter, Planning Center, Mic assignments, Shure, ProdCom and SPL pages, pick the campus at
+the top to edit its settings. A campus you haven't filled in yet uses the defaults, so you can set up
+campuses at one site first and fill in the others later.
+
+**This computer is at** chooses which campus this Mac talks to. To try another campus's settings
+without changing that, start with `node server.js --campus=powell` (or set `DASHBOARD_CAMPUS=powell`).
+The TV header shows the campus name. For now each campus's Mac keeps its own copy of the settings;
+a later update links Powell and West to Papermill so all three share one Settings page.
+
+In config.json this is a `"campuses"` list (each with `id`, `name` and its own `propresenter`,
+`pco` service types/plans, `mics`, `shure`, `prodcom`, `spl`) plus `"thisCampus": "papermill"`.
+
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
 It reads them straight from your QLXD4, SLXD4, or SLXD4D receivers over the network (TCP port 2202,

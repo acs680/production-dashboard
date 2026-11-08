@@ -98,12 +98,41 @@ module.exports = function createAdmin(ctx) {
     const secretsSet = {};
     for (const p of SECRET_PATHS) { secretsSet[p.join('.')] = !!get(full, p); if (get(full, p) != null) setPath(full, p, ''); }
     full.views = ctx.resolvedViews();
-    return { config: full, secretsSet, viewDefaults: ctx.viewDefaults(), viewBase: ctx.viewBase(), builtInViews: ctx.builtInViews(), demo: ctx.demo };
+    // Each campus's ProdCom key is a secret too
+    for (const c of Array.isArray(full.campuses) ? full.campuses : []) {
+      const k = c && c.prodcom && c.prodcom.apiKey;
+      secretsSet[`campuses.${c.id}.prodcom.apiKey`] = !!k;
+      if (k) c.prodcom.apiKey = '';
+    }
+    return { config: full, secretsSet, viewDefaults: ctx.viewDefaults(), viewBase: ctx.viewBase(), builtInViews: ctx.builtInViews(),
+             campusInfo: ctx.campusInfo(), deviceDefaults: deviceDefaults(), demo: ctx.demo };
+  }
+  // Default equipment settings: what a new campus starts with
+  function deviceDefaults() {
+    const ci = ctx.campusInfo(), d = JSON.parse(JSON.stringify(ctx.defaults));
+    const out = {};
+    for (const sec of ci.sections) out[sec] = d[sec];
+    out.pco = {};
+    for (const k of ci.pcoKeys) out.pco[k] = d.pco[k];
+    return out;
   }
 
   // ---------------------------------------------------------------- validation
-  function validate(c) {
+  function validate(c, isCampus) {
     const errs = [];
+    if (!isCampus && c && Array.isArray(c.campuses)) {
+      const ids = new Set();
+      c.campuses.forEach((cp, i) => {
+        if (!cp || !/^[a-z0-9-]+$/.test(String(cp.id || ''))) errs.push({ path: `campuses.${i}`, message: 'campus id can only use lowercase letters, numbers and dashes' });
+        else if (ids.has(cp.id)) errs.push({ path: `campuses.${i}`, message: `two campuses use the id "${cp.id}"` });
+        else ids.add(cp.id);
+        if (!cp || !String(cp.name || '').trim()) errs.push({ path: `campuses.${i}`, message: 'every campus needs a name' });
+        // check this campus's equipment settings the same way as a single campus
+        const merged = { ...c };
+        for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'spl']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
+        for (const e of validate(merged, true)) if (/^(propresenter|mics|shure|prodcom|spl)\./.test(e.path)) errs.push({ ...e, path: `campuses.${i}.${e.path}`, message: `${cp.name || cp.id}: ${e.message}` });
+      });
+    }
     const num = (p, lo, hi, int = true) => {
       const v = get(c, p);
       if (v === undefined || v === null || v === '') return;
@@ -163,6 +192,20 @@ module.exports = function createAdmin(ctx) {
     const next = JSON.parse(JSON.stringify(posted));
     // Blank secret = keep the saved one
     for (const p of SECRET_PATHS) if (!get(next, p)) { const o = get(old, p); if (o) setPath(next, p, o); }
+    // First switch to campuses: this computer's ProdCom key moves into its campus
+    const nextCampuses = Array.isArray(next.campuses) ? next.campuses : [];
+    const hadCampuses = Array.isArray(old.campuses) && old.campuses.length;
+    const oldTopKey = old.prodcom && old.prodcom.apiKey;
+    if (!hadCampuses && nextCampuses.length && oldTopKey) {
+      const home = nextCampuses.find(c => c && c.id === next.thisCampus) || nextCampuses[0];
+      if (home && !(home.prodcom && home.prodcom.apiKey)) home.prodcom = { ...(home.prodcom || {}), apiKey: oldTopKey };
+      if (next.prodcom && next.prodcom.apiKey === oldTopKey) delete next.prodcom.apiKey;
+    }
+    for (const c of nextCampuses) {
+      const before = (Array.isArray(old.campuses) ? old.campuses : []).find(o => o && o.id === c.id);
+      const oldKey = before && before.prodcom && before.prodcom.apiKey;
+      if (oldKey && !(c.prodcom && c.prodcom.apiKey)) c.prodcom = { ...(c.prodcom || {}), apiKey: oldKey };
+    }
     if (old.admin) next.admin = old.admin;
     // Page settings: the "ownSplBoxes" flag is display-only
     for (const v of Object.values(next.views || {})) delete v.ownSplBoxes;

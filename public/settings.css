@@ -143,4 +143,6 @@ input.bad { border-color: var(--bad); }
 .checks label { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; cursor: pointer; }
 /* Wide editors (alerts, SPL boxes): label on top, editor across the whole card */
 .row.wide { grid-template-columns: 1fr; }
+.campus-pick { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; border-color: var(--accent); }
+.campus-pick .help { flex-basis: 100%; color: var(--muted); font-size: 0.88em; }
 

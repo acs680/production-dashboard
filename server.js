@@ -193,6 +193,27 @@ if (fs.existsSync(cfgPath)) {
 }
 const cfg = merge(defaults, userCfg);
 
+// ---------------------------------------------------------------- campuses
+// Optional. Without "campuses" the dashboard is a single campus, exactly as before.
+// With them, each campus has its own equipment settings and this computer uses the campus named in
+// "thisCampus" (or --campus=<id> / DASHBOARD_CAMPUS for testing). Everything else (chat, alerts,
+// pages, title, Planning Center sign-in) is shared.
+const CAMPUS_SECTIONS = ['propresenter', 'mics', 'shure', 'prodcom', 'spl'];
+const CAMPUS_PCO_KEYS = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
+const campusList = (Array.isArray(cfg.campuses) ? cfg.campuses : [])
+  .filter(c => c && c.id && /^[a-z0-9-]+$/.test(String(c.id)))
+  .map(c => ({ ...c, id: String(c.id), name: String(c.name || c.id) }));
+const campusArg = (ARGS.find(a => a.startsWith('--campus=')) || '').slice('--campus='.length) || process.env.DASHBOARD_CAMPUS || '';
+const thisCampus = campusList.length
+  ? (campusList.find(c => c.id === (campusArg || cfg.thisCampus)) || campusList[0]) : null;
+if (thisCampus) {
+  // This campus's settings on top of the defaults (shared settings are left alone)
+  for (const sec of CAMPUS_SECTIONS) cfg[sec] = merge(defaults[sec], thisCampus[sec] || {});
+  const campusPco = thisCampus.pco || {};
+  for (const k of CAMPUS_PCO_KEYS) cfg.pco[k] = campusPco[k] !== undefined ? campusPco[k] : defaults.pco[k];
+  if (campusArg && campusArg !== thisCampus.id) console.warn(`No campus "${campusArg}"; using ${thisCampus.name}.`);
+}
+
 // ---------------------------------------------------------------- helpers
 function parseTime(v) {
   if (typeof v === 'number') return Math.floor(v);
@@ -1437,6 +1458,7 @@ const admin = require('./admin')({
   })),
   viewDefaults: () => Object.fromEntries(Object.keys(VIEWS).map(n => [n, { ...VIEW_BASE, ...(VIEW_DEFAULTS[n] || {}) }])),
   builtInViews: () => Object.keys(VIEW_DEFAULTS),
+  campusInfo: () => ({ sections: CAMPUS_SECTIONS, pcoKeys: CAMPUS_PCO_KEYS, thisCampus: thisCampus ? thisCampus.id : null }),
   viewBase: () => VIEW_BASE,
   timerNames: () => ppAllTimerNames,
   prodcomChannels: () => pcState.channels.map(c => c.name),
@@ -1485,6 +1507,8 @@ const server = http.createServer(async (req, res) => {
       splEnabled: !!splCfg.enabled || DEMO, splOnDashboard: !!splCfg.showOnDashboard,
       views: publicViews(), aliases: VIEW_ALIASES,
       micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '',
+      campus: thisCampus ? { id: thisCampus.id, name: thisCampus.name } : null,
+      campuses: campusList.map(c => ({ id: c.id, name: c.name })),
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30,
       chatEnabled: !!(cfg.chat && cfg.chat.enabled) }));
@@ -1637,6 +1661,7 @@ if (ARGS.includes('--list-service-types')) {
 } else {
   server.listen(cfg.port, () => {
     console.log(`Dashboard running: http://localhost:${cfg.port}  (open http://<this-computer's-IP>:${cfg.port} on each TV)`);
+    if (thisCampus) console.log(`Campus: ${thisCampus.name} (one of ${campusList.map(c => c.name).join(', ')})`);
     if (DEMO) { console.log('DEMO MODE: showing sample data'); startDemo(); return; }
     pollPP();
     startShure();

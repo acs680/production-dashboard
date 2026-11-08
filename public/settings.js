@@ -9,12 +9,39 @@
 
   // ------------------------------------------------------------ small helpers
   const clone = o => JSON.parse(JSON.stringify(o));
-  const get = (p, o = work) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
-  function set(p, v) {
-    const ks = p.split('.'); let x = work;
-    for (const k of ks.slice(0, -1)) x = x[k] = x[k] && typeof x[k] === 'object' && !Array.isArray(x[k]) ? x[k] : {};
+  const rawGet = (p, o) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
+  // Campuses: in the equipment sections, settings like "propresenter.host" belong to the campus picked at the
+  // top of the section, so they read and write campuses.<n>.propresenter.host (falling back to the defaults).
+  const CAMPUS_SECS = ['propresenter', 'mics', 'shure', 'prodcom', 'spl'];
+  const CAMPUS_PCO = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
+  const DEVICE_SECTIONS = ['propresenter', 'pco', 'mics', 'shure', 'prodcom', 'spl'];
+  let editCampus = 0;
+  const campusMode = () => !!(work && Array.isArray(work.campuses) && work.campuses.length);
+  function cp(p) {
+    if (!campusMode() || !DEVICE_SECTIONS.includes(section)) return p;
+    const [sec, k] = p.split('.');
+    if (CAMPUS_SECS.includes(sec) || (sec === 'pco' && CAMPUS_PCO.includes(k))) return `campuses.${editCampus}.${p}`;
+    return p;
+  }
+  function get(p, o) {
+    if (o) return rawGet(p, o);
+    const q = cp(p), v = rawGet(q, work);
+    return v === undefined && q !== p ? rawGet(p, data.deviceDefaults || {}) : v;
+  }
+  function setPath(p, v) {
+    const ks = cp(p).split('.'); let x = work;
+    for (let i = 0; i < ks.length - 1; i++) {
+      const k = ks[i], arr = /^\d+$/.test(ks[i + 1]);
+      if (x[k] == null || typeof x[k] !== 'object' || Array.isArray(x[k]) !== arr) x[k] = arr ? [] : {};
+      x = x[k];
+    }
     x[ks[ks.length - 1]] = v;
-    markDirty();
+  }
+  function set(p, v) { setPath(p, v); markDirty(); }
+  // A setting across all campuses (for hints on the Pages tab)
+  function everyCampus(p) {
+    if (!campusMode()) return [rawGet(p, work)];
+    return work.campuses.map(c => { const v = rawGet(p, c); return v === undefined ? rawGet(p, data.deviceDefaults || {}) : v; });
   }
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -114,11 +141,25 @@
   });
   function cleanForSave(c) {
     const nonEmpty = a => (Array.isArray(a) ? a : []).filter(x => typeof x === 'object' ? x && (x.name || x.host) : String(x).trim());
-    if (c.propresenter) c.propresenter.timers = nonEmpty(c.propresenter.timers);
-    if (c.shure) c.shure.receivers = nonEmpty(c.shure.receivers).map(r => ({ host: String(r.host).trim() }));
-    if (c.pco) { c.pco.planIds = nonEmpty(c.pco.planIds); c.pco.serviceTypeIds = nonEmpty(c.pco.serviceTypeIds); }
-    if (c.spl && Array.isArray(c.spl.inputs) && c.spl.inputs[0]) {
-      const f = c.spl.inputs[0]; c.spl.device = f.device; c.spl.channel = f.channel; c.spl.calibration = f.calibration;
+    const cleanDevices = d => {
+      if (d.propresenter && d.propresenter.timers) d.propresenter.timers = nonEmpty(d.propresenter.timers);
+      if (d.shure && d.shure.receivers) d.shure.receivers = nonEmpty(d.shure.receivers).map(r => ({ host: String(r.host).trim() }));
+      if (d.pco) { if (d.pco.planIds) d.pco.planIds = nonEmpty(d.pco.planIds); if (d.pco.serviceTypeIds) d.pco.serviceTypeIds = nonEmpty(d.pco.serviceTypeIds); }
+      if (d.spl && Array.isArray(d.spl.inputs) && d.spl.inputs[0]) {
+        const f = d.spl.inputs[0]; d.spl.device = f.device; d.spl.channel = f.channel; d.spl.calibration = f.calibration;
+      }
+    };
+    cleanDevices(c);
+    if (Array.isArray(c.campuses)) {
+      const used = new Set();
+      c.campuses = c.campuses.filter(x => x && String(x.name || '').trim()).map(x => {
+        let id = String(x.id || '').trim() || slug(x.name), n = 2;
+        while (used.has(id)) id = slug(x.name) + '-' + n++;
+        used.add(id);
+        cleanDevices(x);
+        return { ...x, id, name: String(x.name).trim() };
+      });
+      if (!c.campuses.some(x => x.id === c.thisCampus)) c.thisCampus = c.campuses[0] && c.campuses[0].id;
     }
     for (const v of Object.values(c.views || {}))
       for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels']) if (k in v) v[k] = nonEmpty(v[k]);
@@ -126,6 +167,7 @@
     if (c.chat) { c.chat.channels = (c.chat.channels || []).filter(x => x.name && x.name.trim()); c.chat.positions = nonEmpty(c.chat.positions); }
     return c;
   }
+  const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'campus';
   async function waitForRestart() {
     await new Promise(r => setTimeout(r, 1500));
     for (let i = 0; i < 40; i++) {
@@ -177,7 +219,7 @@
       h('button', { type: 'button', class: JSON.stringify(v) === JSON.stringify(cur) ? 'on' : null, onclick: () => onPick(v) }, l)));
   }
   function secret(path) {
-    const isSet = data.secretsSet[path];
+    const isSet = data.secretsSet[cp(path) === path ? path : `campuses.${work.campuses[editCampus].id}.${path}`];
     return h('div', { class: 'ctl' },
       textInput(path, { type: 'password', placeholder: isSet ? '•••••••• saved. Leave blank to keep it' : 'Not set' }),
       isSet ? h('span', { class: 'help' }, 'A value is saved. Type a new one only to replace it.') : null);
@@ -287,10 +329,10 @@
   ];
   // Audio inputs: spl.inputs, or (older files) the single spl.device / channel / calibration
   function ensureInputs() {
-    const s = work.spl || (work.spl = {});
-    if (!Array.isArray(s.inputs) || !s.inputs.length)
-      s.inputs = [{ id: 'main', name: 'Main', device: s.device || '', channel: s.channel || 1, calibration: s.calibration || 0 }];
-    return s.inputs;
+    const ins = get('spl.inputs');
+    if (!Array.isArray(ins) || !ins.length)
+      setPath('spl.inputs', [{ id: 'main', name: 'Main', device: get('spl.device') || '', channel: get('spl.channel') || 1, calibration: get('spl.calibration') || 0 }]);
+    return get('spl.inputs');
   }
   function boxCols() {
     const ins = ensureInputs();
@@ -313,7 +355,8 @@
     if (f.advanced && !adv()) return null;
     if (f.showIf && !f.showIf()) return null;
     if (f.path) FIELD_LABELS[f.path.replace(/^views\.[^.]+\./, 'views.*.')] = FIELD_LABELS[f.path] = f.label;
-    const err = f.path && errors.find(e => e.path === f.path || e.path.startsWith(f.path + '.'));
+    const fp = f.path && cp(f.path);
+    const err = f.path && errors.find(e => e.path === fp || e.path.startsWith(fp + '.') || e.path === f.path || e.path.startsWith(f.path + '.'));
     return h('div', { class: 'row' + (f.advanced ? ' adv-only' : '') + (f.wide ? ' wide' : '') },
       h('div', { class: 'lbl' }, f.label, f.help ? h('div', { class: 'help' }, f.help) : null),
       h('div', { class: 'ctl' }, f.render(), err ? h('div', { class: 'field-err' }, err.message) : null));
@@ -328,6 +371,7 @@
         F('showServiceCountdown', 'Built-in service countdown', 'The "Service · 9:00" clock worked out from the Planning Center service time. Turn off to hide it on every page.', () => toggle('showServiceCountdown')),
         F('port', 'Web port', 'TVs open http://<this computer>:<port>. If you change it, change every TV’s address too.', () => textInput('port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
     ] },
+    { id: 'campuses', title: 'Campuses', intro: 'For churches with more than one campus. Each campus has its own ProPresenter, plans, mics, Shure, ProdCom and SPL settings; chat, alerts and page layouts are shared.', render: renderCampuses },
     { id: 'propresenter', title: 'ProPresenter', intro: 'Countdown clocks and the stage message come from ProPresenter’s network API. In ProPresenter: Settings → Network → Enable Network.', render: () => [
       card('Connection', null,
         F('propresenter.host', 'Computer address', 'Use 127.0.0.1 if ProPresenter runs on this computer, otherwise its IP address.', () => textInput('propresenter.host', { placeholder: '127.0.0.1' })),
@@ -513,8 +557,8 @@
       // A removed input's boxes move to the first input
       const ids = l.map(x => x.id);
       const fix = list => (list || []).forEach(b => { if (b.input && !ids.includes(b.input)) b.input = ids[0]; });
-      fix(work.spl.boxes); Object.values(work.views || {}).forEach(v => fix(v.splBoxes));
-      if (l.length <= 1) { (work.spl.boxes || []).forEach(b => delete b.input); Object.values(work.views || {}).forEach(v => (v.splBoxes || []).forEach(b => delete b.input)); }
+      fix(get('spl.boxes')); Object.values(work.views || {}).forEach(v => fix(v.splBoxes));
+      if (l.length <= 1) { (get('spl.boxes') || []).forEach(b => delete b.input); Object.values(work.views || {}).forEach(v => (v.splBoxes || []).forEach(b => delete b.input)); }
       set('spl.inputs', l.map(x => ({ id: x.id, name: x.name || '', device: x.device ?? '', channel: Number(x.channel) || 1, calibration: Number(x.calibration) || 0 })));
       if (rr) render();
     }, { max: 4, addLabel: '+ Add input', newRow: { id: nextId(), name: 'Input ' + (ins.length + 1), device: ins[0] ? ins[0].device : '', channel: (Number(ins[ins.length - 1] && ins[ins.length - 1].channel) || 1) + 1, calibration: 0 },
@@ -613,8 +657,8 @@
       card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),
       card('Mics', null,
-        F(viewPath('showMics'), 'Mic assignments panel', get('mics.source') === 'none' ? 'Mic assignments are turned off under Mic assignments.' : 'With Shure battery and signal, if set up.', () => toggle(viewPath('showMics')))),
-      card('SPL meter', get('spl.enabled') ? null : 'The SPL meter is turned off under SPL meter.',
+        F(viewPath('showMics'), 'Mic assignments panel', everyCampus('mics.source').every(x => x === 'none') ? 'Mic assignments are turned off under Mic assignments.' : 'With Shure battery and signal, if set up.', () => toggle(viewPath('showMics')))),
+      card('SPL meter', everyCampus('spl.enabled').some(Boolean) ? null : 'The SPL meter is turned off under SPL meter.',
         F(viewPath('spl'), 'Show the SPL meter', null, () => toggle(viewPath('spl'))),
         F(viewPath('splBoxes'), 'Boxes', null, () => {
           const own = Array.isArray(v.splBoxes) && v.splBoxes.length > 0;
@@ -627,7 +671,7 @@
           }
           return box;
         }, { showIf: () => v.spl })),
-      card('ProdCom transcript', get('prodcom.enabled') ? null : 'ProdCom is turned off under ProdCom.',
+      card('ProdCom transcript', everyCampus('prodcom.enabled').some(Boolean) ? null : 'ProdCom is turned off under ProdCom.',
         F(viewPath('transcript'), 'Transcript', null, () => seg([['off', 'Off'], ['strip', 'Strip along the bottom'], ['panel', 'Big panel']], tmode, val => {
           set(viewPath('transcript'), val === 'off' ? false : val); render(); })),
         F(viewPath('transcriptChannels'), 'Channels', null, () => tags(viewPath('transcriptChannels'), { mode: 'allIfEmpty', allLabel: 'All channels', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => tmode !== 'off' }),
@@ -643,6 +687,39 @@
     if (work.views[name]) return alert('A page with that name already exists.');
     work.views[name] = { ...clone(data.viewBase), title: name.charAt(0).toUpperCase() + name.slice(1) };
     page = name; markDirty(); render();
+  }
+
+  // ------------------------------------------------------------ campuses
+  function renderCampuses() {
+    if (!campusMode()) {
+      const name = h('input', { type: 'text', value: 'Papermill', placeholder: 'e.g. Papermill' });
+      return [h('div', { class: 'card' }, h('h3', null, 'Single campus'),
+        h('div', { class: 'card-help' }, 'Right now the dashboard is one campus and everything works as before. Setting up campuses moves your current ProPresenter, plan, mic, Shure, ProdCom and SPL settings to the first campus (this computer). You can then add the others; until their settings are filled in, nothing changes here.'),
+        h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Name of this campus', h('div', { class: 'help' }, 'The campus this computer is at.')),
+          h('div', { class: 'ctl' }, h('div', { class: 'inline' }, name, h('button', { type: 'button', class: 'btn small primary', onclick: () => {
+            const n = name.value.trim(); if (!n) return name.focus();
+            const first = { id: slug(n), name: n };
+            for (const sec of CAMPUS_SECS) { first[sec] = clone(work[sec] || {}); work[sec] = clone(data.deviceDefaults[sec]); }
+            first.pco = {};
+            for (const k of CAMPUS_PCO) { first.pco[k] = clone(work.pco[k]); work.pco[k] = clone(data.deviceDefaults.pco[k]); }
+            work.campuses = [first]; work.thisCampus = first.id; editCampus = 0;
+            data.secretsSet['campuses.' + first.id + '.prodcom.apiKey'] = !!data.secretsSet['prodcom.apiKey'];
+            markDirty(); render();
+          } }, 'Set up campuses')))))];
+    }
+    const list = work.campuses;
+    return [
+      h('div', { class: 'card' }, h('h3', null, 'Campuses'),
+        h('div', { class: 'card-help' }, 'Fill in each campus’s settings by picking it at the top of ProPresenter, Planning Center, Mic assignments, Shure wireless, ProdCom and SPL meter.'),
+        field(F('campuses', 'Campuses', null, () => rows(list, [
+          { key: 'name', label: 'Campus name', width: '1.4fr', placeholder: 'e.g. Powell' },
+          { key: 'id', label: 'Short id (set automatically; best left alone once in use)', width: '1fr', placeholder: 'automatic' },
+        ], (l, rr) => { work.campuses = l; markDirty(); if (rr) render(); },
+          { addLabel: '+ Add campus', newRow: { id: '', name: '' }, canRemove: r => r.id !== work.thisCampus || list.length === 1 })))),
+      h('div', { class: 'card' }, h('h3', null, 'This computer'),
+        field(F('thisCampus', 'This computer is at', 'Which campus’s equipment this computer talks to and shows. For now, each campus’s Mac has its own copy of the settings; the next update links Powell and West to Papermill so they share one Settings page.',
+          () => select('thisCampus', list.filter(c => c.name).map(c => [c.id || slug(c.name), c.name]))))),
+    ];
   }
 
   // ------------------------------------------------------------ password + backups
@@ -677,7 +754,7 @@
 
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
-    const pre = { chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+    const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
                   shure: ['shure.'], prodcom: ['prodcom.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
@@ -690,6 +767,13 @@
     const s = SECTIONS.find(x => x.id === section) || SECTIONS[0];
     const kids = [h('h2', null, s.title), h('p', { class: 'intro' }, s.intro)];
     if (data.demo) kids.push(h('div', { class: 'card muted' }, 'Demo mode: settings are saved, but the dashboard keeps showing sample data.'));
+    if (campusMode() && DEVICE_SECTIONS.includes(section)) {
+      if (editCampus >= work.campuses.length) editCampus = 0;
+      kids.push(h('div', { class: 'card campus-pick' }, h('span', { class: 'lbl' }, 'Settings for campus:'),
+        seg(work.campuses.map((c, i) => [i, (c.name || c.id) + (c.id === work.thisCampus ? ' (this computer)' : '')]), editCampus, i => {
+          editCampus = i; delete tagsUi.shureMapRows; render(); }),
+        section === 'pco' ? h('div', { class: 'help' }, 'The sign-in is shared by every campus; which plans to show is set per campus.') : null));
+    }
     const scroll = window.scrollY;
     $('main').replaceChildren(...kids, ...s.render().filter(Boolean));
     window.scrollTo(0, scroll);
