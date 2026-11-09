@@ -157,6 +157,7 @@
       if (d.audio) {
         if (Array.isArray(d.audio.sends)) d.audio.sends = d.audio.sends.filter(x => x && String(x.name || '').trim()).map(x => ({ ...x, name: String(x.name).trim(), id: slug(x.name) }));
         if (Array.isArray(d.audio.outputs)) d.audio.outputs = d.audio.outputs.filter(x => x && x.source);
+        if (Array.isArray(d.audio.toIntercom)) d.audio.toIntercom = d.audio.toIntercom.filter(x => x && x.source && x.channel);
       }
       if (d.comms) {
         if (Array.isArray(d.comms.channels)) d.comms.channels = d.comms.channels.filter(x => x && String(x.name || '').trim())
@@ -714,7 +715,7 @@
     if (((camp.audio && camp.audio.outputs) || []).length) {
       box.append(h('div', { class: 'help' }, `Playing at ${camp.name}:`));
       box.append(h('div', null, outs.length ? outs.map(o => h('div', null, h('span', { class: o.playing ? 'test-out ok' : 'test-out bad' }, o.playing ? '▶' : '■'),
-        ` ${(srcs.find(x => x.id === o.source) || { name: o.source }).name} → device ${o.device || 'default'}${o.error ? ` (${o.error})` : ''}`))
+        ` ${/^ic:/.test(o.source) ? 'Intercom: ' + o.source.slice(3) : (srcs.find(x => x.id === o.source) || { name: o.source }).name} → device ${o.device || 'default'}${o.error ? ` (${o.error})` : ''}`))
         : h('div', { class: 'muted' }, here ? 'Saved outputs start after Save & apply.' : `Waiting for ${camp.name}’s Mac to report.`)));
     }
     return box;
@@ -729,7 +730,11 @@
     const outChoices = [['', 'System default output'], ...outs.map(d => [d.value, d.label])];
     outputs.forEach(x => { if (x.device && !outChoices.some(o => String(o[0]) === String(x.device))) outChoices.push([x.device, `${x.device} (current)`]); });
     const others = campusSends().filter(x => !remoteOrHere(x));
-    const srcChoices = others.length ? others.map(x => [x.id, `${x.campus}: ${x.name}`]) : [['', '(no other campus sends anything yet)']];
+    const icChans = get('intercom.enabled') ? (get('intercom.channels') || []).filter(x => x && x.name).map(x => x.name) : [];
+    const srcChoices = [...others.map(x => [x.id, `${x.campus}: ${x.name}`]), ...icChans.map(n => ['ic:' + n, `Intercom: ${n}`])];
+    if (!srcChoices.length) srcChoices.push(['', '(no other campus sends anything yet)']);
+    const toIc = clone(get('audio.toIntercom') || []);
+    const allSends = campusSends().map(x => [x.id, `${x.campus}: ${x.name}`]);
     return [
       card(`Send from ${camp.name || 'this campus'}`, 'Audio this campus shares: an audio device and its input channel (e.g. a Dante Virtual Soundcard channel carrying a comms channel or a talkback mic).',
         F('audio.sends', 'Sends', null, () => rows(sends, [
@@ -738,7 +743,7 @@
                       : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
           { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
         ], (l, rr) => { set('audio.sends', l); if (rr) render(); }, { addLabel: '+ Add send', newRow: { name: '', device: '', channel: 1 } }), { wide: true })),
-      card(`Play at ${camp.name || 'this campus'}`, 'Play another campus’s audio out of an audio output here: into your comms system, a speaker or a headphone amp. “Both (1–2)” plays it on outputs 1 and 2; a number plays it only on that output of the device.',
+      card(`Play at ${camp.name || 'this campus'}`, 'Play another campus’s audio, or an intercom channel, out of an audio output here: into your comms system, a speaker or a headphone amp. “Both (1–2)” plays it on outputs 1 and 2; a number plays it only on that output of the device.',
         F('audio.outputs', 'Outputs', 'Careful with loops: if the main campus’s comms play into Campus A’s comms and Campus A’s comms are sent back into the main campus’s, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel back, not the mix that has the other campus in it.', () => rows(outputs, [
           { key: 'source', label: 'Audio from', type: 'select', width: '1.5fr', options: srcChoices },
           outs.length ? { key: 'device', label: 'Audio output', type: 'select', width: '1.6fr', options: outChoices }
@@ -746,6 +751,12 @@
           { key: 'channel', label: 'Output channel', type: 'select', width: '0.9fr', options: [[0, 'Both (1–2)'], ...Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)])] },
           { key: 'volume', label: 'Volume (dB)', type: 'number', width: '0.6fr' },
         ], (l, rr) => { set('audio.outputs', l); if (rr) render(); }, { addLabel: '+ Add output', newRow: { source: (others[0] || {}).id || '', device: '', channel: 0, volume: 0 } }), { wide: true })),
+      icChans.length ? card(`Into the intercom at ${camp.name || 'this campus'}`, 'Feed a send into an intercom channel: everyone on that channel hears it (other campuses too, if the channel is shared), shown with the send’s name. For example a hardware intercom’s partyline, a talkback mic or program audio. To bridge a hardware intercom both ways, also play the intercom channel out to it under “Play at”: what goes back out leaves out what came in from hardware, so it doesn’t hear itself.',
+        F('audio.toIntercom', 'Feeds', null, () => rows(toIc, [
+          { key: 'source', label: 'Audio from', type: 'select', width: '1.5fr', options: allSends.length ? allSends : [['', '(add a send first)']] },
+          { key: 'channel', label: 'Into intercom channel', type: 'select', width: '1.2fr', options: icChans.map(n => [n, n]) },
+          { key: 'volume', label: 'Volume (dB)', type: 'number', width: '0.6fr' },
+        ], (l, rr) => { set('audio.toIntercom', l); if (rr) render(); }, { addLabel: '+ Add feed', newRow: { source: (allSends[0] || [''])[0], channel: icChans[0], volume: 0 } }), { wide: true })) : null,
       card('Status', 'Audio is only sent while both Macs are on and linked. Changes start after Save & apply.', F(null, 'Now', null, audioStatusBox)),
     ];
   }

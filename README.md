@@ -382,6 +382,18 @@ there), so Campus A can also hear Campus B. It's speech quality (16 kHz), about 
 and the delay is kept short: if audio piles up (clocks never match exactly, or the network hiccups),
 it skips ahead rather than falling behind. If the link drops, playback stops and picks up again by itself.
 
+**With the intercom** (Settings → Intercom):
+
+- **Play at …** can play an **Intercom: <channel>** out of an audio output, e.g. into a hardware
+  intercom, an IFB or a speaker. It's that channel as this campus hears it (other campuses too, on
+  shared channels).
+- **Into the intercom at …** feeds any campus's send into an intercom channel, e.g. a hardware
+  partyline, a talkback mic or program audio. Everyone on that channel hears it (other campuses too,
+  if the channel is shared), shown with the send's name.
+- To bridge a hardware intercom both ways, do both: feed its partyline in, and play the channel out
+  to it. What goes back out leaves out what came in from hardware (a "mix-minus"), so the hardware
+  never hears itself echoed back.
+
 **Watch for loops:** if the main campus's comms play into Campus A's comms and Campus A's comms are sent
 back into the main campus's, people hear themselves with an echo. Send a talkback mic or a separate
 (4-wire) channel back, not the mix that has the other campus in it.

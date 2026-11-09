@@ -76,15 +76,31 @@ function createIntercom(ctx) {
       r.last = Date.now();
     });
   }
+  // ---- audio into the intercom (Settings → Audio between campuses → Into the intercom): a campus's audio
+  // send (e.g. a hardware partyline, program audio) heard on an intercom channel like a talker
+  for (const inj of Array.isArray(ctx.injectors) ? ctx.injectors : []) {
+    const ch = inj && chByKey.get(key(inj.channel));
+    if (!ch || !inj.source || !ctx.audio) continue;
+    const r = { channel: ch.name, campus: inj.label || inj.source, queue: [], acc: [], last: 0, injected: true,
+                gain: Math.pow(10, (Number(inj.volume) || 0) / 20) };
+    remote.set('inject:' + inj.source + '>' + ch.name, r);
+    ctx.audio.subscribe(inj.source, buf => {
+      for (let i = 0; i + 3 < buf.length; i += 4) r.acc.push((buf.readInt16LE(i) + buf.readInt16LE(i + 2)) >> 1);
+      while (r.acc.length >= FRAME) { r.queue.push(Int16Array.from(r.acc.splice(0, FRAME))); if (r.queue.length > 8) r.queue.shift(); }
+      r.last = Date.now();
+    });
+  }
   // what this campus sends for each shared channel (its own talkers only)
   const sendIds = new Map(channels.filter(x => x.shared).map(ch => [ch.name, sourceId(ctx.campusId || 'here', ch)]));
 
-  const chanSubs = new Map();   // channel name -> Set of fn(frame, whoIsTalking)
-  function subscribeChannel(name, fn) {
+  const chanSubs = new Map();   // channel name -> Map of fn(frame, whoIsTalking) -> { leaveOutInjected }
+  // leaveOutInjected: for playing a channel out to hardware, leave out audio that came in from hardware
+  // (the usual "mix-minus" of a 4-wire bridge), so a hardware intercom wired both ways doesn't hear itself
+  function subscribeChannel(name, fn, opts) {
     const ch = chByKey.get(key(name));
     if (!ch) return null;
-    if (!chanSubs.has(ch.name)) chanSubs.set(ch.name, new Set());
-    chanSubs.get(ch.name).add(fn);
+    if (!chanSubs.has(ch.name)) chanSubs.set(ch.name, new Map());
+    chanSubs.get(ch.name).set(fn, opts || {});
     return () => chanSubs.get(ch.name).delete(fn);
   }
 
@@ -103,14 +119,16 @@ function createIntercom(ctx) {
     const remoteNow = [];
     for (const [id, r] of remote) { const f = r.queue.shift(); if (f) remoteNow.push({ id, r, frame: f }); }
 
-    // 2. each campus-shared channel: send this campus's own talkers to the other campuses
+    // 2. each campus-shared channel: send this campus's own talkers (and audio fed in here) to the other campuses
     if (ctx.audio) for (const [chName, id] of sendIds) {
       const on = talkers.filter(t => t.talk.has(chName));
-      if (!on.length) continue;
+      const fed = remoteNow.filter(x => x.r.injected && x.r.channel === chName);
+      if (!on.length && !fed.length) continue;
       const out = Buffer.allocUnsafe(FRAME * 4);         // 16 kHz: each sample twice
       for (let i = 0; i < FRAME; i++) {
         let s = 0;
         for (const t of on) s += t.frame[i];
+        for (const x of fed) s += x.frame[i] * x.r.gain;
         s = Math.max(-32768, Math.min(32767, s));
         out.writeInt16LE(s, i * 4); out.writeInt16LE(s, i * 4 + 2);
       }
@@ -132,7 +150,7 @@ function createIntercom(ctx) {
       }
       for (const x of remoteNow) {
         if (!cl.listen.has(x.r.channel)) continue;
-        const g = cl.vol[x.r.channel] == null ? 1 : cl.vol[x.r.channel];
+        const g = (cl.vol[x.r.channel] == null ? 1 : cl.vol[x.r.channel]) * (x.r.gain || 1);
         any = true;
         for (let i = 0; i < FRAME; i++) mix[i] += x.frame[i] * g;
       }
@@ -146,12 +164,18 @@ function createIntercom(ctx) {
     //    20 ms (silence when nobody talks, so the speech engine can finish its sentences) and who is talking
     for (const [chName, fns] of chanSubs) {
       if (!fns.size) continue;
-      const mix = new Int32Array(FRAME), who = [];
-      for (const t of talkers) if (t.talk.has(chName)) { who.push(t.label); for (let i = 0; i < FRAME; i++) mix[i] += t.frame[i]; }
-      for (const x of remoteNow) if (x.r.channel === chName) { who.push(x.r.campus); for (let i = 0; i < FRAME; i++) mix[i] += x.frame[i]; }
-      const out = new Int16Array(FRAME);
-      for (let i = 0; i < FRAME; i++) out[i] = Math.max(-32768, Math.min(32767, mix[i]));
-      for (const fn of fns) { try { fn(out, who); } catch { /* one listener can't stop the mixer */ } }
+      for (const leaveOut of [false, true]) {
+        const these = [...fns].filter(([, o]) => !!o.leaveOutInjected === leaveOut);
+        if (!these.length) continue;
+        const mix = new Int32Array(FRAME), who = [];
+        for (const t of talkers) if (t.talk.has(chName)) { who.push(t.label); for (let i = 0; i < FRAME; i++) mix[i] += t.frame[i]; }
+        for (const x of remoteNow) if (x.r.channel === chName && !(leaveOut && x.r.injected)) {
+          who.push(x.r.campus); const g = x.r.gain || 1; for (let i = 0; i < FRAME; i++) mix[i] += x.frame[i] * g;
+        }
+        const out = new Int16Array(FRAME);
+        for (let i = 0; i < FRAME; i++) out[i] = Math.max(-32768, Math.min(32767, mix[i] | 0));
+        for (const [fn] of these) { try { fn(out, who); } catch { /* one listener can't stop the mixer */ } }
+      }
     }
 
     // 5. who's talking where (for the lights on each channel), sent when it changes
@@ -216,7 +240,7 @@ function createIntercom(ctx) {
   }
   const status = () => ({ enabled: enabled(), connected: [...clients].map(cl => ({ label: cl.label, talking: [...cl.talk] })) });
   return { handleUpgrade, handle, status, subscribeChannel, channelNames: () => channels.map(c => c.name), sendIds: () => [...sendIds.entries()].map(([ch, id]) => ({ id, name: `Intercom: ${ch}` })),
-           fetchIds: () => [...remote.keys()] };
+           fetchIds: () => [...remote.keys()].filter(k => !k.startsWith('inject:')) };
 }
 
 module.exports = { createIntercom, muEncode, MU_DEC, slug };

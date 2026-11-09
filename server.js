@@ -1742,21 +1742,45 @@ async function outputDevices() {
   return outputDevCache;
 }
 // ---------------------------------------------------------------- intercom
+// Every campus's audio sends, by source id: "<campus>.<send>" -> "Campus A: Talkback"
+function sendNames() {
+  const m = new Map();
+  for (const c of campusList) for (const x of ((c.audio && c.audio.sends) || []).filter(x => x && x.name))
+    m.set(`${c.id}.${Audio.slug(x.id || x.name)}`, `${c.name}: ${x.name}`);
+  return m;
+}
 const intercom = require('./intercom').createIntercom({
   cfg: cfg.intercom, audio: thisCampus ? audioX : null, campusId: thisCampus ? thisCampus.id : 'here', campusName: thisCampus ? thisCampus.name : '',
   otherCampuses: thisCampus ? campusList.filter(c => c.id !== thisCampus.id).map(c => ({ id: c.id, name: c.name })) : [],
   httpsPort: () => (cfg.https && cfg.https.enabled ? Number(cfg.https.port) || 8443 : null),
+  // audio sends fed into intercom channels at this campus (Settings → Audio between campuses → Into the intercom)
+  injectors: (Array.isArray(audioCfg.toIntercom) ? audioCfg.toIntercom : []).filter(x => x && x.source && x.channel)
+    .map(x => ({ ...x, label: sendNames().get(x.source) || x.source })),
   log: m => console.log(m),
 });
 
 function startAudio() {
   const sends = audioX.startSends(audioCfg.sends);
+  // An output playing an intercom channel ("ic:<channel>"): the channel's mix, without audio fed in from
+  // hardware (so a hardware intercom wired both ways doesn't hear itself), into the audio exchange
+  for (const o of (audioCfg.outputs || []).filter(x => x && /^ic:/.test(String(x.source || '')))) {
+    const name = String(o.source).slice(3), id = 'ic:' + name;
+    if (audioX.sources.has(id)) continue;
+    audioX.source(id, { name: `Intercom: ${name}`, campus: thisCampus ? thisCampus.name : '', local: true });
+    const ok = intercom.subscribeChannel(name, frame => {
+      const out = Buffer.allocUnsafe(frame.length * 4);
+      for (let i = 0; i < frame.length; i++) { out.writeInt16LE(frame[i], i * 4); out.writeInt16LE(frame[i], i * 4 + 2); }
+      audioX.ingest(id, {}, out);
+    }, { leaveOutInjected: true });
+    if (!ok) console.warn(`Audio: no intercom channel called "${name}"`);
+  }
   audioX.startOutputs(audioCfg.outputs);
   if (sends.length || (audioCfg.outputs || []).length) console.log(`Audio: sending ${sends.length}, playing ${(audioCfg.outputs || []).length}`);
   if (LINK && linkAgent) {
     // Sources from other campuses that this campus plays or transcribes
     const own = (thisCampus ? thisCampus.id : '') + '.';
-    const wanted = new Set([...(audioCfg.outputs || []).map(o => o && o.source),
+    const wanted = new Set([...(audioCfg.outputs || []).map(o => o && o.source).filter(x => x && !/^ic:/.test(x)),
+      ...(audioCfg.toIntercom || []).map(x => x && x.source),
       ...((commsCfg.enabled && commsCfg.channels) || []).map(c => c && /^net:/.test(String(c.device || '')) ? String(c.device).slice(4) : null)]
       .filter(x => x && !x.startsWith(own)));
     // plus the intercom's campus-shared channels (this campus's talkers out; the other campuses' in)
