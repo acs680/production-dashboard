@@ -399,7 +399,7 @@
   const SECTIONS = [
     { id: 'general', title: 'General', intro: 'Basic settings for the whole dashboard.', render: () => [
       card('Dashboard',  null,
-        F('title', 'Dashboard name', 'Shown at the top of every page, e.g. "City Hills - Worship Dashboard".', () => textInput('title')),
+        F('title', 'Dashboard name', 'Shown at the top of every page, e.g. "Grace Church - Worship Dashboard".', () => textInput('title')),
         F('showServiceCountdown', 'Built-in service countdown', 'The "Service · 9:00" clock worked out from the Planning Center service time. Turn off to hide it on every page.', () => toggle('showServiceCountdown')),
         F('port', 'Web port', 'TVs open http://<this computer>:<port>. If you change it, change every TV’s address too.', () => textInput('port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
     ] },
@@ -516,7 +516,7 @@
             { key: 'channel', label: 'Channel', width: '1fr', placeholder: 'All', suggest: commsChannelNames() },
           ], (l, rr) => { set('comms.replacements', l); if (rr) render(); }, { addLabel: '+ Add replacement', newRow: { from: '', to: '', channel: '' } });
         }, { wide: true }),
-        F('comms.vocabulary', 'Names to expect', 'Other names and words the engine should listen for, e.g. your campuses, songs or people.', () => tags('comms.vocabulary', { placeholder: 'e.g. Papermill' }))) : null,
+        F('comms.vocabulary', 'Names to expect', 'Other names and words the engine should listen for, e.g. your campuses, songs or people.', () => tags('comms.vocabulary', { placeholder: 'e.g. Main Campus' }))) : null,
       src !== 'off' ? card('Transcript', 'Which pages show the transcript is set under Pages.',
         F('prodcom.channels', 'Channels sent to the TVs', 'Channels left out never reach any TV. Use this for private channels.', () => tags('prodcom.channels', { mode: 'allIfEmpty', allLabel: 'All channels', suggest: src === 'builtin' ? commsChannelNames() : devOpts().prodcomChannels, suggestLabel: 'Channels:' })),
         F('prodcom.dashboardLines', 'Lines in the bottom strip', null, () => textInput('prodcom.dashboardLines', { type: 'number', min: 1, max: 30, unit: 'lines' })),
@@ -526,7 +526,7 @@
           h('button', { type: 'button', class: 'btn small danger', onclick: async () => { if (confirm('Clear the transcript from every screen?')) { await api('comms-clear', {}); alert('Cleared.'); } } }, 'Clear'))) : null) : null,
       ];
     } },
-    { id: 'audio', title: 'Audio between campuses', intro: 'Share audio between campuses over the campus link: e.g. Papermill’s Director comms to Powell and West, and their talkback back to Papermill. Each campus chooses what to send, and what to play out of which audio output.', render: renderAudio },
+    { id: 'audio', title: 'Audio between campuses', intro: 'Share audio between campuses over the campus link: e.g. the main campus’s Director comms to Campus A and Campus B, and their talkback back to the main campus. Each campus chooses what to send, and what to play out of which audio output.', render: renderAudio },
     { id: 'spl', title: 'SPL meter', intro: 'Sound level from an audio input on this computer (line-in, USB interface or Dante Virtual Soundcard). Needs ffmpeg installed.', render: () => [
       card('Audio inputs', 'Up to 4 measurement mics. Each box below picks which input it reads.',
         F('spl.enabled', 'Use the SPL meter', null, () => toggle('spl.enabled')),
@@ -661,7 +661,7 @@
           { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
         ], (l, rr) => { set('audio.sends', l); if (rr) render(); }, { addLabel: '+ Add send', newRow: { name: '', device: '', channel: 1 } }), { wide: true })),
       card(`Play at ${camp.name || 'this campus'}`, 'Play another campus’s audio out of an audio output here: into your comms system, a speaker or a headphone amp. “Both (1–2)” plays it on outputs 1 and 2; a number plays it only on that output of the device.',
-        F('audio.outputs', 'Outputs', 'Careful with loops: if Papermill’s comms play into Powell’s comms and Powell’s comms are sent back into Papermill’s, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel back, not the mix that has the other campus in it.', () => rows(outputs, [
+        F('audio.outputs', 'Outputs', 'Careful with loops: if the main campus’s comms play into Campus A’s comms and Campus A’s comms are sent back into the main campus’s, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel back, not the mix that has the other campus in it.', () => rows(outputs, [
           { key: 'source', label: 'Audio from', type: 'select', width: '1.5fr', options: srcChoices },
           outs.length ? { key: 'device', label: 'Audio output', type: 'select', width: '1.6fr', options: outChoices }
                       : { key: 'device', label: 'Audio output (number)', width: '1.6fr', placeholder: 'System default' },
@@ -855,7 +855,7 @@
   // ------------------------------------------------------------ campuses
   function renderCampuses() {
     if (!campusMode()) {
-      const name = h('input', { type: 'text', value: 'Papermill', placeholder: 'e.g. Papermill' });
+      const name = h('input', { type: 'text', value: 'Main Campus', placeholder: 'e.g. Main Campus' });
       return [h('div', { class: 'card' }, h('h3', null, 'Single campus'),
         h('div', { class: 'card-help' }, 'Right now the dashboard is one campus and everything works as before. Setting up campuses moves your current ProPresenter, plan, mic, Shure, comms transcript and SPL settings to the first campus (this computer). You can then add the others; until their settings are filled in, nothing changes here.'),
         h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Name of this campus', h('div', { class: 'help' }, 'The campus this computer is at.')),
@@ -876,7 +876,7 @@
       h('div', { class: 'card' }, h('h3', null, 'Campuses'),
         h('div', { class: 'card-help' }, 'Fill in each campus’s settings by picking it at the top of ProPresenter, Planning Center, Mic assignments, Shure wireless, Comms transcript, Audio between campuses and SPL meter.'),
         field(F('campuses', 'Campuses', null, () => rows(list, [
-          { key: 'name', label: 'Campus name', width: '1.4fr', placeholder: 'e.g. Powell' },
+          { key: 'name', label: 'Campus name', width: '1.4fr', placeholder: 'e.g. Campus A' },
           { key: 'id', label: 'Short id (set automatically; best left alone once in use)', width: '1fr', placeholder: 'automatic' },
         ], (l, rr) => { work.campuses = l; markDirty(); if (rr) render(); },
           { addLabel: '+ Add campus', newRow: { id: '', name: '' }, canRemove: r => r.id !== work.thisCampus || list.length === 1 })))),
@@ -973,8 +973,8 @@
     if (!get('link.address') && !/^(localhost|127\.|\[::1\])/.test(location.hostname)) work.link.address = location.host;
     return h('div', { class: 'card' }, h('h3', null, 'Linking the other campuses'),
       h('div', { class: 'card-help' }, 'Each campus’s Mac joins this one with a join code. It gets its settings from here, reports back how it’s doing, and keeps running on the last settings if the link drops. Both computers need Tailscale on (or to be on the same network).'),
-      field(F('link.address', 'This computer’s address', 'How the other campuses reach this Mac: its Tailscale name or 100.x.x.x address (Tailscale app → this Mac), e.g. papermill-mac or 100.101.102.103. Add :port if the web port isn’t 8080.',
-        () => textInput('link.address', { placeholder: 'e.g. papermill-mac' }))),
+      field(F('link.address', 'This computer’s address', 'How the other campuses reach this Mac: its Tailscale name or 100.x.x.x address (Tailscale app → this Mac), e.g. main-campus-mac or 100.101.102.103. Add :port if the web port isn’t 8080.',
+        () => textInput('link.address', { placeholder: 'e.g. main-campus-mac' }))),
       others.length ? others.map(c => {
         const id = c.id || slug(c.name), fresh = c.link && c.link.newKey;
         const linked = !!data.secretsSet[`campuses.${id}.link`] && !(c.link && c.link.revoke);
@@ -1016,7 +1016,7 @@
     const code = h('input', { type: 'text', placeholder: 'dash-join:…' });
     const msg = h('div', { class: 'help' });
     return h('div', { class: 'card' }, h('h3', null, 'Join a main campus'),
-      h('div', { class: 'card-help' }, 'For a campus whose settings are kept at the main campus (e.g. Powell or West joining Papermill). On the main campus’s Settings → Campuses, click “Make join code” for this campus and paste the code here. This Mac then gets its settings from there; its own settings stay saved and come back if it ever leaves.'),
+      h('div', { class: 'card-help' }, 'For a campus whose settings are kept at the main campus (e.g. Campus A or Campus B joining the main campus). On the main campus’s Settings → Campuses, click “Make join code” for this campus and paste the code here. This Mac then gets its settings from there; its own settings stay saved and come back if it ever leaves.'),
       h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Join code'),
         h('div', { class: 'ctl' }, h('div', { class: 'inline' }, code, h('button', { type: 'button', class: 'btn small primary', onclick: async () => {
           msg.className = 'help'; msg.textContent = 'Contacting the main campus…';

@@ -10,7 +10,7 @@
 // macOS 26 or newer uses SpeechAnalyzer + SpeechTranscriber (live "volatile" results, then corrected
 // final results). macOS 13–15 uses SFSpeechRecognizer on-device (partial results, then the final one).
 //
-// Options: --locale en-US   --words "Papermill|Powell|..." (names to listen for)   --check   --legacy
+// Options: --locale en-US   --words "Main Campus|Pastor Jon|..." (names to listen for)   --check   --legacy
 //
 // Built by the dashboard (node server.js --build-transcriber), or by hand:
 //   swiftc -O native/transcriber/main.swift -o bin/transcriber \

@@ -1,5 +1,5 @@
 /*
- * Campus link: one campus (the hub, e.g. Papermill) keeps the settings for every campus; the other
+ * Campus link: one campus (the hub, i.e. the main campus) keeps the settings for every campus; the other
  * campuses' Macs (agents) connect to it, get their settings from it and report how they're doing.
  *
  * - Only the agent opens connections (to the hub), so the hub never needs to reach the campuses.

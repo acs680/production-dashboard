@@ -933,7 +933,7 @@
   setInterval(renderPlanTimes, 15000);   // keep NOW / NEXT current as the morning goes on
 
   function renderHeader() {
-    // e.g. "Worship Dashboard \u2014 Powell \u00b7 Sound" (the campus only shows once campuses are set up)
+    // e.g. "Worship Dashboard \u2014 Campus A \u00b7 Sound" (the campus only shows once campuses are set up)
     var parts = [cfg.campus && cfg.campus.name, V().title].filter(Boolean);
     var ttl = parts.length ? cfg.title + ' \u2014 ' + parts.join(' \u00b7 ') : cfg.title;
     $('title').textContent = ttl;

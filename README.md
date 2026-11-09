@@ -228,112 +228,115 @@ TV's address overrides it for that TV. Messages are kept in `chat-history.json`,
 ## 4a-4. Campuses (optional)
 
 A single-campus dashboard needs nothing here and works exactly as before. To run more than one
-campus, open **Settings → Campuses**, type this campus's name (e.g. Papermill) and press
+campus, open **Settings → Campuses**, type this campus's name (e.g. Main Campus) and press
 **Set up campuses**. Your current ProPresenter, Planning Center service types/plans, mic, Shure,
-ProdCom and SPL settings move to that campus; then add the others (Powell, West). The Planning Center
-sign-in, pages, alerts and chat stay shared.
+comms transcript and SPL settings move to that campus; then add the others (e.g. Campus A, Campus B).
+The Planning Center sign-in, pages, alerts and chat stay shared.
 
-On the ProPresenter, Planning Center, Mic assignments, Shure, ProdCom and SPL pages, pick the campus at
-the top to edit its settings. A campus you haven't filled in yet uses the defaults, so you can set up
-campuses at one site first and fill in the others later.
+On the ProPresenter, Planning Center, Mic assignments, Shure, Comms transcript, Audio and SPL pages,
+pick the campus at the top to edit its settings. A campus you haven't filled in yet uses the defaults,
+so you can set up campuses at one site first and fill in the others later.
 
 **This computer is at** chooses which campus this Mac talks to. To try another campus's settings
-without changing that, start with `node server.js --campus=powell` (or set `DASHBOARD_CAMPUS=powell`).
-The TV header shows the campus name.
+without changing that, start with `node server.js --campus=campus-a` (or set `DASHBOARD_CAMPUS=campus-a`),
+using the campus's short id from Settings → Campuses. The TV header shows the campus name.
 
 ### Linking the campuses (one Settings page for all)
 
-The main campus (Papermill) keeps every campus's settings. The other campuses' Macs join it and get
-their settings from it, so you change Powell's ProPresenter address or service type at Papermill.
+The main campus keeps every campus's settings. The other campuses' Macs join it and get their
+settings from it, so you change Campus A's ProPresenter address or service type at the main campus.
 
 1. Install [Tailscale](https://tailscale.com/download) on each campus Mac and sign them into the same
-   tailnet. In the Tailscale app, note Papermill's name (e.g. `papermill-mac`) or its 100.x.x.x address.
-2. At Papermill: **Settings → Campuses → Linking the other campuses**. Type that address in
+   tailnet. In the Tailscale app, note the main campus Mac's name (e.g. `main-campus-mac`) or its
+   100.x.x.x address.
+2. At the main campus: **Settings → Campuses → Linking the other campuses**. Type that address in
    **This computer's address** (add `:port` if the web port isn't 8080). Click **Make join code** next
-   to Powell, copy the code, and click **Save & apply**. The code is only shown until you leave the page.
-3. On Powell's Mac: install and start the dashboard as usual, open `http://localhost:8080/settings`,
+   to Campus A, copy the code, and click **Save & apply**. The code is only shown until you leave the page.
+3. On Campus A's Mac: install and start the dashboard as usual, open `http://localhost:8080/settings`,
    create a settings password, then **Campuses → Join a main campus**, paste the code and click **Join**.
-4. Do the same for West.
+4. Do the same for each other campus.
 
 From then on:
 
-- Changes saved at Papermill reach the campus within a few seconds (it restarts by itself).
-- Papermill's Campuses page shows each campus: connected or not, how many screens are open,
-  ProPresenter, Planning Center plan, ProdCom and SPL status.
-- When you pick Powell at the top of an equipment page at Papermill, **Test connection** runs on
-  Powell's Mac, the lists (timers, ProdCom channels, audio devices) come from Powell, and the SPL
-  **Calibrate now** helper shows Powell's live readings.
+- Changes saved at the main campus reach the other campuses within a few seconds (they restart by themselves).
+- The main campus's Campuses page shows each campus: connected or not, how many screens are open,
+  ProPresenter, Planning Center plan, transcript and SPL status.
+- When you pick Campus A at the top of an equipment page at the main campus, **Test connection** runs
+  on Campus A's Mac, the lists (timers, transcript channels, audio devices) come from Campus A, and the
+  SPL **Calibrate now** helper shows Campus A's live readings.
 - If the link drops, the campus keeps running on the last settings it got (`hub-config.json`, which
   holds secrets and is not committed), including after a restart.
-- A campus's own Settings page only shows the link status, a button to Papermill's Settings, and
-  **Leave** (which brings back its own settings from before it joined).
-- **Unlink** at Papermill (or **Make a new join code**) stops the old code working.
+- A campus's own Settings page only shows the link status, a button to the main campus's Settings,
+  and **Leave** (which brings back its own settings from before it joined).
+- **Unlink** at the main campus (or **Make a new join code**) stops the old code working.
 
-Only the campuses connect to Papermill, never the other way, and each campus has its own key.
-Papermill stores only a hash of each key.
+Only the other campuses connect to the main campus, never the other way, and each campus has its own
+key. The main campus stores only a hash of each key.
 
 ### The main campus on the other campuses' TVs (delayed)
 
-Each linked campus gets Papermill's ProPresenter clocks, Services Live item and ProdCom transcript,
+Each linked campus gets the main campus's ProPresenter clocks, Services Live item and comms transcript,
 and plays them back after that campus's **delay** (Settings → Campuses → next to each campus; default
-5 minutes, 0–15). Papermill keeps 20 minutes of this, so a campus that restarts or loses the link for
-a moment carries on without a gap.
+5 minutes, 0–15). The main campus keeps 20 minutes of this, so a campus that restarts or loses the link
+for a moment carries on without a gap.
 
 - **Main campus strip**: under **Pages**, turn on **Main campus strip** for a page (e.g. Producer or
-  Sound). On Powell's and West's TVs that page shows a strip with Papermill's timers (pick which),
-  NOW / NEXT, and the latest line from the ProdCom channels you choose (e.g. the director). Papermill's
-  own TVs never show it. `?main=0` on a TV's address hides it for that TV.
-- **Order of service: runs its own, or follows Papermill.** Next to each campus at Papermill:
+  Sound). On the other campuses' TVs that page shows a strip with the main campus's timers (pick which),
+  NOW / NEXT, and the latest line from the transcript channels you choose (e.g. the director). The main
+  campus's own TVs never show it. `?main=0` on a TV's address hides it for that TV.
+- **Order of service: runs its own, or follows the main campus.** Next to each campus at the main campus:
   - **Runs its own** (the default): the campus shows its own service type's plan and its own Services
-    Live. It doesn't need Papermill for this at all, so it keeps working if the link or the internet
-    to Papermill is down.
-  - **Follow Papermill's Live, delayed**: the campus shows Papermill's order of service and moves
-    through it with Papermill's Services Live, behind by the delay. Its own team, mics and service
-    times still come from its own plan. If Papermill can't be reached for 30 seconds, it goes back to
-    its own plan by itself, and follows again when the link is back.
-  - A campus can switch this for the day on its own Settings page (**Order of service today**: use
-    Papermill's setting, run on our own, or follow Papermill). It applies straight away.
+    Live. It doesn't need the main campus for this at all, so it keeps working if the link or the
+    internet to the main campus is down.
+  - **Follow the main campus's Live, delayed**: the campus shows the main campus's order of service
+    and moves through it with the main campus's Services Live, behind by the delay. Its own team, mics
+    and service times still come from its own plan. If the main campus can't be reached for 30 seconds,
+    it goes back to its own plan by itself, and follows again when the link is back.
+  - A campus can switch this for the day on its own Settings page (**Order of service today**: use the
+    main campus's setting, run on our own, or follow the main campus). It applies straight away.
 - **Delay buttons**: on a page with the strip, turn on **Delay buttons** to get −30s / −5s / +5s / +30s
-  on the strip (needs a mouse on that screen), so the producer can line Papermill's clocks up with the
-  video they're actually playing. The change applies to the whole campus straight away, is remembered
-  on that Mac, and stays until **Reset** (on the strip or the campus's Settings page, which also has
-  the buttons). Papermill's Campuses page shows each campus's current delay.
+  on the strip (needs a mouse on that screen), so the producer can line the main campus's clocks up
+  with the video they're actually playing. The change applies to the whole campus straight away, is
+  remembered on that Mac, and stays until **Reset** (on the strip or the campus's Settings page, which
+  also has the buttons). The main campus's Campuses page shows each campus's current delay.
   If crew chat has a PIN, the strip's buttons ask for it the first time and that screen remembers it
   (shared with the chat box and /chat in the same browser). The campus's Settings page doesn't ask,
   since you're already signed in there. With no chat PIN, the buttons work without one.
-- **Keyword alerts from Papermill**: each alert has a **Campus** choice: each campus's own notes,
-  descriptions and ProdCom (the default), Papermill's, or both. With Papermill's, the alert goes off at
-  Papermill straight away and at Powell and West when their delayed feed reaches that item or line,
-  and the banner says it came from Papermill. Chat alerts work on shared channels at every campus.
+- **Keyword alerts from the main campus**: each alert has a **Campus** choice: each campus's own notes,
+  descriptions and transcript (the default), the main campus's, or both. With the main campus's, the
+  alert goes off at the main campus straight away and at the other campuses when their delayed feed
+  reaches that item or line, and the banner says which campus it came from. Chat alerts work on shared
+  channels at every campus.
 - **Chat across campuses**: under **Crew chat**, tick **All campuses** for a channel (e.g. All Crew).
   Messages on that channel reach every campus, labeled with the campus they came from. Other
   channels stay at their own campus.
 
 In config.json this is a `"campuses"` list (each with `id`, `name` and its own `propresenter`,
-`pco` service types/plans, `mics`, `shure`, `prodcom`, `spl`) plus `"thisCampus": "papermill"`.
+`pco` service types/plans, `mics`, `shure`, `prodcom`, `comms`, `audio`, `spl`) plus
+`"thisCampus": "main-campus"`.
 
 ### Audio between campuses
 
-With campuses linked, they can share audio over Tailscale: e.g. Papermill's Director comms channel
-to Powell and West, and their talkback back to Papermill. At Papermill: **Settings → Audio between
-campuses**, then pick each campus at the top:
+With campuses linked, they can share audio over Tailscale: e.g. the main campus's Director comms
+channel to Campus A and Campus B, and their talkback back to the main campus. At the main campus:
+**Settings → Audio between campuses**, then pick each campus at the top:
 
 - **Send from …**: audio this campus shares, each an audio device and input channel (e.g. a Dante
   Virtual Soundcard channel carrying a comms channel, or a talkback mic).
 - **Play at …**: play another campus's send out of an audio output here (into your comms system, a
   speaker or a headphone amp), on outputs 1–2 or on one output channel, with a volume in dB.
 - **Status** shows which sends are arriving (with their level) and what each campus is playing.
-- The **built-in comms transcript** can use any campus's send as a channel: pick "From Papermill:
-  Director" as the channel's audio device. Powell then transcribes Papermill's Director audio itself.
+- The **built-in comms transcript** can use any campus's send as a channel: pick e.g. "From Main
+  Campus: Director" as the channel's audio device. Campus A then transcribes that audio itself.
 
-Audio goes through Papermill (each campus sends its audio there, and gets what it plays from there),
-so Powell can also hear West. It's speech quality (16 kHz), about 256 kbit/s per send, and
-the delay is kept short: if audio piles up (clocks never match exactly, or the network hiccups),
+Audio goes through the main campus (each campus sends its audio there, and gets what it plays from
+there), so Campus A can also hear Campus B. It's speech quality (16 kHz), about 256 kbit/s per send,
+and the delay is kept short: if audio piles up (clocks never match exactly, or the network hiccups),
 it skips ahead rather than falling behind. If the link drops, playback stops and picks up again by itself.
 
-**Watch for loops:** if Papermill's comms play into Powell's comms and Powell's comms are sent back into
-Papermill's, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel
-back, not the mix that has the other campus in it.
+**Watch for loops:** if the main campus's comms play into Campus A's comms and Campus A's comms are sent
+back into the main campus's, people hear themselves with an echo. Send a talkback mic or a separate
+(4-wire) channel back, not the mix that has the other campus in it.
 
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.

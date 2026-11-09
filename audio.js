@@ -1,9 +1,9 @@
 /*
  * Audio between campuses.
- * - Sends: audio this campus shares (e.g. Papermill's Director comms channel, Powell's talkback).
+ * - Sends: audio this campus shares (e.g. the main campus's Director comms channel, Campus A's talkback).
  *   ffmpeg captures each device once; each send becomes a source "<campus id>.<send id>".
  * - Every campus's sends go to the main campus over the campus link (Tailscale), and from there to any
- *   campus that wants them, so Powell can also hear West.
+ *   campus that wants them, so Campus A can also hear Campus B.
  * - Outputs: play a source out of an audio device and channel here (into a comms system, a speaker,
  *   a headphone amp...), with a volume.
  * - The built-in comms transcript can use any source as a channel.
