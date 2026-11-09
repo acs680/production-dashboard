@@ -921,7 +921,7 @@
         F(viewPath('mainNowNext'), 'NOW / NEXT', 'The main campus’s current and next item in Services Live.', () => toggle(viewPath('mainNowNext')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainDelayControls'), 'Delay buttons', 'Adds −30s / −5s / +5s / +30s buttons to the strip so the producer can line the main campus’s clocks up with the video they’re playing. Needs a mouse on that screen. The change applies to the whole campus and stays until reset.', () => toggle(viewPath('mainDelayControls')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainProdcomChannels'), 'Transcript', 'The latest line from these transcript channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
-      card('Layout', 'Automatic: the columns this page has always had. Custom: choose the columns left to right, which panels each holds (stacked top to bottom) and how wide each is. Comms and Controls put in a column are always open there instead of being buttons. Clocks, the main campus strip, the SPL meter and any transcript or chat strip along the bottom keep their own settings.',
+      card('Layout', 'Automatic: the columns this page has always had. Custom: choose the columns left to right (← → to reorder), the panels in each one top to bottom (↑ ↓ to change the stacking order) and how wide each is. Comms and Controls put in a column are always open there instead of being buttons. Clocks, the main campus strip, the SPL meter and any transcript or chat strip along the bottom keep their own settings.',
         F(viewPath('layout'), 'Columns', null, () => {
           const cur = Array.isArray(v.layout) ? v.layout : [];
           const custom = cur.length > 0 || tagsUi['layout:' + page] === 'custom';
@@ -942,14 +942,35 @@
           }));
           if (!custom) return box;
           const PANEL_OPTS = [['order', 'Order of service'], ['notes', 'Plan notes'], ['team', 'Team'], ['mics', 'Mics'], ['transcript', 'Transcript'], ['chat', 'Chat'], ['comms', 'Comms'], ['controls', 'Controls']];
-          const list = clone(cur);
-          box.append(rows(list, [
-            { key: 'panels', label: 'Panels in this column (top to bottom)', type: 'checks', width: '4fr', options: PANEL_OPTS },
-            { key: 'width', label: 'Width', type: 'number', width: '0.7fr' },
-          ], (l, rr) => { set(viewPath('layout'), l.map(c => ({ panels: PANEL_OPTS.map(o => o[0]).filter(p => (c.panels || []).includes(p)), width: c.width }))); if (rr) render(); },
-            { addLabel: '+ Add column', newRow: { panels: [], width: 1 }, max: 6 }));
+          const nameOf = p => (PANEL_OPTS.find(o => o[0] === p) || [p, p])[1];
+          const list = clone(cur).map(c => ({ panels: (c.panels || []).slice(), width: c.width }));
+          const save = rr => { set(viewPath('layout'), list.map(c => ({ panels: c.panels, width: c.width }))); if (rr) render(); };
+          const used = new Set(list.flatMap(c => c.panels));
+          const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
+          // One box per column, left to right; inside it, its panels top to bottom
+          box.append(h('div', { class: 'lay-cols' }, list.map((c, ci) => h('div', { class: 'lay-col' },
+            h('div', { class: 'lay-col-head' }, h('b', null, `Column ${ci + 1}`),
+              h('span', { class: 'lay-acts' },
+                ci > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move this column left', onclick: () => { move(list, ci, -1); save(true); } }, '←') : null,
+                ci < list.length - 1 ? h('button', { type: 'button', class: 'icon', title: 'Move this column right', onclick: () => { move(list, ci, 1); save(true); } }, '→') : null,
+                h('button', { type: 'button', class: 'icon del', title: 'Remove this column', onclick: () => { list.splice(ci, 1); save(true); } }, '✕'))),
+            h('div', { class: 'lay-panels' }, c.panels.length ? c.panels.map((p, pi) => h('div', { class: 'lay-panel' },
+              h('span', null, nameOf(p)),
+              h('span', { class: 'lay-acts' },
+                pi > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move up', onclick: () => { move(c.panels, pi, -1); save(true); } }, '↑') : null,
+                pi < c.panels.length - 1 ? h('button', { type: 'button', class: 'icon', title: 'Move down', onclick: () => { move(c.panels, pi, 1); save(true); } }, '↓') : null,
+                h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { c.panels.splice(pi, 1); save(true); } }, '✕'))))
+              : h('div', { class: 'empty-hint' }, 'Empty: add a panel.')),
+            (() => {
+              const left = PANEL_OPTS.filter(o => !used.has(o[0]));
+              return left.length ? h('select', { class: 'lay-add', onchange: e => { if (e.target.value) { c.panels.push(e.target.value); save(true); } } },
+                h('option', { value: '' }, '+ Add a panel…'), left.map(o => h('option', { value: o[0] }, o[1]))) : null;
+            })(),
+            h('label', { class: 'lay-width' }, 'Width ', h('input', { type: 'number', min: 0.2, max: 6, step: 0.1, value: c.width == null ? 1 : c.width,
+              oninput: e => { c.width = e.target.value === '' ? 1 : Number(e.target.value); save(false); } }))))));
+          if (list.length < 6) box.append(h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { list.push({ panels: [], width: 1 }); save(true); } }, '+ Add column')));
           const hints = [];
-          const has = p => list.some(c => (c.panels || []).includes(p));
+          const has = p => used.has(p);
           if (has('comms') && !v.commsStation) hints.push('Comms needs an intercom station (below).');
           if (has('controls') && !v.controls) hints.push('Controls needs the Controls button turned on (below).');
           if (has('transcript') && !get('prodcom.enabled') && !get('comms.enabled')) hints.push('The transcript is turned off under Comms transcript.');
