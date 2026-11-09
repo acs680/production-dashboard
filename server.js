@@ -1527,8 +1527,141 @@ function keywordAlerts() {
     channels: [...new Set([...nameList(a.channels), ...nameList(a.chatChannels)].map(k => String(k).trim()).filter(Boolean))],
     // with campuses: watch this campus ("here"), the main campus's delayed feed ("main"), or "both"
     from: ['here', 'main', 'both'].includes(a.from) ? a.from : 'here',
+    // optional: also show this on ProPresenter's stage display while the alert is on ({alert} {item} {text})
+    stageMessage: String(a.stageMessage || '').trim().slice(0, 300),
+    // optional: switch the stage display to this layout (by name) while the alert is on; stageScreen '' = every stage screen
+    stageLayout: String(a.stageLayout || '').trim(), stageScreen: String(a.stageScreen || '').trim(),
   })).filter(a => a.name && a.keywords.length);
 }
+
+// ---------------------------------------------------------------- alerts -> ProPresenter stage message
+// The TVs work out their own alerts; this does the same on the server for alerts that have a stage
+// message, so each campus's ProPresenter gets it once (not once per TV). It only clears a stage message
+// it showed itself, and only if nobody has changed it since.
+const akey = s => String(s == null ? '' : s).trim().toLowerCase().replace(/[\s\-_.,:;'"’()\/&]+/g, '');
+function alertHits(a) {
+  const has = t => { t = String(t || '').toLowerCase(); return !!t && a.keywords.some(k => k && t.includes(String(k).toLowerCase())); };
+  const cats = a.categories.map(akey), chans = a.channels.map(akey);
+  const noteHit = it => {
+    if (!it) return false;
+    if (a.sources.includes('notes') && it.notes && has(it.notes.filter(n => !cats.length || cats.includes(akey(n.category))).map(n => n.content).join('\n'))) return true;
+    return a.sources.includes('description') && has(it.details || it.description);
+  };
+  const sets = [];
+  const remote = !!(LINK && hubCampus && thisCampus && hubCampus.id !== thisCampus.id);
+  if (a.from !== 'main' || !remote) sets.push({ items: (latest.pco && latest.pco.items) || [], cur: latest.live && latest.live.currentItemId, pc: latest.prodcom, lag: 0, where: '' });
+  if (a.from !== 'here' && remote) sets.push({ items: (main.pco && main.pco.items) || [], cur: main.live && main.live.currentItemId, pc: main.prodcom, lag: follow.delaySeconds * 1000, where: hubCampus.name });
+  const windowMs = (Number(cfg.keywordChatSeconds) || 30) * 1000;
+  for (const S of sets) {
+    const list = S.items, ci = list.findIndex(x => x.id === S.cur);
+    let ni = -1;
+    if (ci >= 0) for (let i = ci + 1; i < list.length; i++) if (list[i].type !== 'header') { ni = i; break; }
+    if (ci >= 0 && a.when !== 'next' && noteHit(list[ci])) return { rank: 0, item: list[ci].title, text: '', key: 'now' + list[ci].id + S.where };
+    if (ci >= 0 && a.when !== 'now' && ni >= 0 && noteHit(list[ni])) return { rank: 2, item: list[ni].title, text: '', key: 'next' + list[ni].id + S.where };
+  }
+  if (a.sources.includes('chat') && latest.chat && latest.chat.messages) {
+    const since = Date.now() - windowMs;
+    for (let i = latest.chat.messages.length - 1; i >= 0; i--) {
+      const m = latest.chat.messages[i];
+      if (m.at < since) break;
+      if (chans.length && !chans.includes(akey(m.channel))) continue;
+      if (has(m.text)) return { rank: 1, item: '', text: m.text, key: 'chat' + m.id };
+    }
+  }
+  if (a.sources.includes('prodcom')) for (const S of sets) {
+    const es = (S.pc && S.pc.entries) || [], since = Date.now() - S.lag - windowMs;
+    for (let i = es.length - 1; i >= 0; i--) {
+      const e = es[i], at = Date.parse(e.date);
+      if (e.inProgress) continue;
+      if (!isNaN(at) && at < since) break;
+      if (chans.length && !chans.includes(akey(e.channel)) && !chans.includes(akey(e.channelId))) continue;
+      if (has(e.text)) return { rank: 1, item: '', text: e.text, key: 'pc' + e.id + S.where };
+    }
+  }
+  return null;
+}
+let stageOwned = null;    // { text } the stage message an alert put up
+let layoutOwned = null;   // { key, layoutId, restore: [{ screen, layout }] } stage layouts an alert switched
+async function ppReq(method, p, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetchWithTimeout(ppBase + p, opts, 3000);
+  if (!r.ok) throw new Error(`ProPresenter answered HTTP ${r.status} (${method} ${p})`);
+  const t = await r.text();
+  try { return t ? JSON.parse(t) : null; } catch { return t; }
+}
+const setStage = text => text ? ppReq('PUT', '/v1/stage/message', text) : ppReq('DELETE', '/v1/stage/message');
+async function stageScreensNow() {
+  const map = await ppReq('GET', '/v1/stage/layout_map');
+  return (Array.isArray(map) ? map : []).map(x => ({ id: x.screen && x.screen.uuid, name: (x.screen && x.screen.name) || '', layout: x.layout && x.layout.uuid })).filter(x => x.id);
+}
+async function switchLayout(a) {
+  const layouts = await ppReq('GET', '/v1/stage/layouts');
+  const target = (Array.isArray(layouts) ? layouts : []).find(l => l.id && akey(l.id.name) === akey(a.stageLayout));
+  if (!target) throw new Error(`no stage layout called "${a.stageLayout}" in ProPresenter`);
+  const screens = (await stageScreensNow()).filter(x => !a.stageScreen || akey(x.name) === akey(a.stageScreen));
+  if (!screens.length) throw new Error(a.stageScreen ? `no stage screen called "${a.stageScreen}"` : 'no stage screens set up in ProPresenter');
+  const restore = layoutOwned ? layoutOwned.restore : [];
+  for (const sc of screens) {
+    if (!restore.some(r => r.screen === sc.id)) restore.push({ screen: sc.id, layout: sc.layout });   // what to go back to
+    if (sc.layout !== target.id.uuid) await ppReq('GET', `/v1/stage/screen/${sc.id}/layout/${target.id.uuid}`);
+  }
+  return { layoutId: target.id.uuid, restore };
+}
+async function restoreLayouts() {
+  if (!layoutOwned) return;
+  const now = await stageScreensNow();
+  for (const r of layoutOwned.restore) {
+    const sc = now.find(x => x.id === r.screen);
+    // put it back only if it still shows the alert's layout (someone may have changed it since)
+    if (sc && r.layout && sc.layout === layoutOwned.layoutId && r.layout !== layoutOwned.layoutId) await ppReq('GET', `/v1/stage/screen/${r.screen}/layout/${r.layout}`);
+  }
+  layoutOwned = null;
+}
+let stageBusy = false;
+async function alertStageTick() {
+  if (stageBusy || DEMO || !ppWasUp) return;
+  const withStage = keywordAlerts().filter(a => a.stageMessage || a.stageLayout);
+  if (!withStage.length && !stageOwned && !layoutOwned) return;
+  stageBusy = true;
+  try {
+    // The alert to show: one on the NOW item first, then chat / transcript, then NEXT (like the banner)
+    let lead = null;
+    for (const a of withStage) {
+      const h = alertHits(a);
+      if (h && (!lead || h.rank < lead.h.rank)) lead = { a, h };
+    }
+    // Stage message
+    const msgLead = lead && lead.a.stageMessage ? lead : null;
+    if (msgLead) {
+      const text = msgLead.a.stageMessage.replace(/\{alert\}/gi, msgLead.a.name).replace(/\{item\}/gi, msgLead.h.item).replace(/\{text\}/gi, msgLead.h.text)
+        .replace(/\s+/g, ' ').trim().slice(0, 300);
+      if (text && (!stageOwned || stageOwned.text !== text)) {
+        await setStage(text);
+        stageOwned = { text };
+        console.log(`Alert "${msgLead.a.name}": stage message "${text}"`);
+      }
+    } else if (stageOwned) {
+      if (String((latest.pp && latest.pp.stageMessage) || '').trim() === stageOwned.text) { await setStage(''); console.log('Alert ended: stage message cleared'); }
+      stageOwned = null;
+    }
+    // Stage layout
+    const layLead = lead && lead.a.stageLayout ? lead : null;
+    const want = layLead ? akey(layLead.a.stageLayout) + '|' + akey(layLead.a.stageScreen) : null;
+    if (want && (!layoutOwned || layoutOwned.key !== want)) {
+      const r = await switchLayout(layLead.a);
+      layoutOwned = { key: want, ...r };
+      console.log(`Alert "${layLead.a.name}": stage layout "${layLead.a.stageLayout}"${layLead.a.stageScreen ? ' on ' + layLead.a.stageScreen : ''}`);
+    } else if (!want && layoutOwned) {
+      await restoreLayouts();
+      console.log('Alert ended: stage layouts put back (where nobody changed them)');
+    }
+  } catch (e) {
+    console.warn('Alert stage display: ' + e.message);
+    if (/no stage (layout|screen)/.test(e.message)) layoutOwned = { key: lead ? akey(lead.a.stageLayout) + '|' + akey(lead.a.stageScreen) : 'x', layoutId: null, restore: [] };   // don't retry every second
+  } finally { stageBusy = false; }
+}
+setInterval(alertStageTick, 1000);
 
 // ---------------------------------------------------------------- settings page
 function serveFile(res, rel) {
@@ -1723,6 +1856,12 @@ const admin = require('./admin')({
   shureChannels: () => ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
   audioDevices: async () => parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')),
   outputDevices,
+  // Stage layout and screen names, for the keyword alert editor
+  stageLists: async () => {
+    const [l, m] = await Promise.all([ppReq('GET', '/v1/stage/layouts').catch(() => []), ppReq('GET', '/v1/stage/layout_map').catch(() => [])]);
+    return { layouts: (Array.isArray(l) ? l : []).map(x => x.id && x.id.name).filter(Boolean),
+             screens: (Array.isArray(m) ? m : []).map(x => x.screen && x.screen.name).filter(Boolean) };
+  },
   audioStatus: () => ({ sources: audioX.list(), outputs: audioX.outputList() }),
   probeAudio: (device, seconds) => SPL.probeDevice(splCfg.ffmpegPath || 'ffmpeg', device, seconds),
   ffmpegVersion: p => new Promise((resolve, reject) => {

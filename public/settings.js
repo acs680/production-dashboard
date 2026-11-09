@@ -548,13 +548,14 @@
     ] },
     { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the notes or description of the item that is NOW or NEXT in Services Live, in a crew chat message, or in the comms transcript.', render: () => [
       card('Alerts', 'Each page chooses which alerts it shows (under Pages). Note and description alerts appear while a Services Live session is running; chat and transcript alerts appear any time.',
-        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed.', () => {
+        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed. Stage message / layout (optional): while the alert is on, ProPresenter’s stage display shows this message and/or switches to this stage layout (on one stage screen, or all); both go back when the alert ends. In the message, {alert} is the alert’s name, {item} the item that set it off, {text} the chat or transcript line.', () => {
           const SRC = [['notes', 'Notes'], ['description', 'Description'], ['chat', 'Chat'], ['prodcom', 'Transcript']];
           const list = tagsUi.alertRows || (tagsUi.alertRows = (get('keywordAlerts') || []).map(a => ({
             name: a.name || '', keywords: (a.keywords || []).join(', '),
             sources: SRC.map(x => x[0]).filter(x => (a.sources && a.sources.length ? a.sources : ['notes']).includes(x)),
             when: a.when || 'both', color: a.color || 'red', categories: (a.categories || []).join(', '),
-            channels: [...new Set([...(a.channels || []), ...(a.chatChannels || [])])].join(', '), from: a.from || 'here' })));
+            channels: [...new Set([...(a.channels || []), ...(a.chatChannels || [])])].join(', '), from: a.from || 'here',
+            stageMessage: a.stageMessage || '', stageLayout: a.stageLayout || '', stageScreen: a.stageScreen || '' })));
           const hubName = campusMode() ? ((work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'Main campus') : '';
           const feed = r => r.sources.includes('chat') || r.sources.includes('prodcom');
           const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -569,11 +570,16 @@
               suggest: [...(get('chat.channels') || []).map(c => c.name), ...(opts.prodcomChannels || [])] },
             ...(campusMode() ? [{ key: 'from', label: 'Campus (notes, description, transcript)', type: 'select', width: '1.1fr',
               options: [['here', 'Each campus’s own'], ['main', `${hubName}’s (delayed at the others)`], ['both', 'Both']] }] : []),
+            { key: 'stageMessage', label: 'Stage message (optional)', width: '1.3fr', placeholder: 'e.g. {alert}: {item}' },
+            { key: 'stageLayout', label: 'Stage layout (optional)', width: '1fr', placeholder: 'No change', suggest: opts.stageLayouts },
+            { key: 'stageScreen', label: 'Stage screen', width: '0.9fr', placeholder: 'All', suggest: opts.stageScreens, enabled: r => !!String(r.stageLayout || '').trim() },
           ], (l, rr) => {
             set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), sources: r.sources.length ? r.sources : ['notes'], when: r.when, color: r.color,
-                                              categories: split(r.categories), channels: split(r.channels), ...(r.from && r.from !== 'here' ? { from: r.from } : {}) })));
+                                              categories: split(r.categories), channels: split(r.channels), ...(r.from && r.from !== 'here' ? { from: r.from } : {}),
+                                              ...(String(r.stageMessage || '').trim() ? { stageMessage: String(r.stageMessage).trim() } : {}),
+                                              ...(String(r.stageLayout || '').trim() ? { stageLayout: String(r.stageLayout).trim(), stageScreen: String(r.stageScreen || '').trim() } : {}) })));
             if (rr) render();
-          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '', from: 'here' } });
+          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '', from: 'here', stageMessage: '', stageLayout: '', stageScreen: '' } });
         }, { wide: true }),
         F('keywordChatSeconds', 'Chat & transcript alerts stay up for', 'How long an alert set off by a chat message or transcript line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
         F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),

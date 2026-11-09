@@ -298,6 +298,7 @@ module.exports = function createAdmin(ctx) {
     }
     for (const n of ctx.timerNames()) add(o.timers, n);
     o.macros = ((ctx.latest.ppctl && ctx.latest.ppctl.macros) || []).map(m => m.name).filter(Boolean);
+    try { const st = await ctx.stageLists(); o.stageLayouts = st.layouts; o.stageScreens = st.screens; } catch { o.stageLayouts = []; o.stageScreens = []; }
     for (const c of ctx.prodcomChannels()) add(o.prodcomChannels, c);
     o.shureChannels = ctx.shureChannels();
     try { o.audioDevices = await ctx.audioDevices(); } catch (e) { o.notes.push('Audio devices: ' + e.message); }

@@ -234,6 +234,20 @@ Matching ignores capital letters and also finds the keyword inside longer words 
 "baptisms"). Note and description alerts only appear while a Services Live session is running; chat
 and ProdCom alerts appear any time.
 
+### Alerts on ProPresenter's stage display
+
+Each alert can also drive ProPresenter's stage display while it's on (Settings → Keyword alerts):
+
+- **Stage message**: shown on the stage display, e.g. `{alert}: {item}`. `{alert}` is the alert's name,
+  `{item}` the item that set it off, `{text}` the chat or transcript line.
+- **Stage layout** (and **Stage screen**): switch one stage screen, or all of them, to that layout.
+
+When the alert ends, the message is cleared and each screen goes back to the layout it had, unless
+someone changed it in the meantime (then it's left alone). If several alerts with stage settings are
+on at once, the one on the NOW item wins, then chat / transcript, then NEXT. This runs on the
+dashboard server, once per campus (not once per TV), on that campus's ProPresenter; it doesn't need
+the Controls PIN.
+
 ## 4a-3. Crew chat
 Your team sends messages from **`http://<server-IP>:8080/chat`** on a phone, tablet or laptop; the TV
 pages show them. Set it up in Settings → Crew chat:
