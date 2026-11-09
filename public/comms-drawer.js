@@ -23,7 +23,38 @@
       secureUrl: cfg.secureUrl ? cfg.secureUrl + location.pathname : null,
       onError: function (msg) { ic = null; if (/PIN/.test(msg)) { lsSet('pin', ''); start(); body.insertAdjacentHTML('afterbegin', '<div class="ctl-err">' + msg + '</div>'); } } });
   }
-  function render() { $('icOpen').classList.toggle('hidden', !enabled()); if (!enabled() && open) setOpen(false); }
+  // ---- background listening (e.g. a green room screen): no button, listen only, always on
+  var bg = null, bgNote = null;
+  function background() { return enabled() && view.commsMode === 'background'; }
+  function note(text, onClick) {
+    if (!bgNote) { bgNote = document.createElement('button'); bgNote.type = 'button'; bgNote.className = 'ic-bg-note'; document.body.appendChild(bgNote); }
+    bgNote.textContent = text; bgNote.onclick = onClick; bgNote.classList.toggle('hidden', !text);
+  }
+  function startBackground() {
+    if (bg) return;
+    if (cfg.intercomNeedPin && !lsGet('pin')) {
+      return note('Comms: enter the intercom PIN to listen', function () { var p = window.prompt('Intercom PIN'); if (p) { lsSet('pin', p); note(''); startBackground(); } });
+    }
+    var box = document.createElement('div'); box.className = 'hidden'; box.id = 'icBackground'; document.body.appendChild(box);
+    bg = window.Intercom.mount(box, { station: view.commsStation, name: view.title || view.commsStation, pin: lsGet('pin'), listenOnly: true,
+      volume: (Number(view.commsVolume) || 100) / 100,
+      onError: function (msg) { bg = null; box.remove(); if (/PIN/.test(msg)) { lsSet('pin', ''); startBackground(); } else note('Comms: ' + msg, function () { note(''); startBackground(); }); } });
+    // Browsers only play sound after someone clicks or taps the page once
+    var unlock = function () { if (bg) bg.startAudio(); setTimeout(check, 300); };
+    var check = function () {
+      if (!bg) return;
+      if (bg.audioRunning()) { note(''); document.removeEventListener('pointerdown', unlock, true); document.removeEventListener('keydown', unlock, true); }
+      else note('Click anywhere to turn on comms audio', unlock);
+    };
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('keydown', unlock, true);
+    setTimeout(check, 1500);
+  }
+  function render() {
+    $('icOpen').classList.toggle('hidden', !enabled() || background());
+    if ((!enabled() || background()) && open) setOpen(false);
+    if (background()) startBackground();
+  }
   $('icOpen').onclick = function () { setOpen(true); if (ic) ic.startAudio(); };
   $('icClose').onclick = function () { setOpen(false); };   // closing the drawer keeps comms connected; the page keeps listening
   document.addEventListener('dash:config', function (e) { cfg = e.detail.cfg; view = e.detail.view; render(); });

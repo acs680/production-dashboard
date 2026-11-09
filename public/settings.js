@@ -639,7 +639,7 @@
     const grid = h('div', { class: 'ic-grid' });
     const drawGrid = () => {
       grid.replaceChildren(h('table', null,
-        h('thead', null, h('tr', null, h('th', null, 'Station'), names.map(n => h('th', null, n)), h('th', null, 'Groups'), h('th'))),
+        h('thead', null, h('tr', null, h('th', null, 'Station'), names.map(n => h('th', null, n)), h('th', null, 'Groups'), h('th', { title: 'Offered on the /comms phone page. Turn off for stations only pages use, e.g. a green room screen.' }, 'Phone page'), h('th'))),
         h('tbody', null, stations.map((st, i) => {
           const perm = n => ((st.channels || []).find(p => p && String(p.channel).toLowerCase() === n.toLowerCase()) || {}).mode || 'off';
           return h('tr', null,
@@ -652,6 +652,7 @@
             h('td', null, h('span', { class: 'checks' }, groups.filter(g => g && g.name).map(g => h('label', null,
               h('input', { type: 'checkbox', checked: (st.groups || []).includes(g.name), onchange: e => {
                 st.groups = (st.groups || []).filter(x => x !== g.name); if (e.target.checked) st.groups.push(g.name); setStations(); } }), ' ' + g.name)))),
+            h('td', null, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: !st.hidden, onchange: e => { if (e.target.checked) delete st.hidden; else st.hidden = true; setStations(); } }), h('span', { class: 'track' }))),
             h('td', null, h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { stations.splice(i, 1); setStations(); render(); } }, '✕')));
         }))),
         h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { stations.push({ name: '', channels: names.map(n => ({ channel: n, mode: 'listen' })), groups: [] }); setStations(); render(); } }, '+ Add station')));
@@ -677,7 +678,7 @@
           { key: 'name', label: 'Group', width: '1fr', placeholder: 'e.g. All' },
           { key: 'channels', label: 'Channels', type: 'checks', width: '3fr', options: names.map(n => [n, n]) },
         ], (l, rr) => { set('intercom.groups', l); if (rr) render(); }, { addLabel: '+ Add group', newRow: { name: '', channels: [] } }), { wide: true })),
-      card('Stations', 'Each dashboard page or phone joins as a station. For each channel: — (not on it), Listen, or Talk (talk and listen). Pages pick their station under Pages.',
+      card('Stations', 'Each dashboard page or phone joins as a station. For each channel: — (not on it), Listen, or Talk (talk and listen). Pages pick their station under Pages. Phone page: whether the station is offered on /comms (turn off for page-only stations like a green room screen).',
         F('intercom.stations', 'Stations', null, () => grid, { wide: true })),
       card('Secure address (for phone microphones)', 'Phones and other computers can only use their microphone on a secure (https) address; on the normal address they can listen but not talk. This dashboard computer itself can always talk at http://localhost.',
         F('https.enabled', 'Also serve a secure address', null, () => toggle('https.enabled')),
@@ -921,7 +922,10 @@
         F(viewPath('mainDelayControls'), 'Delay buttons', 'Adds −30s / −5s / +5s / +30s buttons to the strip so the producer can line the main campus’s clocks up with the video they’re playing. Needs a mouse on that screen. The change applies to the whole campus and stays until reset.', () => toggle(viewPath('mainDelayControls')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainProdcomChannels'), 'Transcript', 'The latest line from these transcript channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
       card('Comms', get('intercom.enabled') ? 'A Comms button on this page opens the intercom as this station (best on a screen with a mouse or touch and a headset).' : 'Turn on the intercom under Intercom first.',
-        F(viewPath('commsStation'), 'Intercom station', null, () => select(viewPath('commsStation'), [['', 'None (no Comms button)'], ...((get('intercom.stations') || []).filter(x => x && x.name).map(x => [x.name, x.name]))]))),
+        F(viewPath('commsStation'), 'Intercom station', null, () => select(viewPath('commsStation'), [['', 'None'], ...((get('intercom.stations') || []).filter(x => x && x.name).map(x => [x.name, x.name]))])),
+        F(viewPath('commsMode'), 'How', 'Listen in the background: the page joins by itself, listen only, with nothing on screen, e.g. the green room. Browsers play sound only after one click or tap on the page, so it shows “Click anywhere to turn on comms audio” until then (or set the TV’s browser to allow sound; see the README).',
+          () => seg([['button', 'Comms button'], ['background', 'Listen in the background']], v.commsMode === 'background' ? 'background' : 'button', val => { set(viewPath('commsMode'), val); render(); }), { showIf: () => !!v.commsStation }),
+        F(viewPath('commsVolume'), 'Volume', null, () => textInput(viewPath('commsVolume'), { type: 'number', min: 0, max: 200, unit: '%' }), { showIf: () => !!v.commsStation && v.commsMode === 'background' })),
       card('Controls', data.secretsSet['controls.pin'] || get('controls.pin') ? 'A Controls button on this page opens the controls. Best on a screen with a mouse or touch, like the producer’s computer or an iPad.' : 'Set a Controls PIN under ProPresenter first.',
         F(viewPath('controls'), 'Controls button', null, () => toggle(viewPath('controls'))),
         F(viewPath('controlGroups'), 'Controls shown', null, () => tags(viewPath('controlGroups'), { mode: 'allIfEmpty', allLabel: 'All', ordered: false,

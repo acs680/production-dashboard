@@ -109,7 +109,7 @@
 
     // ---------------------------------------------------------------- connection
     function connect() {
-      var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/intercom/ws?station=' + encodeURIComponent(opts.station) +
+      var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/intercom/ws?station=' + encodeURIComponent(opts.station) + (opts.listenOnly ? '&listen=1' : '') +
         '&name=' + encodeURIComponent(opts.name || '') + '&pin=' + encodeURIComponent(opts.pin || '');
       ws = new WebSocket(url);
       ws.binaryType = 'arraybuffer';
@@ -121,7 +121,7 @@
         if (m.t === 'hello') {
           var first = !hello;
           hello = m;
-          if (first) hello.channels.forEach(function (c) { listen[c.name] = true; if (vol[c.name] == null) vol[c.name] = 1; });
+          if (first) hello.channels.forEach(function (c) { listen[c.name] = true; if (vol[c.name] == null) vol[c.name] = opts.volume == null ? 1 : opts.volume; });
           draw(); sendState(true);
           status('Connected as ' + (opts.name && opts.name !== m.station ? opts.name + ' · ' : '') + m.station + (m.campus ? ' · ' + m.campus : ''));
         }
@@ -251,7 +251,7 @@
     // Start audio on this first tap (browsers need one before they play sound), then connect
     connect();
     audio().catch(function (e) { status('Can’t play audio here: ' + (e && e.message || e), true); });
-    return { leave: leave, startAudio: audio };
+    return { leave: leave, startAudio: audio, audioRunning: function () { return !!(ctx && ctx.state === 'running'); } };
   }
   window.Intercom = { mount: mount };
 })();

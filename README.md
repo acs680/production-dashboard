@@ -417,6 +417,15 @@ audio, and the transcript shows what's said on that intercom channel, with who s
 **On a phone or laptop**: open `http://<dashboard>:8080/comms`, pick a station, type your name, Join.
 **On a dashboard page**: under Pages, pick the page's **Intercom station**; a **Comms** button opens it.
 
+**Listening in the background** (e.g. the worship dashboard in the green room): under Pages → Comms,
+pick a station and **Listen in the background**. The page joins by itself, listen only (it can never
+talk), with nothing on screen, at the volume you set. In the station grid, turn off **Phone page** for
+stations like this so they aren't offered on /comms. Browsers play sound only after one click or tap
+on the page, so the page shows "Click anywhere to turn on comms audio" until then. On a TV with no
+mouse, let the browser play sound by itself: Chrome, start it with `--autoplay-policy=no-user-gesture-required`
+(e.g. in a kiosk shortcut); Safari on a Mac, Safari → Settings for This Website → Auto-Play →
+Allow All Auto-Play.
+
 Each channel has a **TALK** button (tap to latch on, tap again for off; or hold to talk only while
 pressed), **Listening / Muted**, and a volume slider. The channel shows who is talking on it. Use
 headphones or a headset so the mic doesn't pick up what you hear.

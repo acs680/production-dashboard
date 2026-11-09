@@ -192,6 +192,9 @@ module.exports = function createAdmin(ctx) {
       }
       if (ic.enabled && !(ic.stations || []).some(x => x && x.name)) errs.push({ path: 'intercom.stations', message: 'add at least one station' });
     }
+    for (const [name, v] of Object.entries(c.views || {})) {
+      if (v && v.commsVolume != null && v.commsVolume !== '' && (typeof v.commsVolume !== 'number' || v.commsVolume < 0 || v.commsVolume > 200)) errs.push({ path: `views.${name}.commsVolume`, message: 'volume must be 0 to 200 %' });
+    }
     num(['https', 'port'], 1, 65535);
     if (c.https && c.https.enabled && Number(c.https.port) === Number(c.port || 8080)) errs.push({ path: 'https.port', message: 'must be different from the web port' });
     // Audio between campuses

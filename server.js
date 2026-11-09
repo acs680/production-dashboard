@@ -1182,6 +1182,8 @@ const VIEW_BASE = {
   mainFeed: false, mainTimers: [], mainNowNext: true, mainProdcomChannels: [],
   mainDelayControls: false,     // +/– buttons on the strip to nudge this campus's delay live (needs a mouse)
   commsStation: '',             // intercom station this page uses ('' = no intercom on this page)
+  commsMode: 'button',          // "button": a Comms button opens it; "background": listen only, always on, nothing on screen
+  commsVolume: 100,             // background listening volume, percent
   // ProPresenter controls (needs controls.pin): a Controls button opens a drawer with these groups
   controls: false, controlGroups: [], controlMacros: [],   // [] = all groups / all macros
 };

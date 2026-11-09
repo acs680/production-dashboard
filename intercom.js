@@ -51,7 +51,8 @@ function createIntercom(ctx) {
       // a group only talks on the channels this station may talk on
       .map(g => ({ name: g.name, channels: g.channels.map(n => chByKey.get(key(n)).name).filter(n => perms[n] === 'talk') }))
       .filter(g => g.channels.length);
-    return { name: String(x.name).trim(), perms, groups: gs };
+    // hidden: only for dashboard pages (e.g. a green room screen); not offered on the /comms phone page
+    return { name: String(x.name).trim(), perms, groups: gs, hidden: !!x.hidden };
   });
   const stationFor = name => stations.find(s => key(s.name) === key(name));
   const enabled = () => !!c.enabled && channels.length > 0 && stations.length > 0;
@@ -199,12 +200,15 @@ function createIntercom(ctx) {
     if (!enabled()) { socket.destroy(); return true; }
     const conn = WS.upgrade(req, socket, head);
     if (!conn) return true;
-    const st = stationFor(url.searchParams.get('station'));
+    let st = stationFor(url.searchParams.get('station'));
+    // A page listening in the background: the same channels, listen only (it can never talk)
+    if (st && url.searchParams.get('listen') === '1')
+      st = { ...st, groups: [], perms: Object.fromEntries(Object.keys(st.perms).map(k => [k, 'listen'])) };
     const name = String(url.searchParams.get('name') || '').trim().slice(0, 30);
     const fail = msg => { conn.send(JSON.stringify({ t: 'error', msg })); setTimeout(() => conn.close(), 300); };
     if (!st) return fail('That station isn’t set up any more. Pick another.'), true;
     if (!pinOk(url.searchParams.get('pin'))) return setTimeout(() => fail('Wrong intercom PIN'), 800), true;
-    const cl = { id: nextId++, conn, station: st, label: name ? `${name} (${st.name})` : st.name, talk: new Set(), listen: new Set(), vol: {}, q: [], started: false, frame: null };
+    const cl = { id: nextId++, conn, station: st, label: name && key(name) !== key(st.name) ? `${name} (${st.name})` : st.name, talk: new Set(), listen: new Set(), vol: {}, q: [], started: false, frame: null };
     for (const [ch, m] of Object.entries(st.perms)) if (m) cl.listen.add(ch);
     clients.add(cl);
     ctx.log(`Intercom: ${cl.label} joined`);
@@ -234,7 +238,7 @@ function createIntercom(ctx) {
     if (url.pathname !== '/api/intercom') return false;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     const hp = ctx.httpsPort ? ctx.httpsPort() : null, host = String(req.headers.host || 'localhost').replace(/:\d+$/, '');
-    res.end(JSON.stringify({ enabled: enabled(), needPin: !!c.pin, campus: ctx.campusName || '', stations: stations.map(s => s.name),
+    res.end(JSON.stringify({ enabled: enabled(), needPin: !!c.pin, campus: ctx.campusName || '', stations: stations.filter(s => !s.hidden).map(s => s.name),
                              secure: !!req.socket.encrypted, secureUrl: hp ? `https://${host}:${hp}/comms` : null }));
     return true;
   }
