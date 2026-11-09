@@ -631,7 +631,7 @@ async function refreshPCO() {
       catch { serviceTypeNames[plan.stId] = ''; }
     }
     const [it, tm, times, notes] = await Promise.all([
-      pcoAll(`${base}/items?per_page=100&include=item_notes`),
+      pcoAll(`${base}/items?per_page=100&include=item_notes,song,arrangement`),
       pcoAll(`${base}/team_members?per_page=100&include=team`),
       pcoAll(`${base}/plan_times?per_page=50`),
       pcoAll(`${base}/notes?per_page=100`).catch(() => ({ data: [] })),
@@ -645,6 +645,25 @@ async function refreshPCO() {
       const content = stripHtml(inc.attributes.content).split('\n').map(l => l.trim()).filter(Boolean).join('\n');
       if (content) itemNotes[inc.id] = { category, content };
     }
+    // Songs and arrangements (BPM, meter, sequence, author, CCLI), when the item is a song
+    const incOf = (type, rel, i) => {
+      const r = i.relationships && i.relationships[rel] && i.relationships[rel].data;
+      return r ? it.included.find(x => x.type === type && x.id === r.id) : null;
+    };
+    const seqText = s => (Array.isArray(s) ? s : []).map(x => typeof x === 'string' ? x : (x && (x.label || x.name || x.short)) || '').filter(Boolean).join(' ');
+    const songInfo = i => {
+      const a = (incOf('Arrangement', 'arrangement', i) || {}).attributes || {}, s = (incOf('Song', 'song', i) || {}).attributes || {};
+      const ia = i.attributes || {};
+      return {
+        bpm: a.bpm ? Math.round(Number(a.bpm) * 10) / 10 : null,
+        meter: a.meter || '',
+        arrangement: a.name || '',
+        // the item's own sequence if it was changed for this service, else the arrangement's
+        sequence: seqText(ia.custom_arrangement_sequence_short) || seqText(ia.custom_arrangement_sequence) || seqText(a.sequence_short) || seqText(a.sequence),
+        author: s.author || '',
+        ccli: s.ccli_number ? String(s.ccli_number) : '',
+      };
+    };
     const notesFor = i => {
       const refs = (i.relationships && i.relationships.item_notes && i.relationships.item_notes.data) || [];
       return refs.map(r => itemNotes[r.id]).filter(Boolean);
@@ -662,6 +681,7 @@ async function refreshPCO() {
         description: stripHtml(i.attributes.description).split('\n')[0].trim(),
         details: stripHtml(i.attributes.description).replace(/\s+/g, ' ').trim(),   // full description, for keyword alerts
         notes: notesFor(i),
+        ...songInfo(i),
       }));
 
     const teamInfo = {};
@@ -1184,6 +1204,8 @@ const VIEW_BASE = {
   // Custom layout: [] = automatic (as before), or columns left to right, each { panels: [...stacked top to
   // bottom], width } with panels from order, notes, team, mics, transcript, chat, comms, controls
   layout: [],
+  // What the order of service shows under / beside each item
+  orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
   commsStation: '',             // intercom station this page uses ('' = no intercom on this page)
   commsMode: 'button',          // "button": a Comms button opens it; "background": listen only, always on, nothing on screen
   commsVolume: 100,             // background listening volume, percent
@@ -1223,6 +1245,8 @@ const VIEWS = {};
     if (v.chat === true) v.chat = 'panel';
     v.chatCompose = v.chatCompose === true;
     v.controls = v.controls === true;
+    const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
+    v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];
     v.layout = (Array.isArray(v.layout) ? v.layout : []).map(c => ({
       panels: [...new Set((Array.isArray(c && c.panels) ? c.panels : []).map(String).filter(p => PANELS.includes(p)))],

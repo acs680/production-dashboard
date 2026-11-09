@@ -240,10 +240,22 @@
       if (idx === curIdx) cls.push('current');
       if (idx === nextIdx) cls.push('next');
       var tag = idx === curIdx ? '<span class="tag">NOW</span>' : idx === nextIdx ? '<span class="tag">NEXT</span>' : '';
+      // Item details this page shows (Settings → Pages → Order of service → Item details)
+      var D = V().orderDetails || ['description', 'key', 'length'], has = function (k) { return D.indexOf(k) >= 0; };
+      var meta = [];
+      if (has('arrangement') && it.arrangement) meta.push(esc(it.arrangement));
+      if (has('bpm') && it.bpm) meta.push('<b>' + esc(it.bpm) + '</b> BPM');
+      if (has('meter') && it.meter) meta.push(esc(it.meter));
+      var credits = [];
+      if (has('author') && it.author) credits.push(esc(it.author));
+      if (has('ccli') && it.ccli) credits.push('CCLI ' + esc(it.ccli));
       return '<li class="' + cls.join(' ') + '"><span class="t">' + tag + esc(it.title) +
-        (it.description ? '<span class="d">' + esc(it.description) + '</span>' : '') + '</span>' +
-        '<span>' + (it.key ? '<span class="k">' + esc(it.key) + '</span>' : '') + '</span>' +
-        '<span class="len">' + fmtLen(it.length) + '</span>' + renderItemNotes(pageNotes(it.notes)) + '</li>';
+        (has('description') && it.description ? '<span class="d">' + esc(it.description) + '</span>' : '') +
+        (meta.length ? '<span class="m">' + meta.join(' \u00b7 ') + '</span>' : '') +
+        (has('sequence') && it.sequence ? '<span class="sq">' + esc(it.sequence) + '</span>' : '') +
+        (credits.length ? '<span class="cr">' + credits.join(' \u00b7 ') + '</span>' : '') + '</span>' +
+        '<span>' + (has('key') && it.key ? '<span class="k">' + esc(it.key) + '</span>' : '') + '</span>' +
+        '<span class="len">' + (has('length') ? fmtLen(it.length) : '') + '</span>' + renderItemNotes(pageNotes(it.notes)) + '</li>';
     }).join('');
 
     // Live: keep the live item in view (about a third of the way down).

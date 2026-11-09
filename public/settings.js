@@ -900,6 +900,14 @@
         F(viewPath('showPlanTimes'), 'Plan times (rehearsal, services)', null, () => toggle(viewPath('showPlanTimes')))),
       card('Order of service', null,
         F(viewPath('showOrder'), 'Show the order of service', null, () => toggle(viewPath('showOrder'))),
+        F(viewPath('orderDetails'), 'Item details', 'What each item shows. BPM, meter, arrangement, sequence, author and CCLI come from the song’s arrangement in Planning Center (songs only); the sequence is the item’s own if it was changed for this service.', () => {
+          const OPTS = [['description', 'Description'], ['key', 'Key'], ['length', 'Length'], ['bpm', 'BPM'], ['meter', 'Meter'], ['arrangement', 'Arrangement'], ['sequence', 'Sequence'], ['author', 'Author'], ['ccli', 'CCLI number']];
+          const cur = Array.isArray(v.orderDetails) ? v.orderDetails : ['description', 'key', 'length'];
+          return h('span', { class: 'checks' }, OPTS.map(([k, l]) => h('label', null, h('input', { type: 'checkbox', checked: cur.includes(k), onchange: e => {
+            const next = OPTS.map(o => o[0]).filter(x => x === k ? e.target.checked : cur.includes(x));
+            set(viewPath('orderDetails'), next); render();
+          } }), ' ' + l)));
+        }, { showIf: () => v.showOrder !== false }),
         F(viewPath('itemNotes'), 'Item notes', null, () => toggle(viewPath('itemNotes')), { showIf: () => v.showOrder !== false }),
         F(viewPath('itemNoteCategories'), 'Item note categories', 'Which kinds of item notes, in this order.', () => tags(viewPath('itemNoteCategories'), { mode: 'allIfEmpty', allLabel: 'All categories', ordered: true, suggest: opts.itemNoteCategories }), { showIf: () => v.showOrder !== false && v.itemNotes !== false })),
       card('Team', null,

@@ -167,6 +167,14 @@ override that page's settings for that TV.
 Category and team names must match Planning Center (capital letters don't matter). The older top-level
 `"video"` section still works if it's in your file, but `views.video` takes priority.
 
+## 4a-0. Order of service details
+
+Each page's **Item details** (Settings → Pages → Order of service) chooses what each item shows:
+**Description**, **Key** and **Length** (on by default), plus, for songs, from the song's arrangement in
+Planning Center: **BPM**, **Meter** (e.g. 6/8), **Arrangement** name, **Sequence** (e.g. V1 C V2 C B C;
+the item's own sequence if it was changed for this service), **Author** and **CCLI number**. For
+example: BPM, meter and sequence on the Sound page; author and CCLI on the Media page.
+
 ## 4a-1a. Page layout
 
 Each page's **Layout** card (Settings → Pages) is **Automatic** (the columns pages have always had) or
