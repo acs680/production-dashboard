@@ -12,9 +12,9 @@
   const rawGet = (p, o) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
   // Campuses: in the equipment sections, settings like "propresenter.host" belong to the campus picked at the
   // top of the section, so they read and write campuses.<n>.propresenter.host (falling back to the defaults).
-  const CAMPUS_SECS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'spl'];
+  const CAMPUS_SECS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl'];
   const CAMPUS_PCO = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
-  const DEVICE_SECTIONS = ['propresenter', 'pco', 'mics', 'shure', 'prodcom', 'spl'];
+  const DEVICE_SECTIONS = ['propresenter', 'pco', 'mics', 'shure', 'prodcom', 'audio', 'spl'];
   let editCampus = 0;
   const campusMode = () => !!(work && Array.isArray(work.campuses) && work.campuses.length);
   function cp(p) {
@@ -30,7 +30,7 @@
     const r = remoteCampus();
     if (!r) return opts;
     const l = (opts.campusLists || {})[r.id] || {};
-    return { ...opts, timers: l.timers || [], prodcomChannels: l.prodcomChannels || [], shureChannels: l.shureChannels || [], audioDevices: l.audioDevices || [] };
+    return { ...opts, timers: l.timers || [], prodcomChannels: l.prodcomChannels || [], shureChannels: l.shureChannels || [], audioDevices: l.audioDevices || [], outputDevices: l.outputDevices || [] };
   }
   function get(p, o) {
     if (o) return rawGet(p, o);
@@ -154,6 +154,10 @@
       if (d.propresenter && d.propresenter.timers) d.propresenter.timers = nonEmpty(d.propresenter.timers);
       if (d.shure && d.shure.receivers) d.shure.receivers = nonEmpty(d.shure.receivers).map(r => ({ host: String(r.host).trim() }));
       if (d.pco) { if (d.pco.planIds) d.pco.planIds = nonEmpty(d.pco.planIds); if (d.pco.serviceTypeIds) d.pco.serviceTypeIds = nonEmpty(d.pco.serviceTypeIds); }
+      if (d.audio) {
+        if (Array.isArray(d.audio.sends)) d.audio.sends = d.audio.sends.filter(x => x && String(x.name || '').trim()).map(x => ({ ...x, name: String(x.name).trim(), id: slug(x.name) }));
+        if (Array.isArray(d.audio.outputs)) d.audio.outputs = d.audio.outputs.filter(x => x && x.source);
+      }
       if (d.comms) {
         if (Array.isArray(d.comms.channels)) d.comms.channels = d.comms.channels.filter(x => x && String(x.name || '').trim())
           .map(x => ({ ...x, name: String(x.name).trim(), id: slug(x.name) }));
@@ -522,6 +526,7 @@
           h('button', { type: 'button', class: 'btn small danger', onclick: async () => { if (confirm('Clear the transcript from every screen?')) { await api('comms-clear', {}); alert('Cleared.'); } } }, 'Clear'))) : null) : null,
       ];
     } },
+    { id: 'audio', title: 'Audio between campuses', intro: 'Share audio between campuses over the campus link: e.g. Papermill’s Director comms to Powell and West, and their talkback back to Papermill. Each campus chooses what to send, and what to play out of which audio output.', render: renderAudio },
     { id: 'spl', title: 'SPL meter', intro: 'Sound level from an audio input on this computer (line-in, USB interface or Dante Virtual Soundcard). Needs ffmpeg installed.', render: () => [
       card('Audio inputs', 'Up to 4 measurement mics. Each box below picks which input it reads.',
         F('spl.enabled', 'Use the SPL meter', null, () => toggle('spl.enabled')),
@@ -607,18 +612,79 @@
   const FIELD_LABELS = { port: 'Web port', 'propresenter.port': 'ProPresenter port', 'pco.holdHours': 'Keep showing a plan for',
     'shure.receivers': 'Receivers', 'spl.boxes': 'Level boxes', 'spl.inputs': 'Audio inputs', 'prodcom.port': 'ProdCom port' };
 
+  // ------------------------------------------------------------ audio between campuses
+  // Every campus's sends, as sources: { id: "<campus>.<send>", campus, campusId, name }
+  function campusSends() {
+    return (work.campuses || []).flatMap(c => ((c.audio && c.audio.sends) || []).filter(x => x && String(x.name || '').trim())
+      .map(x => ({ id: `${c.id || slug(c.name)}.${slug(x.name)}`, campus: c.name, campusId: c.id || slug(c.name), name: String(x.name).trim() })));
+  }
+  const editingCampusId = () => campusMode() && work.campuses[editCampus] ? work.campuses[editCampus].id || slug(work.campuses[editCampus].name) : '';
+  const remoteOrHere = x => x.campusId === editingCampusId();
+  const fmtDb = v => v == null ? '' : `${v} dBFS`;
+  function audioStatusBox() {
+    const camp = work.campuses[editCampus] || {}, here = camp.id === work.thisCampus;
+    const live = new Map((audioStatus.sources || []).map(x => [x.id, x]));
+    const outs = here ? audioStatus.outputs || [] : (((linkStatus[camp.id] || {}).info || {}).audio || {}).outputs || [];
+    const box = h('div', { 'data-audio-status': '', class: 'ctl' });
+    const srcs = campusSends();
+    box.append(h('div', { class: 'help' }, 'At the main campus:'));
+    box.append(srcs.length ? h('div', null, srcs.map(x => {
+      const st = live.get(x.id);
+      return h('div', null, h('span', { class: st && st.live ? 'test-out ok' : 'test-out bad' }, st && st.live ? '●' : '○'), ` ${x.campus}: ${x.name} `,
+        h('span', { class: 'muted' }, st && st.live ? fmtDb(st.level) : st && st.error ? `not arriving (${st.error})` : 'not arriving'));
+    })) : h('div', { class: 'muted' }, 'No sends yet.'));
+    if (((camp.audio && camp.audio.outputs) || []).length) {
+      box.append(h('div', { class: 'help' }, `Playing at ${camp.name}:`));
+      box.append(h('div', null, outs.length ? outs.map(o => h('div', null, h('span', { class: o.playing ? 'test-out ok' : 'test-out bad' }, o.playing ? '▶' : '■'),
+        ` ${(srcs.find(x => x.id === o.source) || { name: o.source }).name} → device ${o.device || 'default'}${o.error ? ` (${o.error})` : ''}`))
+        : h('div', { class: 'muted' }, here ? 'Saved outputs start after Save & apply.' : `Waiting for ${camp.name}’s Mac to report.`)));
+    }
+    return box;
+  }
+  function renderAudio() {
+    const camp = work.campuses[editCampus] || {};
+    const sends = clone(get('audio.sends') || []);
+    const outputs = clone(get('audio.outputs') || []);
+    const devs = devOpts().audioDevices || [], outs = devOpts().outputDevices || [];
+    const inChoices = [['', 'System default'], ...devs.map(d => [d.value, d.label])];
+    sends.forEach(x => { if (x.device && !inChoices.some(o => String(o[0]) === String(x.device))) inChoices.push([x.device, `${x.device} (current)`]); });
+    const outChoices = [['', 'System default output'], ...outs.map(d => [d.value, d.label])];
+    outputs.forEach(x => { if (x.device && !outChoices.some(o => String(o[0]) === String(x.device))) outChoices.push([x.device, `${x.device} (current)`]); });
+    const others = campusSends().filter(x => !remoteOrHere(x));
+    const srcChoices = others.length ? others.map(x => [x.id, `${x.campus}: ${x.name}`]) : [['', '(no other campus sends anything yet)']];
+    return [
+      card(`Send from ${camp.name || 'this campus'}`, 'Audio this campus shares: an audio device and its input channel (e.g. a Dante Virtual Soundcard channel carrying a comms channel or a talkback mic).',
+        F('audio.sends', 'Sends', null, () => rows(sends, [
+          { key: 'name', label: 'Name', width: '1.2fr', placeholder: 'e.g. Director' },
+          devs.length ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: inChoices }
+                      : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
+          { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
+        ], (l, rr) => { set('audio.sends', l); if (rr) render(); }, { addLabel: '+ Add send', newRow: { name: '', device: '', channel: 1 } }), { wide: true })),
+      card(`Play at ${camp.name || 'this campus'}`, 'Play another campus’s audio out of an audio output here: into your comms system, a speaker or a headphone amp. “Both (1–2)” plays it on outputs 1 and 2; a number plays it only on that output of the device.',
+        F('audio.outputs', 'Outputs', 'Careful with loops: if Papermill’s comms play into Powell’s comms and Powell’s comms are sent back into Papermill’s, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel back, not the mix that has the other campus in it.', () => rows(outputs, [
+          { key: 'source', label: 'Audio from', type: 'select', width: '1.5fr', options: srcChoices },
+          outs.length ? { key: 'device', label: 'Audio output', type: 'select', width: '1.6fr', options: outChoices }
+                      : { key: 'device', label: 'Audio output (number)', width: '1.6fr', placeholder: 'System default' },
+          { key: 'channel', label: 'Output channel', type: 'select', width: '0.9fr', options: [[0, 'Both (1–2)'], ...Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)])] },
+          { key: 'volume', label: 'Volume (dB)', type: 'number', width: '0.6fr' },
+        ], (l, rr) => { set('audio.outputs', l); if (rr) render(); }, { addLabel: '+ Add output', newRow: { source: (others[0] || {}).id || '', device: '', channel: 0, volume: 0 } }), { wide: true })),
+      card('Status', 'Audio is only sent while both Macs are on and linked. Changes start after Save & apply.', F(null, 'Now', null, audioStatusBox)),
+    ];
+  }
+
   // Built-in transcription: channels
   const COMMS_COLORS = [['#4EA1FF', 'Blue'], ['#34D17A', 'Green'], ['#C77DFF', 'Purple'], ['#FF8A1F', 'Orange'], ['#FF4D4F', 'Red'], ['#FFD60A', 'Yellow'], ['#2DD4BF', 'Teal'], ['#FF6FB5', 'Pink'], ['#FFFFFF', 'White']];
   const commsChannelNames = () => (get('comms.channels') || []).map(c => c && c.name).filter(Boolean);
   function commsChannelsEditor() {
     const list = clone(get('comms.channels') || []);
     const devs = devOpts().audioDevices || [];
-    const choices = [['', 'System default'], ...devs.map(d => [d.value, d.label])];
+    const choices = [['', 'System default'], ...devs.map(d => [d.value, d.label]),
+      ...campusSends().filter(x => !remoteOrHere(x)).map(x => ['net:' + x.id, `From ${x.campus}: ${x.name}`])];
     list.forEach(x => { if (x.device && !choices.some(o => String(o[0]) === String(x.device))) choices.push([x.device, `${x.device} (current)`]); });
     return rows(list, [
       { key: 'name', label: 'Channel name', width: '1.2fr', placeholder: 'e.g. Director' },
       { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: COMMS_COLORS },
-      devs.length ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: choices }
+      choices.length > 1 ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: choices }
                   : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
       { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
     ], (l, rr) => { set('comms.channels', l); if (rr) render(); },
@@ -853,12 +919,12 @@
 
   // ------------------------------------------------------------ campus link
   // The main campus (hub) keeps every campus's settings; the other campuses' Macs join it with a join code.
-  let linkStatus = {};
+  let linkStatus = {}, audioStatus = { sources: [], outputs: [] };
   const isAgent = () => !!(data && data.link && data.link.role === 'campus');
   const AGENT_SECTIONS = [
     { id: 'link', title: 'Campus link', intro: 'This Mac gets its settings from the main campus.', render: renderAgent },
   ];
-  const sections = () => isAgent() ? [...AGENT_SECTIONS, SECTIONS.find(x => x.id === 'security')] : SECTIONS;
+  const sections = () => isAgent() ? [...AGENT_SECTIONS, SECTIONS.find(x => x.id === 'security')] : SECTIONS.filter(x => x.id !== 'audio' || campusMode());
   const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : new Date(t).toLocaleString(); };
   const isLinked = c => !!(data.secretsSet[`campuses.${c.id}.link`] || (c.link && c.link.newKey));
   const fmtDelay = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -879,6 +945,9 @@
     if (!want) return;
     api('link-status').then(j => {
       linkStatus = j.campuses || {};
+      audioStatus = j.audio || audioStatus;
+      const as = document.querySelector('[data-audio-status]');
+      if (as) as.replaceWith(audioStatusBox());
       if (j.agent) data.link.agent = j.agent;
       document.querySelectorAll('[data-link-line]').forEach(el => {
         const c = (work.campuses || []).find(x => x.id === el.dataset.linkLine);
@@ -1009,7 +1078,7 @@
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
     const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
-                  shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
+                  shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
   function renderNav() {

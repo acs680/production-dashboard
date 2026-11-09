@@ -13,6 +13,8 @@
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
+const https = require('https');
 
 const HEADER = 'x-dashboard-link';
 const POLL_HOLD_MS = 25e3;
@@ -165,6 +167,28 @@ function createHub(ctx) {
         feedClients.add(res);
         const ping = setInterval(() => res.write(': ping\n\n'), 15e3);
         res.on('close', () => { clearInterval(ping); feedClients.delete(res); });
+        return true;
+      }
+      // ---- audio between campuses (ctx.audio is the main campus's audio exchange)
+      if (route === 'audio' && req.method === 'GET' && ctx.audio) {
+        const src = String(url.searchParams.get('source') || '');
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+        res.socket.setNoDelay(true);
+        const unsub = ctx.audio.subscribe(src, chunk => { if (res.writableLength < 32000) res.write(chunk); });   // slow link: drop, don't lag
+        res.on('close', unsub);
+        return true;
+      }
+      if (route === 'audio-up' && req.method === 'POST' && ctx.audio) {
+        const local = String(url.searchParams.get('source') || '').replace(/[^a-z0-9-]/g, '');
+        const srcId = `${id}.${local}`, meta = { name: String(url.searchParams.get('name') || local).slice(0, 60), campus: who.campus.name || id };
+        req.socket.setNoDelay(true);
+        let left = null;
+        req.on('data', d => {
+          if (left) { d = Buffer.concat([left, d]); left = null; }
+          if (d.length % 2) { left = d.subarray(d.length - 1); d = d.subarray(0, d.length - 1); }
+          if (d.length) ctx.audio.ingest(srcId, meta, d);
+        });
+        req.on('end', () => json(res, 200, { ok: true }));
         return true;
       }
       if (route === 'chat' && req.method === 'POST') {
@@ -380,7 +404,51 @@ function createAgent(ctx) {
     setInterval(() => { if (state.connected && Date.now() - lastStatus > 30e3) sendStatus(true); }, 5e3);
     setInterval(() => { if (state.connected && Date.now() < liveUntil) sendStatus(false); }, 1500);
   }
-  return { start, state, sendChat, feedState, rewind };
+  // ---- audio between campuses: send this campus's sources up to the hub, fetch the ones it plays
+  // ctx.audio = this campus's audio exchange
+  function streamReq(method, pathq, onRes) {
+    const u = new URL(link.hub + '/api/link/' + pathq);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request(u, { method, headers: { [HEADER]: headers[HEADER], 'Content-Type': 'application/octet-stream' } }, onRes);
+    req.setNoDelay(true);
+    return req;
+  }
+  function sendAudio(id, name) {
+    const local = id.split('.').slice(1).join('.');
+    const go = () => {
+      let unsub = null, done = false;
+      const req = streamReq('POST', `audio-up?source=${encodeURIComponent(local)}&name=${encodeURIComponent(name)}`, res => { res.resume(); });
+      const again = () => { if (done) return; done = true; if (unsub) unsub(); setTimeout(go, 2000); };
+      req.on('error', again); req.on('close', again);
+      unsub = ctx.audio.subscribe(id, chunk => { if (req.writableLength < 32000) req.write(chunk); });
+    };
+    go();
+  }
+  function fetchAudio(id) {
+    const go = () => {
+      let done = false;
+      const again = () => { if (done) return; done = true; setTimeout(go, 2000); };
+      const req = streamReq('GET', `audio?source=${encodeURIComponent(id)}`, res => {
+        if (res.statusCode !== 200) { res.resume(); return again(); }
+        let left = null;
+        res.on('data', d => {
+          if (left) { d = Buffer.concat([left, d]); left = null; }
+          if (d.length % 2) { left = d.subarray(d.length - 1); d = d.subarray(0, d.length - 1); }
+          if (d.length) ctx.audio.ingest(id, {}, d);
+        });
+        res.on('end', again); res.on('error', again); res.on('close', again);
+      });
+      req.on('error', again);
+      req.end();
+    };
+    go();
+  }
+  function startAudio({ sends = [], fetch: wanted = [] }) {
+    for (const s of sends) sendAudio(s.id, s.name);
+    for (const id of wanted) fetchAudio(id);
+  }
+
+  return { start, state, sendChat, feedState, rewind, startAudio };
 }
 
 // Check a join code by fetching the settings once (used when joining from the Settings page)

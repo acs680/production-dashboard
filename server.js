@@ -129,6 +129,9 @@ const defaults = {
     replacements: [],      // { from, to, channel }: whenever "from" is heard, show "to"
     vocabulary: [],        // extra names the engine should expect (keywords and replacements are added)
   },
+  // Audio between campuses (needs campuses linked to the main campus). Sends: audio this campus shares,
+  // { name, device, channel }. Outputs: play a campus's send here, { source: "<campus>.<send>", device, channel, volume }.
+  audio: { sends: [], outputs: [] },
   spl: {
     enabled: false,
     ffmpegPath: 'ffmpeg',  // full path if ffmpeg isn't found, e.g. /opt/homebrew/bin/ffmpeg
@@ -222,7 +225,7 @@ const cfg = merge(defaults, userCfg);
 // With them, each campus has its own equipment settings and this computer uses the campus named in
 // "thisCampus" (or --campus=<id> / DASHBOARD_CAMPUS for testing). Everything else (chat, alerts,
 // pages, title, Planning Center sign-in) is shared.
-const CAMPUS_SECTIONS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'spl'];
+const CAMPUS_SECTIONS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl'];
 const CAMPUS_PCO_KEYS = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
 const campusList = (Array.isArray(cfg.campuses) ? cfg.campuses : [])
   .filter(c => c && c.id && /^[a-z0-9-]+$/.test(String(c.id)))
@@ -1058,7 +1061,7 @@ const BUILTIN = !!commsCfg.enabled;
 let comms = null;
 function startComms() {
   comms = new Comms.CommsEngine({
-    root: ROOT, cfg: commsCfg, ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', log: m => console.log(m),
+    root: ROOT, cfg: commsCfg, ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', log: m => console.log(m), audio: audioX,
     onChange: () => {
       pcState.entries = comms.entries;
       pcState.channels = comms.channels().map(c => ({ id: c.id, name: c.name, color: c.color }));
@@ -1516,7 +1519,31 @@ if (DEMO) {
 
 // ---------------------------------------------------------------- campus link
 const Link = require('./link');
+// Audio between campuses: this campus's sends, sources from the other campuses, and outputs here
+const Audio = require('./audio');
+const audioCfg = cfg.audio || {};
+const audioX = new Audio.AudioExchange({ campusId: thisCampus ? thisCampus.id : 'here', campusName: thisCampus ? thisCampus.name : '',
+  ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', log: m => console.log(m) });
+let outputDevCache = null, outputDevAt = 0;
+async function outputDevices() {
+  if (!outputDevCache || Date.now() - outputDevAt > 5 * 60e3) { outputDevCache = await Audio.listOutputDevices((cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg'); outputDevAt = Date.now(); }
+  return outputDevCache;
+}
+function startAudio() {
+  const sends = audioX.startSends(audioCfg.sends);
+  audioX.startOutputs(audioCfg.outputs);
+  if (sends.length || (audioCfg.outputs || []).length) console.log(`Audio: sending ${sends.length}, playing ${(audioCfg.outputs || []).length}`);
+  if (LINK && linkAgent) {
+    // Sources from other campuses that this campus plays or transcribes
+    const own = (thisCampus ? thisCampus.id : '') + '.';
+    const wanted = new Set([...(audioCfg.outputs || []).map(o => o && o.source),
+      ...((commsCfg.enabled && commsCfg.channels) || []).map(c => c && /^net:/.test(String(c.device || '')) ? String(c.device).slice(4) : null)]
+      .filter(x => x && !x.startsWith(own)));
+    linkAgent.startAudio({ sends: sends.map(id => ({ id, name: audioX.source(id).name })), fetch: [...wanted] });
+  }
+}
 const linkHub = LINK ? null : Link.createHub({
+  audio: audioX,
   readUserCfg: () => readConfig(fs.readFileSync(cfgPath, 'utf8')),
   sharedChat: () => chat.sharedRecent(),
   // A shared-channel message from another campus: keep it here and pass it on to every campus
@@ -1617,6 +1644,8 @@ const admin = require('./admin')({
   prodcomChannels: () => pcState.channels.map(c => c.name),
   shureChannels: () => ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
   audioDevices: async () => parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')),
+  outputDevices,
+  audioStatus: () => ({ sources: audioX.list(), outputs: audioX.outputList() }),
   probeAudio: (device, seconds) => SPL.probeDevice(splCfg.ffmpegPath || 'ffmpeg', device, seconds),
   ffmpegVersion: p => new Promise((resolve, reject) => {
     const proc = require('child_process').spawn(p, ['-version']);
@@ -1649,6 +1678,7 @@ const admin = require('./admin')({
 
 if (LINK) {
   linkAgent = Link.createAgent({
+    audio: audioX,
     link: LINK, cachePath: linkCachePath, cachedVersion: linkCache ? linkCache.version : null, fetchWithTimeout,
     log: m => console.log(m),
     restart: restartWorker,
@@ -1683,12 +1713,13 @@ if (LINK) {
           prodcom: pc.enabled || BUILTIN ? !!pcState.connected : null,
           spl: splCfg.enabled ? !!(latest.spl && latest.spl.ok) : null,
           settingsFrom: linkCache ? linkCache.at : null,
+          audio: { sources: audioX.list().filter(x => x.local), outputs: audioX.outputList() },
           delaySeconds: follow.delaySeconds, following: followOn, feed: main.connected,
         },
         lists: {
           timers: ppAllTimerNames, prodcomChannels: pcState.channels.map(c => c.name),
           shureChannels: ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
-          audioDevices: audioListCache,
+          audioDevices: audioListCache, outputDevices: await outputDevices().catch(() => []),
         },
         spl: compactSpl(),
       };
@@ -1697,6 +1728,7 @@ if (LINK) {
 }
 
 const server = http.createServer(async (req, res) => {
+  // (requestTimeout is turned off below: campus audio uploads are requests that last as long as the service)
   const url = new URL(req.url, 'http://x');
   if (linkHub && await linkHub.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
@@ -1913,10 +1945,12 @@ if (ARGS.includes('--list-service-types')) {
 } else if (ARGS.includes('--list-audio-devices')) {
   listAudioDevices().then(() => process.exit(0));
 } else {
+  server.requestTimeout = 0;
   server.listen(cfg.port, () => {
     console.log(`Dashboard running: http://localhost:${cfg.port}  (open http://<this-computer's-IP>:${cfg.port} on each TV)`);
     if (thisCampus) console.log(`Campus: ${thisCampus.name} (one of ${campusList.map(c => c.name).join(', ')})`);
     if (LINK) { console.log(`Campus link: settings come from ${LINK.hub}`); linkAgent.start(); mainStatus(); }
+    if (thisCampus) startAudio();
     if (DEMO) { console.log('DEMO MODE: showing sample data'); startDemo(); return; }
     pollPP();
     startShure();

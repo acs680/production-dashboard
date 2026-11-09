@@ -312,6 +312,29 @@ a moment carries on without a gap.
 In config.json this is a `"campuses"` list (each with `id`, `name` and its own `propresenter`,
 `pco` service types/plans, `mics`, `shure`, `prodcom`, `spl`) plus `"thisCampus": "papermill"`.
 
+### Audio between campuses
+
+With campuses linked, they can share audio over Tailscale: e.g. Papermill's Director comms channel
+to Powell and West, and their talkback back to Papermill. At Papermill: **Settings → Audio between
+campuses**, then pick each campus at the top:
+
+- **Send from …**: audio this campus shares, each an audio device and input channel (e.g. a Dante
+  Virtual Soundcard channel carrying a comms channel, or a talkback mic).
+- **Play at …**: play another campus's send out of an audio output here (into your comms system, a
+  speaker or a headphone amp), on outputs 1–2 or on one output channel, with a volume in dB.
+- **Status** shows which sends are arriving (with their level) and what each campus is playing.
+- The **built-in comms transcript** can use any campus's send as a channel: pick "From Papermill:
+  Director" as the channel's audio device. Powell then transcribes Papermill's Director audio itself.
+
+Audio goes through Papermill (each campus sends its audio there, and gets what it plays from there),
+so Powell can also hear West. It's speech quality (16 kHz), about 256 kbit/s per send, and
+the delay is kept short: if audio piles up (clocks never match exactly, or the network hiccups),
+it skips ahead rather than falling behind. If the link drops, playback stops and picks up again by itself.
+
+**Watch for loops:** if Papermill's comms play into Powell's comms and Powell's comms are sent back into
+Papermill's, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel
+back, not the mix that has the other campus in it.
+
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
 It reads them straight from your QLXD4, SLXD4, or SLXD4D receivers over the network (TCP port 2202,

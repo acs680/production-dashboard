@@ -138,8 +138,8 @@ module.exports = function createAdmin(ctx) {
           errs.push({ path: `campuses.${i}.follow`, message: `${cp.name || cp.id}: the delay must be from 0 to 15 minutes` });
         // check this campus's equipment settings the same way as a single campus
         const merged = { ...c };
-        for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'spl']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
-        for (const e of validate(merged, true)) if (/^(propresenter|mics|shure|prodcom|comms|spl)\./.test(e.path)) errs.push({ ...e, path: `campuses.${i}.${e.path}`, message: `${cp.name || cp.id}: ${e.message}` });
+        for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
+        for (const e of validate(merged, true)) if (/^(propresenter|mics|shure|prodcom|comms|audio|spl)\./.test(e.path)) errs.push({ ...e, path: `campuses.${i}.${e.path}`, message: `${cp.name || cp.id}: ${e.message}` });
       });
     }
     const num = (p, lo, hi, int = true) => {
@@ -174,6 +174,24 @@ module.exports = function createAdmin(ctx) {
       });
     };
     checkBoxes(get(c, ['spl', 'boxes']), 'spl.boxes');
+    // Audio between campuses
+    const au = c.audio;
+    if (au && typeof au === 'object') {
+      const names = new Set();
+      (Array.isArray(au.sends) ? au.sends : []).forEach((x, i) => {
+        const n = String((x && x.name) || '').trim().toLowerCase();
+        if (n && names.has(n)) errs.push({ path: `audio.sends.${i}`, message: `two sends are called "${x.name}"` });
+        names.add(n);
+        const k = x && x.channel;
+        if (k != null && k !== '' && (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > 128)) errs.push({ path: `audio.sends.${i}`, message: `${x.name || 'send ' + (i + 1)}: the input channel must be 1 to 128` });
+      });
+      (Array.isArray(au.outputs) ? au.outputs : []).forEach((x, i) => {
+        const v = x && x.volume;
+        if (v != null && v !== '' && (typeof v !== 'number' || v < -60 || v > 20)) errs.push({ path: `audio.outputs.${i}`, message: 'volume must be from -60 to +20 dB' });
+        const k = x && x.channel;
+        if (k != null && k !== '' && (typeof k !== 'number' || !Number.isInteger(k) || k < 0 || k > 128)) errs.push({ path: `audio.outputs.${i}`, message: 'the output channel must be 1 to 128 (or both 1–2)' });
+      });
+    }
     // Built-in comms transcription
     const cm = c.comms;
     if (cm && typeof cm === 'object') {
@@ -402,11 +420,12 @@ module.exports = function createAdmin(ctx) {
       if (!validToken(cookieToken(req))) return json(res, 401, { error: 'Please sign in' }), true;
       if (route === 'config' && req.method === 'GET') return json(res, 200, formConfig()), true;
       if (route === 'config' && req.method === 'POST') { const r = save((await body(req)).config); return json(res, r.ok ? 200 : 400, r), true; }
-      if (route === 'options') return json(res, 200, { ...await options(), campusLists: ctx.link && ctx.link.hub ? ctx.link.hub.lists() : {} }), true;
+      if (route === 'options') return json(res, 200, { ...await options(), outputDevices: await ctx.outputDevices().catch(() => []),
+                                                       campusLists: ctx.link && ctx.link.hub ? ctx.link.hub.lists() : {} }), true;
       if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {}, b.campus || null)), true; }
       if (route === 'link-status') {
         const L = ctx.link || {};
-        return json(res, 200, { campuses: L.hub ? L.hub.summary() : {}, agent: L.agent ? L.agent() : null }), true;
+        return json(res, 200, { campuses: L.hub ? L.hub.summary() : {}, agent: L.agent ? L.agent() : null, audio: ctx.audioStatus() }), true;
       }
       if (route === 'link-live') {
         const L = ctx.link || {};

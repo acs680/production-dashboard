@@ -218,7 +218,25 @@ class CommsEngine {
   clear() { this.entries.clear(); this.saveSoon(); this.o.onChange(); }
 
   // ---- one ffmpeg per device; each channel's audio goes to its helper
+  // A channel whose audio comes from another campus ("net:<campus>.<send>"), through the audio exchange
+  netSource(id, list) {
+    const cap = { device: 'net:' + id, list, proc: true, lastData: 0, err: '' };
+    this.captures.push(cap);
+    this.o.audio.subscribe(id, chunk => {
+      cap.lastData = Date.now();
+      for (const ch of list) {
+        const h = this.helpers[ch.id];
+        if (h && h.stdin.writable && h.stdin.writableLength < RATE * 2 * 5) h.stdin.write(chunk);
+      }
+    });
+    setInterval(() => { if (Date.now() - cap.lastData > 4000) cap.err = 'no audio from the other campus yet'; }, 2000);
+  }
   startCapture(device, list) {
+    if (/^net:/.test(device)) {
+      if (this.o.audio) return this.netSource(device.slice(4), list);
+      for (const ch of list) this.channelState[ch.id].error = 'audio from other campuses needs campuses set up';
+      return;
+    }
     const n = list.length;
     const pan = `pan=${n === 1 ? 'mono' : n + 'c'}|` + list.map((c, i) => `c${i}=c${c.channel - 1}`).join('|');
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...LOW_DELAY_IN, ...inputArgs(device),
