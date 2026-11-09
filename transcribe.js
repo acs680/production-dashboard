@@ -48,23 +48,43 @@ function buildHelper(root) {
     const src = path.join(root, 'native', 'transcriber');
     fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
     const out = helperPath(root);
-    execFile('swiftc', ['-O', path.join(src, 'main.swift'), '-o', out + '.new',
-      '-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(src, 'Info.plist')],
-    { timeout: 600e3, maxBuffer: 4e6 }, (err, stdout, stderr) => {
-      if (err) {
+    const args = ['-O', path.join(src, 'main.swift'), '-o', out + '.new',
+      '-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(src, 'Info.plist')];
+    // Apple's tools often hold several macOS SDKs; the default one sometimes doesn't match the compiler
+    // (after a half-applied update). So: the default first, then each installed SDK, newest first.
+    const sdks = [];
+    for (const dir of ['/Library/Developer/CommandLineTools/SDKs', '/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs']) {
+      try {
+        for (const n of fs.readdirSync(dir).filter(n => /^MacOSX\d[\d.]*\.sdk$/.test(n)))
+          sdks.push(path.join(dir, n));
+      } catch { /* not there */ }
+    }
+    const ver = p => (path.basename(p).match(/[\d.]+/) || ['0'])[0].split('.').map(Number);
+    sdks.sort((a, b) => { const x = ver(a), y = ver(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; });
+    const tries = [null, ...sdks];
+    const mismatch = m => /SDK is not supported by the compiler|redefinition of module 'SwiftBridging'|failed to build module '(CoreFoundation|Foundation)'/.test(m);
+    let first = '';
+    const attempt = i => {
+      const sdk = tries[i];
+      execFile('swiftc', sdk ? [...args, '-sdk', sdk] : args, { timeout: 600e3, maxBuffer: 4e6 }, (err, stdout, stderr) => {
+        if (!err) {
+          fs.renameSync(out + '.new', out);
+          return resolve('Speech engine built' + (sdk ? ` (with ${path.basename(sdk)})` : '') + '.');
+        }
         const msg = String(stderr || err.message);
-        if (err.code === 'ENOENT' || /xcrun|developer tools|command line tools/i.test(msg))
+        if (i === 0) first = msg;
+        if (err.code === 'ENOENT' || /xcrun: error|active developer directory|invalid developer directory/i.test(msg))
           return reject(new Error('The Xcode command line tools are needed once to build the speech engine. In Terminal run:  xcode-select --install  then try again.'));
-        // A half-updated install of Apple's tools: the compiler and the macOS SDK don't match
-        if (/SDK is not supported by the compiler|redefinition of module 'SwiftBridging'|failed to build module 'CoreFoundation'/.test(msg))
-          return reject(new Error('Apple’s command line tools on this Mac are out of step (the Swift compiler and the macOS SDK are from different updates). ' +
-            'Reinstall them in Terminal:  sudo rm -rf /Library/Developer/CommandLineTools  then  xcode-select --install  then build again. ' +
-            '(If the full Xcode app is installed, you can instead run:  sudo xcode-select -s /Applications/Xcode.app)'));
-        return reject(new Error('Building the speech engine failed:\n' + msg.split('\n').filter(l => /error/i.test(l)).slice(0, 6).join('\n')));
-      }
-      fs.renameSync(out + '.new', out);
-      resolve('Speech engine built.' + (stderr ? '' : ''));
-    });
+        if (mismatch(msg) && i + 1 < tries.length) return attempt(i + 1);
+        if (mismatch(first))
+          return reject(new Error('Apple’s command line tools on this Mac are out of step: the Swift compiler doesn’t match ' +
+            (sdks.length ? `any of its macOS SDKs (tried ${sdks.map(x => path.basename(x)).join(', ')})` : 'its macOS SDK') + '. ' +
+            'Reinstall them in Terminal:  sudo rm -rf /Library/Developer/CommandLineTools  then  xcode-select --install  (or install “Command Line Tools for Xcode” from System Settings → General → Software Update), then build again. ' +
+            'If the full Xcode app is installed, you can instead run:  sudo xcode-select -s /Applications/Xcode.app'));
+        return reject(new Error('Building the speech engine failed:\n' + first.split('\n').filter(l => /error/i.test(l)).slice(0, 6).join('\n')));
+      });
+    };
+    attempt(0);
   });
 }
 
