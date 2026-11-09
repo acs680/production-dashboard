@@ -1,0 +1,30 @@
+/* Intercom panel: the /comms phone page and the Comms drawer on dashboard pages */
+.ic { display: flex; flex-direction: column; gap: 0.7rem; }
+.ic-status { color: var(--muted, #95a0ae); font-size: 0.95em; }
+.ic-status.bad { color: #ffb3b3; }
+.ic-note { background: #3a2a07; color: #ffd27a; border-radius: 0.6rem; padding: 0.6rem 0.8rem; font-size: 0.95em; }
+.ic-note a { color: #ffe1a1; }
+.ic-groups { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ic-chans { display: flex; flex-direction: column; gap: 0.55rem; }
+.ic-ch { border: 1px solid var(--line, #2a313c); border-left: 0.45rem solid var(--ic); border-radius: 0.7rem; padding: 0.6rem 0.7rem; background: var(--panel-2, #1c222b); }
+.ic-ch.busy { box-shadow: 0 0 0 2px var(--ic) inset; }
+.ic-ch-top { display: flex; justify-content: space-between; gap: 0.6rem; align-items: baseline; margin-bottom: 0.45rem; }
+.ic-name { font-weight: 800; font-size: 1.15em; }
+.ic-name i { font-style: normal; font-weight: 600; font-size: 0.75em; color: var(--muted, #95a0ae); margin-left: 0.3rem; }
+.ic-tally { color: var(--ic); font-weight: 700; font-size: 0.9em; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-ch-row { display: flex; gap: 0.5rem; align-items: center; }
+.ic-ch-row input[type=range] { flex: 1; min-width: 4rem; accent-color: var(--ic); }
+.ic button { font: inherit; color: inherit; background: var(--bg, #0d1014); border: 1px solid var(--line, #2a313c); border-radius: 0.55rem;
+  padding: 0.65rem 0.9rem; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ic-talk { min-width: 6.5rem; font-weight: 900 !important; letter-spacing: 0.06em; }
+.ic-talk.on { background: #c0262a !important; border-color: #ff6266 !important; color: #fff !important; }
+.ic-talk.latched { box-shadow: 0 0 0 3px #ff9a9c; }
+.ic-talk:disabled { opacity: 0.4; cursor: default; }
+.ic-group { background: #22283a !important; }
+.ic-listen.on { color: #34d17a; border-color: #34d17a; }
+.ic-listen:not(.on) { color: var(--muted, #95a0ae); }
+.ic-lo { min-width: 6.5rem; color: var(--muted, #95a0ae); font-size: 0.9em; text-align: center; }
+.ic-foot { display: flex; gap: 0.6rem; align-items: center; }
+.ic-meter { flex: 1; height: 0.5rem; border-radius: 1rem; background: var(--line, #2a313c); overflow: hidden; }
+.ic-meter span { display: block; height: 100%; width: 0; background: #34d17a; transition: width 0.1s; }
+.ic-leave { color: var(--muted, #95a0ae) !important; }

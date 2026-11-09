@@ -183,6 +183,10 @@
     for (const v of Object.values(c.views || {}))
       for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels']) if (k in v) v[k] = nonEmpty(v[k]);
     c.keywordAlerts = (c.keywordAlerts || []).filter(a => a.name && a.name.trim() && (a.keywords || []).length);
+    if (c.intercom) {
+      const named = l => (Array.isArray(l) ? l : []).filter(x => x && String(x.name || '').trim()).map(x => ({ ...x, name: String(x.name).trim() }));
+      c.intercom.channels = named(c.intercom.channels); c.intercom.groups = named(c.intercom.groups); c.intercom.stations = named(c.intercom.stations);
+    }
     if (c.chat) { c.chat.channels = (c.chat.channels || []).filter(x => x.name && x.name.trim()); c.chat.positions = nonEmpty(c.chat.positions); }
     return c;
   }
@@ -584,6 +588,7 @@
         F('keywordChatSeconds', 'Chat & transcript alerts stay up for', 'How long an alert set off by a chat message or transcript line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
         F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
     ] },
+    { id: 'intercom', title: 'Intercom', intro: 'Talk and listen on comms channels from dashboard pages and phones (/comms). Stations decide who can talk or only listen on each channel. Speech quality, like a phone call.', render: renderIntercom },
     { id: 'chat', title: 'Crew chat', intro: 'People send messages from /chat on a phone, tablet or laptop. The TVs show them. Each page chooses which channels it shows (under Pages).', render: () => [
       card('Chat', null,
         F('chat.enabled', 'Use crew chat', null, () => toggle('chat.enabled')),
@@ -619,6 +624,71 @@
   // For error messages: setting path -> its label (filled as fields are shown)
   const FIELD_LABELS = { port: 'Web port', 'propresenter.port': 'ProPresenter port', 'pco.holdHours': 'Keep showing a plan for',
     'shure.receivers': 'Receivers', 'spl.boxes': 'Level boxes', 'spl.inputs': 'Audio inputs', 'prodcom.port': 'ProdCom port' };
+
+  // ------------------------------------------------------------ intercom
+  function renderIntercom() {
+    const chans = clone(get('intercom.channels') || []).map(x => ({ ...x, campuses: x.shared ? ['all'] : [] })), groups = clone(get('intercom.groups') || []), stations = clone(get('intercom.stations') || []);
+    const names = chans.map(c => c && c.name).filter(Boolean);
+    const COLORS = [['#4EA1FF', 'Blue'], ['#34D17A', 'Green'], ['#C77DFF', 'Purple'], ['#FF8A1F', 'Orange'], ['#FF4D4F', 'Red'], ['#FFD60A', 'Yellow'], ['#2DD4BF', 'Teal'], ['#FF6FB5', 'Pink']];
+    const setStations = () => set('intercom.stations', stations);
+    // Stations: a row per station, a column per channel (Off / Listen / Talk), and the groups it may use
+    const grid = h('div', { class: 'ic-grid' });
+    const drawGrid = () => {
+      grid.replaceChildren(h('table', null,
+        h('thead', null, h('tr', null, h('th', null, 'Station'), names.map(n => h('th', null, n)), h('th', null, 'Groups'), h('th'))),
+        h('tbody', null, stations.map((st, i) => {
+          const perm = n => ((st.channels || []).find(p => p && String(p.channel).toLowerCase() === n.toLowerCase()) || {}).mode || 'off';
+          return h('tr', null,
+            h('td', null, h('input', { type: 'text', value: st.name || '', placeholder: 'e.g. Producer', oninput: e => { st.name = e.target.value; setStations(); } })),
+            names.map(n => h('td', null, h('select', { onchange: e => {
+              st.channels = (st.channels || []).filter(p => p && String(p.channel).toLowerCase() !== n.toLowerCase());
+              if (e.target.value !== 'off') st.channels.push({ channel: n, mode: e.target.value });
+              setStations();
+            } }, [['off', '—'], ['listen', 'Listen'], ['talk', 'Talk']].map(([v, l]) => h('option', { value: v, selected: perm(n) === v ? true : null }, l))))),
+            h('td', null, h('span', { class: 'checks' }, groups.filter(g => g && g.name).map(g => h('label', null,
+              h('input', { type: 'checkbox', checked: (st.groups || []).includes(g.name), onchange: e => {
+                st.groups = (st.groups || []).filter(x => x !== g.name); if (e.target.checked) st.groups.push(g.name); setStations(); } }), ' ' + g.name)))),
+            h('td', null, h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { stations.splice(i, 1); setStations(); render(); } }, '✕')));
+        }))),
+        h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { stations.push({ name: '', channels: names.map(n => ({ channel: n, mode: 'listen' })), groups: [] }); setStations(); render(); } }, '+ Add station')));
+    };
+    drawGrid();
+    const certOut = h('div', { class: 'test-out hidden' });
+    return [
+      card('Intercom', null,
+        F('intercom.enabled', 'Use the intercom', null, () => toggle('intercom.enabled')),
+        F('intercom.pin', 'Intercom PIN', 'Asked once on each phone or screen before it can join. Leave blank for none (anyone on your network could then listen and talk).', () => secret('intercom.pin')),
+        F(null, 'Phone page', 'Phones and laptops open this, pick their station and type their name. Use headphones or a headset so the mic doesn’t pick up what you hear.', () =>
+          h('div', { class: 'inline' }, h('span', { class: 'page-head' }, h('span', { class: 'addr' }, `http://<this computer>:${get('port')}/comms`)),
+            h('a', { class: 'btn small', href: '/comms', target: '_blank', rel: 'noopener' }, 'Open ↗')), { showIf: () => get('intercom.enabled') })),
+      card('Channels', campusMode() ? '“All campuses” channels are shared with the other campuses over the campus link: everyone on that channel at every campus hears each other.' : null,
+        F('intercom.channels', 'Channels', null, () => rows(chans, [
+          { key: 'name', label: 'Channel', width: '1.4fr', placeholder: 'e.g. Stage' },
+          { key: 'color', label: 'Color', type: 'select', width: '1fr', options: COLORS },
+          ...(campusMode() ? [{ key: 'campuses', label: 'Campuses', type: 'checks', width: '1fr', options: [['all', 'All campuses']] }] : []),
+        ], (l, rr) => { set('intercom.channels', l.map(x => ({ name: x.name, color: x.color, ...((x.campuses || []).includes('all') ? { shared: true } : {}) }))); if (rr) render(); },
+          { addLabel: '+ Add channel', newRow: { name: '', color: COLORS[chans.length % COLORS.length][0] } }), { wide: true })),
+      card('Groups', 'A group talks on several channels at once, e.g. “All” for the producer. A station only talks on the group’s channels it may talk on.',
+        F('intercom.groups', 'Groups', null, () => rows(groups, [
+          { key: 'name', label: 'Group', width: '1fr', placeholder: 'e.g. All' },
+          { key: 'channels', label: 'Channels', type: 'checks', width: '3fr', options: names.map(n => [n, n]) },
+        ], (l, rr) => { set('intercom.groups', l); if (rr) render(); }, { addLabel: '+ Add group', newRow: { name: '', channels: [] } }), { wide: true })),
+      card('Stations', 'Each dashboard page or phone joins as a station. For each channel: — (not on it), Listen, or Talk (talk and listen). Pages pick their station under Pages.',
+        F('intercom.stations', 'Stations', null, () => grid, { wide: true })),
+      card('Secure address (for phone microphones)', 'Phones and other computers can only use their microphone on a secure (https) address; on the normal address they can listen but not talk. This dashboard computer itself can always talk at http://localhost.',
+        F('https.enabled', 'Also serve a secure address', null, () => toggle('https.enabled')),
+        F('https.port', 'Secure port', null, () => textInput('https.port', { type: 'number', min: 1, max: 65535 }), { showIf: () => get('https.enabled') }),
+        F(null, 'Certificate', 'Create one on this computer (phones show a warning the first time; tap “Show details” → “visit this website”). Or, with Tailscale, run “tailscale cert” and put its files below for an address phones on Tailscale trust with no warning.', () => h('div', { class: 'ctl' },
+          h('div', null, h('button', { type: 'button', class: 'btn small', onclick: async e => {
+            e.target.disabled = true; certOut.className = 'test-out'; certOut.textContent = 'Creating…';
+            try { const r = await api('make-cert', {}); certOut.className = 'test-out ' + (r.ok ? 'ok' : 'bad'); certOut.textContent = (r.ok ? '✓ ' : '✗ ') + r.message; }
+            catch (er) { certOut.className = 'test-out bad'; certOut.textContent = '✗ ' + er.message; }
+            e.target.disabled = false;
+          } }, 'Create a certificate')), certOut), { showIf: () => get('https.enabled') }),
+        F('https.cert', 'Certificate file', 'Leave blank for the one created above.', () => textInput('https.cert', { placeholder: 'certs/cert.pem' }), { showIf: () => get('https.enabled') && document.getElementById('advToggle').checked }),
+        F('https.key', 'Key file', null, () => textInput('https.key', { placeholder: 'certs/key.pem' }), { showIf: () => get('https.enabled') && document.getElementById('advToggle').checked })),
+    ];
+  }
 
   // ------------------------------------------------------------ audio between campuses
   // Every campus's sends, as sources: { id: "<campus>.<send>", campus, campusId, name }
@@ -825,6 +895,8 @@
         F(viewPath('mainNowNext'), 'NOW / NEXT', 'The main campus’s current and next item in Services Live.', () => toggle(viewPath('mainNowNext')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainDelayControls'), 'Delay buttons', 'Adds −30s / −5s / +5s / +30s buttons to the strip so the producer can line the main campus’s clocks up with the video they’re playing. Needs a mouse on that screen. The change applies to the whole campus and stays until reset.', () => toggle(viewPath('mainDelayControls')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainProdcomChannels'), 'Transcript', 'The latest line from these transcript channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
+      card('Comms', get('intercom.enabled') ? 'A Comms button on this page opens the intercom as this station (best on a screen with a mouse or touch and a headset).' : 'Turn on the intercom under Intercom first.',
+        F(viewPath('commsStation'), 'Intercom station', null, () => select(viewPath('commsStation'), [['', 'None (no Comms button)'], ...((get('intercom.stations') || []).filter(x => x && x.name).map(x => [x.name, x.name]))]))),
       card('Controls', data.secretsSet['controls.pin'] || get('controls.pin') ? 'A Controls button on this page opens the controls. Best on a screen with a mouse or touch, like the producer’s computer or an iPad.' : 'Set a Controls PIN under ProPresenter first.',
         F(viewPath('controls'), 'Controls button', null, () => toggle(viewPath('controls'))),
         F(viewPath('controlGroups'), 'Controls shown', null, () => tags(viewPath('controlGroups'), { mode: 'allIfEmpty', allLabel: 'All', ordered: false,
@@ -1091,7 +1163,7 @@
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
     const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
-                  shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
+                  shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], intercom: ['intercom', 'https.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
   function renderNav() {

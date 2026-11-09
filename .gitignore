@@ -25,3 +25,4 @@ feed-history.json
 comms-history.json
 comms-history.json.tmp
 bin/
+certs/

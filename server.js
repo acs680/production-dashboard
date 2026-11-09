@@ -121,6 +121,16 @@ const defaults = {
   },
   // ProPresenter controls on pages that turn them on (Pages → Controls). Every action needs this PIN.
   controls: { pin: '' },
+  // Built-in intercom (talk / listen in the browser, /comms on phones). Stations say who may talk where.
+  intercom: {
+    enabled: false,
+    pin: '',               // asked once on each device before it can join
+    channels: [],          // { name, color, shared (also at the other campuses) }
+    groups: [],            // { name, channels: [names] }: talk to several channels at once
+    stations: [],          // { name, channels: [{ channel, mode: "talk" | "listen" }], groups: [names] }
+  },
+  // A secure (https) address as well, so phones can use their microphone for the intercom
+  https: { enabled: false, port: 8443, cert: '', key: '' },
   // Built-in comms transcription (instead of ProdCom): Apple's on-device speech engine on this Mac.
   // The transcript display settings above (channels sent to the TVs, lines) apply to it too.
   comms: {
@@ -1171,6 +1181,7 @@ const VIEW_BASE = {
   // Main campus strip (only at the other campuses): the main campus's clocks, NOW / NEXT and ProdCom, delayed
   mainFeed: false, mainTimers: [], mainNowNext: true, mainProdcomChannels: [],
   mainDelayControls: false,     // +/– buttons on the strip to nudge this campus's delay live (needs a mouse)
+  commsStation: '',             // intercom station this page uses ('' = no intercom on this page)
   // ProPresenter controls (needs controls.pin): a Controls button opens a drawer with these groups
   controls: false, controlGroups: [], controlMacros: [],   // [] = all groups / all macros
 };
@@ -1196,7 +1207,7 @@ const VIEWS = {};
 {
   const user = cfg.views && typeof cfg.views === 'object' ? cfg.views : {};
   const names = [...new Set([...Object.keys(VIEW_DEFAULTS), ...Object.keys(user)])]
-    .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events', 'chat'].includes(n.toLowerCase()));
+    .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events', 'chat', 'comms', 'intercom'].includes(n.toLowerCase()));
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
     for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels', 'controlGroups', 'controlMacros'])
@@ -1730,6 +1741,14 @@ async function outputDevices() {
   if (!outputDevCache || Date.now() - outputDevAt > 5 * 60e3) { outputDevCache = await Audio.listOutputDevices((cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg'); outputDevAt = Date.now(); }
   return outputDevCache;
 }
+// ---------------------------------------------------------------- intercom
+const intercom = require('./intercom').createIntercom({
+  cfg: cfg.intercom, audio: thisCampus ? audioX : null, campusId: thisCampus ? thisCampus.id : 'here', campusName: thisCampus ? thisCampus.name : '',
+  otherCampuses: thisCampus ? campusList.filter(c => c.id !== thisCampus.id).map(c => ({ id: c.id, name: c.name })) : [],
+  httpsPort: () => (cfg.https && cfg.https.enabled ? Number(cfg.https.port) || 8443 : null),
+  log: m => console.log(m),
+});
+
 function startAudio() {
   const sends = audioX.startSends(audioCfg.sends);
   audioX.startOutputs(audioCfg.outputs);
@@ -1740,7 +1759,9 @@ function startAudio() {
     const wanted = new Set([...(audioCfg.outputs || []).map(o => o && o.source),
       ...((commsCfg.enabled && commsCfg.channels) || []).map(c => c && /^net:/.test(String(c.device || '')) ? String(c.device).slice(4) : null)]
       .filter(x => x && !x.startsWith(own)));
-    linkAgent.startAudio({ sends: sends.map(id => ({ id, name: audioX.source(id).name })), fetch: [...wanted] });
+    // plus the intercom's campus-shared channels (this campus's talkers out; the other campuses' in)
+    linkAgent.startAudio({ sends: [...sends.map(id => ({ id, name: audioX.source(id).name })), ...intercom.sendIds()],
+                           fetch: [...wanted, ...intercom.fetchIds()] });
   }
 }
 const linkHub = LINK ? null : Link.createHub({
@@ -1952,6 +1973,8 @@ const server = http.createServer(async (req, res) => {
   if (await admin.handle(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
   if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');
+  if (url.pathname === '/comms' || url.pathname === '/comms/') return serveFile(res, 'comms.html');
+  if (intercom.handle(req, res, url)) return;
   if (url.pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
                          Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -1979,7 +2002,9 @@ const server = http.createServer(async (req, res) => {
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30,
-      chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn() }));
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn(),
+      intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
+      secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));
   }
   // +/– on the main campus strip (campus Macs only). The header keeps other websites from doing this.
   if (url.pathname === '/api/main/delay' && req.method === 'POST') {
@@ -2164,6 +2189,22 @@ if (ARGS.includes('--list-service-types')) {
   listAudioDevices().then(() => process.exit(0));
 } else {
   server.requestTimeout = 0;
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url, 'http://x');
+    if (!intercom.handleUpgrade(req, socket, head, url)) socket.destroy();
+  });
+  // Optional secure address (phones need https to use their microphone)
+  const hs = cfg.https || {};
+  if (hs.enabled) {
+    try {
+      const sec = require('https').createServer({ cert: fs.readFileSync(path.resolve(ROOT, hs.cert || 'certs/cert.pem')), key: fs.readFileSync(path.resolve(ROOT, hs.key || 'certs/key.pem')) },
+        (req, res) => server.emit('request', req, res));
+      sec.requestTimeout = 0;
+      sec.on('upgrade', (req, socket, head) => server.emit('upgrade', req, socket, head));
+      sec.on('error', e => console.warn(`Secure address: ${e.message}`));
+      sec.listen(Number(hs.port) || 8443, () => console.log(`Secure address: https://<this-computer>:${Number(hs.port) || 8443}  (phones: https://<this-computer>:${Number(hs.port) || 8443}/comms)`));
+    } catch (e) { console.warn(`Secure address not started: ${e.code === 'ENOENT' ? 'certificate files not found (Settings → Intercom → Create a certificate)' : e.message}`); }
+  }
   server.listen(cfg.port, () => {
     console.log(`Dashboard running: http://localhost:${cfg.port}  (open http://<this-computer's-IP>:${cfg.port} on each TV)`);
     if (thisCampus) console.log(`Campus: ${thisCampus.name} (one of ${campusList.map(c => c.name).join(', ')})`);

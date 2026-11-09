@@ -406,9 +406,10 @@ body.chat-panel .chat-compose input#ccText { flex-basis: 100%; order: -1; }
 .main-delay-btns button[data-reset] { color: var(--warn); }
 
 /* ProPresenter controls drawer (pages with controls turned on) */
-.ctl-open { position: fixed; right: 1.2rem; bottom: 2.6rem; z-index: 60; font: inherit; font-size: 1.15rem; font-weight: 700;
+.page-btns { position: fixed; right: 1.2rem; bottom: 2.6rem; z-index: 60; display: flex; gap: 0.6rem; }
+.ctl-open { font: inherit; font-size: 1.15rem; font-weight: 700;
   background: var(--next); color: #00142b; border: 0; border-radius: 999px; padding: 0.6rem 1.3rem; cursor: pointer; box-shadow: 0 0.3rem 1rem rgba(0,0,0,0.5); }
-body.ctl-drawer-open .ctl-open { display: none; }
+body.ctl-drawer-open .page-btns { display: none; }
 .ctl-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(36rem, 100%); z-index: 61; background: var(--panel); border-left: 1px solid var(--line);
   box-shadow: -1rem 0 2rem rgba(0,0,0,0.5); display: flex; flex-direction: column; font-size: 1.1rem; }
 .ctl-head { display: flex; justify-content: space-between; align-items: center; padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--line); font-weight: 800; font-size: 1.3rem; }

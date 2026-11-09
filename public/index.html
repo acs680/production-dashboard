@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Worship Dashboard</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="intercom.css">
 </head>
 <body>
   <header class="top">
@@ -91,7 +92,11 @@
 <div id="alertFrame" class="alert-frame hidden"></div>
   <div id="alertBanner" class="alert-banner hidden"></div>
 
-<button type="button" id="ctlOpen" class="ctl-open hidden">Controls</button>
+<div class="page-btns"><button type="button" id="icOpen" class="ctl-open hidden">Comms</button><button type="button" id="ctlOpen" class="ctl-open hidden">Controls</button></div>
+  <aside id="icDrawer" class="ctl-drawer hidden" aria-label="Intercom">
+    <header class="ctl-head"><span>Comms</span><button type="button" id="icClose" aria-label="Close">✕</button></header>
+    <div id="icBody" class="ctl-body"></div>
+  </aside>
   <aside id="ctlDrawer" class="ctl-drawer hidden" aria-label="Controls">
     <header class="ctl-head"><span>Controls</span><button type="button" id="ctlClose" aria-label="Close">✕</button></header>
     <div id="ctlBody" class="ctl-body"></div>
@@ -100,5 +105,7 @@
 
 <script src="app.js"></script>
 <script src="controls.js"></script>
+<script src="intercom-client.js"></script>
+<script src="comms-drawer.js"></script>
 </body>
 </html>

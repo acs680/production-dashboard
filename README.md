@@ -386,6 +386,34 @@ it skips ahead rather than falling behind. If the link drops, playback stops and
 back into the main campus's, people hear themselves with an echo. Send a talkback mic or a separate
 (4-wire) channel back, not the mix that has the other campus in it.
 
+## 4a-5. Intercom (built-in comms)
+
+Talk and listen on comms channels from dashboard pages and phones. Speech quality, like a phone call
+(8 kHz; each person uses about 64 kbit/s, and only while talking). **Settings → Intercom**:
+
+- **Channels**: e.g. Stage, Audio, Video, Production. With campuses, tick **All campuses** to share a
+  channel with the other campuses: everyone on it at every campus hears each other (over the campus
+  link; each campus sends only its own people, so nothing echoes back).
+- **Groups**: talk on several channels at once, e.g. "All" for the producer.
+- **Stations**: a row per station (Producer, FOH, Camera Op...), and for each channel: — (not on it),
+  **Listen**, or **Talk** (talk and listen); plus which groups it can use.
+- **Intercom PIN**: asked once on each phone or screen.
+
+**On a phone or laptop**: open `http://<dashboard>:8080/comms`, pick a station, type your name, Join.
+**On a dashboard page**: under Pages, pick the page's **Intercom station**; a **Comms** button opens it.
+
+Each channel has a **TALK** button (tap to latch on, tap again for off; or hold to talk only while
+pressed), **Listening / Muted**, and a volume slider. The channel shows who is talking on it. Use
+headphones or a headset so the mic doesn't pick up what you hear.
+
+**Phones need the secure address to talk.** Browsers only let a page use the microphone on an https
+address (or on the dashboard computer itself at http://localhost). On the normal address phones can
+listen only. Under **Settings → Intercom → Secure address**, turn on **Also serve a secure address**,
+click **Create a certificate**, and Save. Phones then use `https://<dashboard>:8443/comms`. The first
+time, the phone warns that the certificate isn't trusted: tap **Show details → visit this website**.
+For no warning at all, phones on Tailscale can use a Tailscale certificate: run `tailscale cert` on
+the dashboard Mac and put its two files under Certificate file / Key file (advanced settings).
+
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
 It reads them straight from your QLXD4, SLXD4, or SLXD4D receivers over the network (TCP port 2202,

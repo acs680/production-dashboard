@@ -13,7 +13,7 @@ const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
 
-const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey'], ['controls', 'pin']];
+const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey'], ['controls', 'pin'], ['intercom', 'pin']];
 const COOKIE = 'dash_admin';
 const SESSION_HOURS = 12;
 const MAX_BACKUPS = 30;
@@ -179,6 +179,21 @@ module.exports = function createAdmin(ctx) {
     if (cpin && String(cpin).length < 4) errs.push({ path: 'controls.pin', message: 'use at least 4 characters' });
     if (!isCampus) for (const [name, v] of Object.entries(c.views || {}))
       if (v && v.controls && !cpin && !(readUserCfg().controls || {}).pin) errs.push({ path: `views.${name}.controls`, message: 'needs a Controls PIN first (Settings → ProPresenter → Controls)' });
+    // Intercom
+    const ic = c.intercom;
+    if (ic && typeof ic === 'object') {
+      for (const [list, what] of [['channels', 'channel'], ['groups', 'group'], ['stations', 'station']]) {
+        const seen = new Set();
+        (Array.isArray(ic[list]) ? ic[list] : []).forEach((x, i) => {
+          const n = String((x && x.name) || '').trim().toLowerCase();
+          if (n && seen.has(n)) errs.push({ path: `intercom.${list}.${i}`, message: `two ${what}s are called "${x.name}"` });
+          seen.add(n);
+        });
+      }
+      if (ic.enabled && !(ic.stations || []).some(x => x && x.name)) errs.push({ path: 'intercom.stations', message: 'add at least one station' });
+    }
+    num(['https', 'port'], 1, 65535);
+    if (c.https && c.https.enabled && Number(c.https.port) === Number(c.port || 8080)) errs.push({ path: 'https.port', message: 'must be different from the web port' });
     // Audio between campuses
     const au = c.audio;
     if (au && typeof au === 'object') {
@@ -229,7 +244,7 @@ module.exports = function createAdmin(ctx) {
     }
     for (const [name, v] of Object.entries(c.views || {})) {
       if (!/^[a-z0-9-]+$/.test(name)) errs.push({ path: `views.${name}`, message: 'page names can only use lowercase letters, numbers and dashes' });
-      if (['settings', 'api', 'events', 'chat'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
+      if (['settings', 'api', 'events', 'chat', 'comms', 'intercom'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
       if (v && v.splBoxes) checkBoxes(v.splBoxes, `views.${name}.splBoxes`);
     }
     return errs;
@@ -477,6 +492,21 @@ module.exports = function createAdmin(ctx) {
       }
       if (route === 'backups') return json(res, 200, { backups: listBackups() }), true;
       if (route === 'chat-clear' && req.method === 'POST') { ctx.chatClear(); return json(res, 200, { ok: true }), true; }
+      if (route === 'make-cert' && req.method === 'POST') {
+        // A self-made certificate for the secure (https) address, for this computer's names and addresses
+        const os = require('os'), { execFile } = require('child_process');
+        const dir = path.join(root, 'certs'); fs.mkdirSync(dir, { recursive: true });
+        const host = os.hostname().replace(/\.local$/, '');
+        const dns = [...new Set(['localhost', host, host + '.local', ...String((await body(req)).names || '').split(/[\s,]+/).filter(Boolean)])];
+        const ips = ['127.0.0.1', ...Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address)];
+        const conf = path.join(dir, 'openssl.cnf');
+        fs.writeFileSync(conf, `[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=${host} Worship Dashboard\n[v3]\nsubjectAltName=${[...dns.map(d => 'DNS:' + d), ...ips.map(i => 'IP:' + i)].join(',')}\nbasicConstraints=critical,CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n`);
+        const r = await new Promise(resolve => execFile('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '825',
+          '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-config', conf], { timeout: 30e3 }, (err, so, se) => resolve(err ? { ok: false, message: 'openssl failed: ' + String(se || err.message).trim().split('\n').pop() } : { ok: true })));
+        if (!r.ok) return json(res, 200, r), true;
+        try { fs.chmodSync(path.join(dir, 'key.pem'), 0o600); } catch { /* fine */ }
+        return json(res, 200, { ok: true, message: `Created for ${[...dns, ...ips].join(', ')}. Save & apply to start the secure address.` }), true;
+      }
       if (route === 'comms-clear' && req.method === 'POST') { ctx.comms.clear(); return json(res, 200, { ok: true }), true; }
       if (route === 'comms-export') {
         const d = new Date(), p2 = n => String(n).padStart(2, '0');

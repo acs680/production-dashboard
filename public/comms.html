@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1014">
+<title>Intercom</title>
+<link rel="stylesheet" href="intercom.css">
+<style>
+  :root { --bg: #0d1014; --panel: #151a21; --panel-2: #1c222b; --line: #2a313c; --text: #eef0f3; --muted: #95a0ae; --accent: #4ea1ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 14px 40px; }
+  h1 { font-size: 1.3rem; margin: 0.2rem 0 0.8rem; }
+  form { display: flex; flex-direction: column; gap: 0.7rem; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; }
+  label { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 600; }
+  select, input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0.65rem 0.7rem; }
+  form button { font: inherit; font-weight: 700; background: var(--accent); color: #00142b; border: 0; border-radius: 10px; padding: 0.8rem; }
+  .err { color: #ffb3b3; min-height: 1.2em; }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Intercom</h1>
+  <form id="join" class="hidden">
+    <label>Station <select id="station"></select></label>
+    <label>Your name <input id="name" maxlength="30" placeholder="e.g. Rachel" autocomplete="name"></label>
+    <label id="pinWrap" class="hidden">Intercom PIN <input id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
+    <button type="submit">Join</button>
+    <div id="err" class="err"></div>
+    <div id="secureNote" class="muted hidden"></div>
+  </form>
+  <div id="off" class="muted hidden">The intercom is turned off. It's set up under Settings → Intercom.</div>
+  <div id="panel"></div>
+</main>
+<script src="intercom-client.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var store = { get: function (k) { try { return localStorage.getItem('ic.' + k) || ''; } catch (e) { return ''; } },
+                set: function (k, v) { try { localStorage.setItem('ic.' + k, v); } catch (e) {} } };
+  var info = null, ic = null;
+  fetch('/api/intercom').then(function (r) { return r.json(); }).then(function (j) {
+    info = j;
+    if (!j.enabled) { $('off').classList.remove('hidden'); return; }
+    if (j.campus) $('join').insertAdjacentHTML('afterbegin', '<div class="muted">' + j.campus + '</div>');
+    $('station').innerHTML = j.stations.map(function (s) { return '<option>' + s.replace(/</g, '&lt;') + '</option>'; }).join('');
+    if (j.stations.indexOf(store.get('station')) >= 0) $('station').value = store.get('station');
+    $('name').value = store.get('name');
+    $('pin').value = store.get('pin');
+    $('pinWrap').classList.toggle('hidden', !j.needPin);
+    if (!window.isSecureContext) {
+      $('secureNote').classList.remove('hidden');
+      $('secureNote').innerHTML = 'On this address you can listen only. To talk from this phone, use ' +
+        (j.secureUrl ? '<a href="' + j.secureUrl + '" style="color:#9cc8ff">' + j.secureUrl + '</a>' : 'the secure (https) address') + '.';
+    }
+    $('join').classList.remove('hidden');
+  });
+  $('join').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var station = $('station').value, name = $('name').value.trim(), pin = $('pin').value;
+    if (!name) { $('err').textContent = 'Enter your name'; return; }
+    store.set('station', station); store.set('name', name); store.set('pin', pin);
+    $('join').classList.add('hidden');
+    ic = Intercom.mount($('panel'), { station: station, name: name, pin: pin, secureUrl: info && info.secureUrl,
+      onLeave: function () { $('panel').innerHTML = ''; $('join').classList.remove('hidden'); },
+      onError: function (msg) { $('panel').innerHTML = ''; $('err').textContent = msg; $('join').classList.remove('hidden'); } });
+    // keep the phone's screen on while the intercom is open
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (er) {}
+  });
+})();
+</script>
+</body>
+</html>
