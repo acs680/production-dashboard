@@ -19,6 +19,8 @@
     return (neg ? '-' : '') + (h ? h + ':' + pad(m) : m) + ':' + pad(r);
   }
   function enabled() { return !!(cfg && cfg.controlsEnabled && view && view.controls); }
+  // Docked: the page's layout has a Controls column, so the controls live there (no button, always open)
+  function docked() { return enabled() && typeof window.__dashInLayout === 'function' && window.__dashInLayout('controls'); }
   function wants(g) { var l = (view && view.controlGroups) || []; return !l.length || l.indexOf('*') >= 0 || l.map(key).indexOf(g) >= 0; }
 
   // ------------------------------------------------------------ talking to the dashboard
@@ -54,9 +56,11 @@
     return '<section class="ctl-sec" id="ctlSec-' + id + '"><h3>' + esc(title) + '</h3><div class="ctl-sec-body" id="ctlBody-' + id + '"></div></section>';
   }
   function render() {
-    toggle($('ctlOpen'), 'hidden', !enabled());
+    toggle($('ctlOpen'), 'hidden', !enabled() || docked());
     if (!enabled()) { setOpen(false); return; }
-    var body = $('ctlBody');
+    if (docked()) { open = true; if ($('ctlToast').parentNode !== $('ctlPanel')) $('ctlPanel').appendChild($('ctlToast')); }
+    var body = docked() ? $('ctlPanelBody') : $('ctlBody');
+    (docked() ? $('ctlBody') : $('ctlPanelBody')).innerHTML = '';
     sigs = {};
     if (!lsGet('pin')) {
       body.innerHTML = '<form id="ctlPinForm" class="ctl-pin"><p>Enter the Controls PIN to use the ProPresenter controls on this screen.</p>' +

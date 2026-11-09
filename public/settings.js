@@ -921,6 +921,43 @@
         F(viewPath('mainNowNext'), 'NOW / NEXT', 'The main campus’s current and next item in Services Live.', () => toggle(viewPath('mainNowNext')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainDelayControls'), 'Delay buttons', 'Adds −30s / −5s / +5s / +30s buttons to the strip so the producer can line the main campus’s clocks up with the video they’re playing. Needs a mouse on that screen. The change applies to the whole campus and stays until reset.', () => toggle(viewPath('mainDelayControls')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainProdcomChannels'), 'Transcript', 'The latest line from these transcript channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
+      card('Layout', 'Automatic: the columns this page has always had. Custom: choose the columns left to right, which panels each holds (stacked top to bottom) and how wide each is. Comms and Controls put in a column are always open there instead of being buttons. Clocks, the main campus strip, the SPL meter and any transcript or chat strip along the bottom keep their own settings.',
+        F(viewPath('layout'), 'Columns', null, () => {
+          const cur = Array.isArray(v.layout) ? v.layout : [];
+          const custom = cur.length > 0 || tagsUi['layout:' + page] === 'custom';
+          const box = h('div', { class: 'ctl' }, seg([['auto', 'Automatic'], ['custom', 'Custom columns']], custom ? 'custom' : 'auto', val => {
+            tagsUi['layout:' + page] = val;
+            if (val === 'auto') set(viewPath('layout'), []);
+            else if (!cur.length) {
+              // start from what the page shows now
+              const cols = [];
+              if (v.transcript === 'panel') cols.push({ panels: ['transcript'], width: 1.7 });
+              if (v.showOrder !== false) cols.push({ panels: ['order'], width: 1.4 });
+              if (v.showTeam !== false || (v.planNoteCategories || []).length) cols.push({ panels: ['notes', 'team'], width: 1 });
+              if (v.chat === 'panel') cols.push({ panels: ['chat'], width: 0.95 });
+              if (v.showMics) cols.push({ panels: ['mics'], width: 0.9 });
+              set(viewPath('layout'), cols.length ? cols : [{ panels: ['order'], width: 1 }]);
+            }
+            render();
+          }));
+          if (!custom) return box;
+          const PANEL_OPTS = [['order', 'Order of service'], ['notes', 'Plan notes'], ['team', 'Team'], ['mics', 'Mics'], ['transcript', 'Transcript'], ['chat', 'Chat'], ['comms', 'Comms'], ['controls', 'Controls']];
+          const list = clone(cur);
+          box.append(rows(list, [
+            { key: 'panels', label: 'Panels in this column (top to bottom)', type: 'checks', width: '4fr', options: PANEL_OPTS },
+            { key: 'width', label: 'Width', type: 'number', width: '0.7fr' },
+          ], (l, rr) => { set(viewPath('layout'), l.map(c => ({ panels: PANEL_OPTS.map(o => o[0]).filter(p => (c.panels || []).includes(p)), width: c.width }))); if (rr) render(); },
+            { addLabel: '+ Add column', newRow: { panels: [], width: 1 }, max: 6 }));
+          const hints = [];
+          const has = p => list.some(c => (c.panels || []).includes(p));
+          if (has('comms') && !v.commsStation) hints.push('Comms needs an intercom station (below).');
+          if (has('controls') && !v.controls) hints.push('Controls needs the Controls button turned on (below).');
+          if (has('transcript') && !get('prodcom.enabled') && !get('comms.enabled')) hints.push('The transcript is turned off under Comms transcript.');
+          if (has('chat') && !get('chat.enabled')) hints.push('Crew chat is turned off under Crew chat.');
+          if (hints.length) box.append(h('div', { class: 'empty-hint' }, hints.join(' ')));
+          box.append(h('div', { class: 'help' }, 'Width is relative: a column with 2 is twice as wide as one with 1. Panels that have nothing to show (e.g. no plan notes) step aside for the others.'));
+          return box;
+        }, { wide: true })),
       card('Comms', get('intercom.enabled') ? 'This page’s intercom: a Comms button that opens it as a station (best on a screen with a mouse or touch and a headset), or listening in the background with nothing on screen.' : 'Turn on the intercom under Intercom first.',
         F(viewPath('commsStation'), 'Intercom station', null, () => select(viewPath('commsStation'), [['', 'None'], ...((get('intercom.stations') || []).filter(x => x && x.name).map(x => [x.name, x.name]))])),
         F(viewPath('commsMode'), 'How', 'Listen in the background: the page joins by itself, listen only, with nothing on screen, e.g. the green room. Browsers play sound only after one click or tap on the page, so it shows “Click anywhere to turn on comms audio” until then (or set the TV’s browser to allow sound; see the README).',

@@ -442,8 +442,17 @@
     el.className = (on ? list + cls : list).replace(/\s+/g, ' ').replace(/^ | $/g, '');
   }
   // Transcript: false, "strip" (along the bottom) or "panel" (big left column). ?transcript=1/0 overrides for one TV.
+  // Custom page layout (Settings → Pages → Layout): columns of panels, left to right
+  function customLayout() { var l = V().layout; return l && l.length ? l : null; }
+  function inLayout(name) {
+    var l = customLayout(); if (!l) return false;
+    for (var i = 0; i < l.length; i++) if ((l[i].panels || []).indexOf(name) >= 0) return true;
+    return false;
+  }
+  window.__dashInLayout = inLayout;   // for the Comms and Controls scripts
   function txMode() {
     if (!cfg.prodcomEnabled || QS.transcript === '0') return false;
+    if (customLayout()) return inLayout('transcript') ? 'panel' : (V().transcript === 'strip' ? 'strip' : false);
     if (QS.transcript === '1') return V().transcript || 'strip';
     return V().transcript || false;
   }
@@ -457,7 +466,58 @@
   // Lay out the panels this page uses: [transcript panel] [order of service] [plan notes over team] [mics],
   // with an optional transcript strip across the bottom
   var layoutSig = '';
+  var PANEL_SEL = { order: '.panel.oos', notes: '#camPanel', team: '.panel.team', mics: '#micPanel', transcript: '#txPanel',
+                    chat: '#chatPanel', comms: '#commsPanel', controls: '#ctlPanel' };
+  function applyCustomLayout() {
+    var v = V(), cols = customLayout(), mode = txMode(), cmode = chatMode(), hasNotes = pagePlanNotes().length > 0;
+    var show = function (n) {
+      if (n === 'notes') return hasNotes;
+      if (n === 'mics') return !!cfg.showMics;
+      if (n === 'transcript') return mode === 'panel';
+      if (n === 'chat') return cmode === 'panel';
+      if (n === 'comms') return !!(cfg.intercomEnabled && v.commsStation && v.commsMode !== 'background');
+      if (n === 'controls') return !!cfg.controlsEnabled && !!v.controls;
+      return !!PANEL_SEL[n];
+    };
+    var used = [];
+    for (var i = 0; i < cols.length; i++) {
+      var ps = (cols[i].panels || []).filter(show);
+      if (ps.length) used.push({ width: Number(cols[i].width) || 1, panels: ps });
+    }
+    if (!used.length) used.push({ width: 1, panels: ['order'] });
+    var sig = 'custom|' + JSON.stringify(used) + '|' + mode + '|' + cmode + '|' + splVisible() + '|' + v.chatLines + '|' + cfg.prodcomDashboardLines;
+    if (sig === layoutSig) return;
+    layoutSig = sig;
+    var grid = document.querySelector('.grid');
+    // put every panel back in the grid, hidden, then build this page's columns
+    var old = grid.querySelectorAll('.col-stack');
+    for (var k = 0; k < old.length; k++) { while (old[k].firstChild) grid.appendChild(old[k].firstChild); old[k].parentNode.removeChild(old[k]); }
+    for (var n in PANEL_SEL) { var el = document.querySelector(PANEL_SEL[n]); if (el) { toggleClass(el, 'hidden', true); el.style.gridColumn = ''; el.style.gridRow = ''; } }
+    var strips = [];
+    if (mode === 'strip') strips.push($('txPanel'));
+    if (cmode === 'strip') strips.push($('chatPanel'));
+    grid.style.gridTemplateColumns = used.map(function (c) { return c.width + 'fr'; }).join(' ');
+    grid.style.gridTemplateRows = 'minmax(0, 1fr)' + strips.map(function () { return ' auto'; }).join('');
+    used.forEach(function (c, i) {
+      var st = document.createElement('div');
+      st.className = 'col-stack'; st.style.gridColumn = String(i + 1); st.style.gridRow = '1';
+      c.panels.forEach(function (p) { var el = document.querySelector(PANEL_SEL[p]); if (el) { toggleClass(el, 'hidden', false); st.appendChild(el); } });
+      grid.appendChild(st);
+    });
+    strips.forEach(function (el, i) { el.style.gridColumn = '1 / -1'; el.style.gridRow = String(2 + i); toggleClass(el, 'hidden', false); });
+    toggleClass($('camPanel'), 'alone', false);
+    toggleClass(document.body, 'chat-strip', cmode === 'strip');
+    toggleClass(document.body, 'chat-panel', cmode === 'panel');
+    document.documentElement.style.setProperty('--chat-lines', v.chatLines || 3);
+    toggleClass(document.body, 'tx-strip', mode === 'strip');
+    toggleClass(document.body, 'tx-panel', mode === 'panel');
+    toggleClass($('splRow'), 'hidden', !splVisible());
+    toggleClass(document.body, 'with-spl', splVisible());
+    document.documentElement.style.setProperty('--tx-lines', v.transcriptLines || cfg.prodcomDashboardLines || 4);
+    try { document.dispatchEvent(new CustomEvent('dash:layout')); } catch (e) { /* old browser */ }
+  }
   function applyLayout() {
+    if (customLayout()) return applyCustomLayout();
     var v = V(), mode = txMode(), cmode = chatMode();
     var showOrder = v.showOrder !== false, showTeam = v.showTeam !== false;
     var showNotes = pagePlanNotes().length > 0, showMics = cfg.showMics && v.showMics;
@@ -617,6 +677,7 @@
   // Chat: false, "panel" (side column) or "strip" (along the bottom). ?chat=1 / ?chat=0 overrides for one TV.
   function chatMode() {
     if (!cfg.chatEnabled || QS.chat === '0') return false;
+    if (customLayout()) return inLayout('chat') ? 'panel' : (V().chat === 'strip' ? 'strip' : false);
     if (QS.chat === '1') return V().chat || 'panel';
     return V().chat || false;
   }

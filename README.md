@@ -167,6 +167,19 @@ override that page's settings for that TV.
 Category and team names must match Planning Center (capital letters don't matter). The older top-level
 `"video"` section still works if it's in your file, but `views.video` takes priority.
 
+## 4a-1a. Page layout
+
+Each page's **Layout** card (Settings → Pages) is **Automatic** (the columns pages have always had) or
+**Custom columns**: list the columns left to right, tick the panels each one holds (stacked top to
+bottom: Order of service, Plan notes, Team, Mics, Transcript, Chat, Comms, Controls) and give each a
+width (relative: 2 is twice as wide as 1). Switching to Custom starts from what the page shows now.
+
+**Comms** and **Controls** placed in a column are always open there instead of being buttons, e.g. a
+producer page with the order of service, Comms, and Controls stacked over Mics. (They still need the
+page's intercom station and Controls button turned on.) Panels with nothing to show, like Plan notes
+when the plan has none, step aside for the others. Clocks, the main campus strip, the SPL meter and a
+transcript or chat strip along the bottom keep their own settings.
+
 ## 4a-1b. Controls (ProPresenter and Services Live)
 
 Pages can have a **Controls** button (bottom right) that opens controls in a side drawer:

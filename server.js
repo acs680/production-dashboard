@@ -1181,6 +1181,9 @@ const VIEW_BASE = {
   // Main campus strip (only at the other campuses): the main campus's clocks, NOW / NEXT and ProdCom, delayed
   mainFeed: false, mainTimers: [], mainNowNext: true, mainProdcomChannels: [],
   mainDelayControls: false,     // +/– buttons on the strip to nudge this campus's delay live (needs a mouse)
+  // Custom layout: [] = automatic (as before), or columns left to right, each { panels: [...stacked top to
+  // bottom], width } with panels from order, notes, team, mics, transcript, chat, comms, controls
+  layout: [],
   commsStation: '',             // intercom station this page uses ('' = no intercom on this page)
   commsMode: 'button',          // "button": a Comms button opens it; "background": listen only, always on, nothing on screen
   commsVolume: 100,             // background listening volume, percent
@@ -1219,6 +1222,10 @@ const VIEWS = {};
     if (v.chat === true) v.chat = 'panel';
     v.chatCompose = v.chatCompose === true;
     v.controls = v.controls === true;
+    const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];
+    v.layout = (Array.isArray(v.layout) ? v.layout : []).map(c => ({
+      panels: [...new Set((Array.isArray(c && c.panels) ? c.panels : []).map(String).filter(p => PANELS.includes(p)))],
+      width: Math.max(0.2, Math.min(6, Number(c && c.width) || 1)) })).filter(c => c.panels.length);
     if (!['strip', 'panel'].includes(v.chat)) v.chat = false;
     VIEWS[name.toLowerCase()] = v;
   }

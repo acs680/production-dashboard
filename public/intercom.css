@@ -31,3 +31,4 @@
 .ic-bg-note { position: fixed; left: 50%; bottom: 2.4rem; transform: translateX(-50%); z-index: 70; font: inherit; font-size: 1.1rem; font-weight: 700;
   background: #3a2a07; color: #ffd27a; border: 1px solid #ffb020; border-radius: 999px; padding: 0.5rem 1.2rem; cursor: pointer; }
 .ic-bg-note.hidden { display: none; }
+.ic-dock-note { position: static; transform: none; margin: 0 0 0.6rem; width: 100%; }
