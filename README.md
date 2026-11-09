@@ -399,6 +399,9 @@ Talk and listen on comms channels from dashboard pages and phones. Speech qualit
   **Listen**, or **Talk** (talk and listen); plus which groups it can use.
 - **Intercom PIN**: asked once on each phone or screen.
 
+**Transcript**: under Comms transcript → Built-in → Channels, pick "Intercom: <channel>" as a channel's
+audio, and the transcript shows what's said on that intercom channel, with who said it.
+
 **On a phone or laptop**: open `http://<dashboard>:8080/comms`, pick a station, type your name, Join.
 **On a dashboard page**: under Pages, pick the page's **Intercom station**; a **Comms** button opens it.
 
@@ -480,6 +483,9 @@ behavior.
 
 - **Channels**: one per comms channel. Pick the audio device (Dante Virtual Soundcard, USB interface,
   line-in...) and which of its channels carries that comms channel. The 🔊 button checks it has sound.
+  Or pick an **Intercom** channel (e.g. "Intercom: Stage") to transcribe the built-in intercom: it hears
+  exactly what someone listening to that channel hears (other campuses too, on shared channels), and each
+  line says who was talking (e.g. "Rachel: we're ready").
   Each channel is transcribed separately and color-coded on the TVs, the same as ProdCom.
 - **Keywords**: highlight a word on the TVs, or hide it (shown as `****`). It can apply to every
   channel or just one. Keyword alerts (flashing border) work from this transcript too: choose

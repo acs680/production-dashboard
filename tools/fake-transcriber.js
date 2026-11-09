@@ -11,6 +11,9 @@ const words = args.includes('--words') ? args[args.indexOf('--words') + 1] : '';
 let bytes = 0, seg = 0, said = 0;
 out({ t: 'ready', engine: 'fake', words });
 process.stdin.on('data', d => {
+  // like a real engine, silence isn't speech
+  let peak = 0; for (let i = 0; i + 1 < d.length; i += 2) peak = Math.max(peak, Math.abs(d.readInt16LE(i)));
+  if (peak < 300) return;
   bytes += d.length;
   const due = Math.floor(bytes / (16000 * 2 * 0.4));     // one word per 0.4 s of audio
   while (said < due) {

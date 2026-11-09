@@ -1032,7 +1032,7 @@ function pcPublish() {
       channel: e.channelName || (chans.get(e.channelId) || {}).name || '',
       text: pcMask(e.text, e.channelId),
       translated: e.translatedText ? pcMask(e.translatedText, e.channelId) : '',
-      inProgress: !!e.inProgress, source: e.source || 'audio', date: e.date,
+      inProgress: !!e.inProgress, source: e.source || 'audio', date: e.date, speaker: e.speaker || '',
     }));
   publish('prodcom', {
     enabled: true, connected: pcState.connected, error: pcState.error,
@@ -1136,7 +1136,7 @@ const BUILTIN = !!commsCfg.enabled;
 let comms = null;
 function startComms() {
   comms = new Comms.CommsEngine({
-    root: ROOT, cfg: commsCfg, ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', log: m => console.log(m), audio: audioX,
+    root: ROOT, cfg: commsCfg, ffmpegPath: (cfg.spl && cfg.spl.ffmpegPath) || 'ffmpeg', log: m => console.log(m), audio: audioX, intercom,
     onChange: () => {
       pcState.entries = comms.entries;
       pcState.channels = comms.channels().map(c => ({ id: c.id, name: c.name, color: c.color }));

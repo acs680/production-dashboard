@@ -79,6 +79,15 @@ function createIntercom(ctx) {
   // what this campus sends for each shared channel (its own talkers only)
   const sendIds = new Map(channels.filter(x => x.shared).map(ch => [ch.name, sourceId(ctx.campusId || 'here', ch)]));
 
+  const chanSubs = new Map();   // channel name -> Set of fn(frame, whoIsTalking)
+  function subscribeChannel(name, fn) {
+    const ch = chByKey.get(key(name));
+    if (!ch) return null;
+    if (!chanSubs.has(ch.name)) chanSubs.set(ch.name, new Set());
+    chanSubs.get(ch.name).add(fn);
+    return () => chanSubs.get(ch.name).delete(fn);
+  }
+
   // ---- the mixer, every 20 ms
   let lastTally = '';
   function tick() {
@@ -133,7 +142,19 @@ function createIntercom(ctx) {
       cl.conn.send(out);
     }
 
-    // 4. who's talking where (for the lights on each channel), sent when it changes
+    // 4. channel listeners inside the dashboard (the built-in transcript): the channel's full mix every
+    //    20 ms (silence when nobody talks, so the speech engine can finish its sentences) and who is talking
+    for (const [chName, fns] of chanSubs) {
+      if (!fns.size) continue;
+      const mix = new Int32Array(FRAME), who = [];
+      for (const t of talkers) if (t.talk.has(chName)) { who.push(t.label); for (let i = 0; i < FRAME; i++) mix[i] += t.frame[i]; }
+      for (const x of remoteNow) if (x.r.channel === chName) { who.push(x.r.campus); for (let i = 0; i < FRAME; i++) mix[i] += x.frame[i]; }
+      const out = new Int16Array(FRAME);
+      for (let i = 0; i < FRAME; i++) out[i] = Math.max(-32768, Math.min(32767, mix[i]));
+      for (const fn of fns) { try { fn(out, who); } catch { /* one listener can't stop the mixer */ } }
+    }
+
+    // 5. who's talking where (for the lights on each channel), sent when it changes
     const tally = {};
     for (const t of clients) for (const ch of t.talk) (tally[ch] = tally[ch] || []).push(t.label);
     for (const r of remote.values()) if (Date.now() - r.last < 400) (tally[r.channel] = tally[r.channel] || []).push(r.campus);
@@ -194,7 +215,7 @@ function createIntercom(ctx) {
     return true;
   }
   const status = () => ({ enabled: enabled(), connected: [...clients].map(cl => ({ label: cl.label, talking: [...cl.talk] })) });
-  return { handleUpgrade, handle, status, sendIds: () => [...sendIds.entries()].map(([ch, id]) => ({ id, name: `Intercom: ${ch}` })),
+  return { handleUpgrade, handle, status, subscribeChannel, channelNames: () => channels.map(c => c.name), sendIds: () => [...sendIds.entries()].map(([ch, id]) => ({ id, name: `Intercom: ${ch}` })),
            fetchIds: () => [...remote.keys()] };
 }
 

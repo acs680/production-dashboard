@@ -550,7 +550,7 @@
       return '<div class="tx-line' + (e.inProgress ? ' live' : '') + '">' +
         '<span class="tx-time">' + hhmmss(e.date) + '</span>' +
         '<span class="tx-ch"' + (c ? ' style="color:' + c + ';border-color:' + c + '"' : '') + '>' + esc(e.channel || '—') + '</span>' +
-        '<span class="tx-text">' + tag + highlight(e.text, e.channelId) +
+        '<span class="tx-text">' + (e.speaker ? '<span class="tx-who">' + esc(e.speaker) + ':</span> ' : '') + tag + highlight(e.text, e.channelId) +
         (e.translated ? '<span class="tx-tr">' + esc(e.translated) + '</span>' : '') + '</span></div>';
     }).join('') : '<div class="empty-note">' + (prodcom.connected ? 'No transcript yet' : esc(prodcom.error || 'The transcript isn\u2019t connected')) + '</div>';
     if (html === txSig) return;

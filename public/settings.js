@@ -501,7 +501,7 @@
         F('comms.language', 'Language', 'e.g. en-US, en-GB, es-US, es-MX, pt-BR, fr-FR.', () => textInput('comms.language', { placeholder: 'en-US', suggest: ['en-US', 'en-GB', 'en-AU', 'es-US', 'es-MX', 'es-ES', 'pt-BR', 'fr-FR', 'de-DE', 'ko-KR', 'zh-CN', 'ja-JP'] })),
         F(null, 'Check it', remote ? `Runs on ${remote.name}’s Mac.` : null, () => testButton('comms', () => ({ language: get('comms.language') }))),
         F(null, 'Build the engine', 'Only needed after an update, or if the check says it isn’t built. Takes up to a minute.', () => testButton('comms-build', () => ({ language: get('comms.language') }), 'Build now'))) : null,
-      src === 'builtin' ? card('Channels', 'One per comms channel: the audio device and which of its channels carries it (e.g. a Dante Virtual Soundcard channel). Each channel is transcribed separately.',
+      src === 'builtin' ? card('Channels', 'One per comms channel: the audio device and which of its channels carries it (e.g. a Dante Virtual Soundcard channel), or an intercom channel (each line then says who was talking). Each channel is transcribed separately.',
         F('comms.channels', 'Channels', null, commsChannelsEditor, { wide: true })) : null,
       src === 'builtin' ? card('Keywords', 'Highlight words on the TVs, or hide them (shown as ****). For alerts that flash the screen, use Keyword alerts.',
         F('comms.keywords', 'Keywords', null, () => {
@@ -757,7 +757,8 @@
     const list = clone(get('comms.channels') || []);
     const devs = devOpts().audioDevices || [];
     const choices = [['', 'System default'], ...devs.map(d => [d.value, d.label]),
-      ...campusSends().filter(x => !remoteOrHere(x)).map(x => ['net:' + x.id, `From ${x.campus}: ${x.name}`])];
+      ...campusSends().filter(x => !remoteOrHere(x)).map(x => ['net:' + x.id, `From ${x.campus}: ${x.name}`]),
+      ...(get('intercom.channels') || []).filter(x => x && x.name).map(x => ['ic:' + x.name, `Intercom: ${x.name}`])];
     list.forEach(x => { if (x.device && !choices.some(o => String(o[0]) === String(x.device))) choices.push([x.device, `${x.device} (current)`]); });
     return rows(list, [
       { key: 'name', label: 'Channel name', width: '1.2fr', placeholder: 'e.g. Director' },

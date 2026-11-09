@@ -85,6 +85,7 @@ class CommsEngine {
     this.state = { connected: false, error: '' };
     this.channelState = {};   // id -> { audio: bool, engine: '', error: '' }
     this.captures = [];
+    this.speakers = {};       // transcript channel id -> intercom capture (who is talking)
     this.helpers = {};
     this.runs = {};
     this.file = path.join(opts.root, 'comms-history.json');
@@ -194,8 +195,11 @@ class CommsEngine {
     const text = this.replace(String(m.text || '').trim(), ch);
     const old = this.entries.get(id);
     if (!text) { if (old && m.t === 'final') { this.entries.delete(id); this.changed(); } return; }
+    // From the intercom: who was talking when this line started (or just before, as speech ends a moment later)
+    const sp = this.speakers[ch.id];
+    const speaker = old ? old.speaker : sp && sp.talkers && Date.now() - sp.talkersAt < 4000 ? sp.talkers.map(x => x.replace(/ \(.*\)$/, '')).join(', ') : '';
     this.entries.set(id, { id, channelId: ch.id, channelName: ch.name, text, inProgress: m.t === 'partial', date: old ? old.date : new Date().toISOString(),
-                           revision: (old ? old.revision : 0) + 1, source: 'audio', runKey, corrected: m.t === 'final' });
+                           revision: (old ? old.revision : 0) + 1, source: 'audio', runKey, corrected: m.t === 'final', speaker });
     if (this.entries.size > KEEP + 50) {
       const sorted = [...this.entries.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
       for (const x of sorted.slice(0, this.entries.size - KEEP)) this.entries.delete(x.id);
@@ -231,7 +235,26 @@ class CommsEngine {
     });
     setInterval(() => { if (Date.now() - cap.lastData > 4000) cap.err = 'no audio from the other campus yet'; }, 2000);
   }
+  // A channel that transcribes an intercom channel ("ic:<channel>"): its mix arrives at 8 kHz every 20 ms,
+  // with who is talking, so each line can say who said it
+  icSource(name, list) {
+    const cap = { device: 'ic:' + name, list, proc: true, lastData: 0, err: '' };
+    this.captures.push(cap);
+    const unsub = this.o.intercom && this.o.intercom.subscribeChannel(name, (frame, who) => {
+      cap.lastData = Date.now();
+      if (who.length) { cap.talkers = who; cap.talkersAt = Date.now(); }
+      const out = Buffer.allocUnsafe(frame.length * 4);          // 8 kHz -> 16 kHz (each sample twice)
+      for (let i = 0; i < frame.length; i++) { out.writeInt16LE(frame[i], i * 4); out.writeInt16LE(frame[i], i * 4 + 2); }
+      for (const ch of list) {
+        this.speakers[ch.id] = cap;
+        const h = this.helpers[ch.id];
+        if (h && h.stdin.writable && h.stdin.writableLength < RATE * 2 * 5) h.stdin.write(out);
+      }
+    });
+    if (!unsub) for (const ch of list) this.channelState[ch.id].error = `no intercom channel called "${name}" (Settings → Intercom)`;
+  }
   startCapture(device, list) {
+    if (/^ic:/.test(device)) return this.icSource(device.slice(3), list);
     if (/^net:/.test(device)) {
       if (this.o.audio) return this.netSource(device.slice(4), list);
       for (const ch of list) this.channelState[ch.id].error = 'audio from other campuses needs campuses set up';
