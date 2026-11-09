@@ -428,7 +428,7 @@
         F('propresenter.hideStopped', 'Hide stopped timers', null, () => toggle('propresenter.hideStopped')),
         F('propresenter.showVideoCountdown', 'Video Remaining clock', 'Time left on the video that’s playing.', () => toggle('propresenter.showVideoCountdown')),
         F('propresenter.showStageMessage', 'Stage message banner', 'Show ProPresenter’s stage message across the top.', () => toggle('propresenter.showStageMessage'))),
-      card('Controls', 'Pages can have a Controls button that opens ProPresenter controls: timers, stage message, slides, macros, looks and clearing layers. Turn it on per page under Pages. Every screen asks for this PIN once before the controls work; with no PIN, the controls are off everywhere.',
+      card('Controls', 'Pages can have a Controls button that opens ProPresenter controls: timers, stage message, stage layouts, slides, macros, looks and clearing layers. Turn it on per page under Pages. Every screen asks for this PIN once before the controls work; with no PIN, the controls are off everywhere.',
         F('controls.pin', 'Controls PIN', 'At least 4 characters. Share it only with people who should run ProPresenter from a dashboard page. Changing it locks every screen until the new PIN is entered.', () => secret('controls.pin'))),
     ] },
     { id: 'pco', title: 'Planning Center', intro: 'Order of service, teams, notes and service times come from Planning Center Services.', render: () => [
@@ -822,7 +822,7 @@
       card('ProPresenter controls', data.secretsSet['controls.pin'] || get('controls.pin') ? 'A Controls button on this page opens the controls. Best on a screen with a mouse or touch, like the producer’s computer or an iPad.' : 'Set a Controls PIN under ProPresenter first.',
         F(viewPath('controls'), 'Controls button', null, () => toggle(viewPath('controls'))),
         F(viewPath('controlGroups'), 'Controls shown', null, () => tags(viewPath('controlGroups'), { mode: 'allIfEmpty', allLabel: 'All', ordered: false,
-          suggest: [['timers', 'Timers'], ['stage', 'Stage message'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
+          suggest: [['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
         F(viewPath('controlMacros'), 'Macros shown', 'Leave on All, or pick the macros this page’s team needs.', () => tags(viewPath('controlMacros'), { mode: 'allIfEmpty', allLabel: 'All', suggest: opts.macros, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.controls })),
       card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),

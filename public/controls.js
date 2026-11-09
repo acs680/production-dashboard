@@ -5,7 +5,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var cfg = null, view = null, pp = null, ppRecv = 0, ctl = null, open = false;
-  var GROUPS = [['timers', 'Timers'], ['stage', 'Stage message'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']];
+  var GROUPS = [['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']];
   var LAYERS = [['slide', 'Slide'], ['media', 'Media'], ['video_input', 'Video input'], ['props', 'Props'], ['messages', 'Messages'], ['announcements', 'Announcements'], ['audio', 'Audio']];
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -100,6 +100,7 @@
     if (wants('slides')) updateSlides();
     if (wants('macros')) updateMacros();
     if (wants('looks')) updateLooks();
+    if (wants('layouts')) updateLayouts();
   }
 
   // ---- timers: every ProPresenter timer, with live values
@@ -187,6 +188,25 @@
       return '<button type="button" data-id="' + esc(m.id) + '"' + (m.color ? ' style="border-left:0.5rem solid ' + m.color + '"' : '') + '>' + esc(m.name) + '</button>';
     }).join('') + '</div>' : '<div class="muted">No macros' + (all ? ' in ProPresenter.' : ' match this page’s list.') + '</div>';
     box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'macro', id: b.getAttribute('data-id') }); };
+  }
+  // ---- stage layouts: for each stage screen, its layouts (the one showing is highlighted)
+  function updateLayouts() {
+    var box = $('ctlBody-layouts'); if (!box) return;
+    var layouts = (ctl && ctl.stageLayouts) || [], screens = (ctl && ctl.stageScreens) || [];
+    var sig = layouts.map(function (l) { return l.id + l.name; }).join('|') + '#' + screens.map(function (s) { return s.id + s.name + '=' + s.layout; }).join('|');
+    if (sig === sigs.layouts) return;
+    sigs.layouts = sig;
+    if (!layouts.length || !screens.length) { box.innerHTML = '<div class="muted">' + (layouts.length ? 'No stage screens are set up in ProPresenter.' : 'No stage layouts in ProPresenter.') + '</div>'; return; }
+    var row = function (id, name, cur) {
+      return '<div class="ctl-screen"><div class="ctl-screen-name">' + esc(name) + '</div><div class="ctl-grid">' + layouts.map(function (l) {
+        return '<button type="button" data-screen="' + esc(id) + '" data-layout="' + esc(l.id) + '"' + (cur === l.id ? ' class="on"' : '') + '>' + esc(l.name) + '</button>';
+      }).join('') + '</div></div>';
+    };
+    box.innerHTML = screens.map(function (s) { return row(s.id, s.name, s.layout); }).join('') + (screens.length > 1 ? row('all', 'All stage screens', null) : '');
+    box.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      send({ action: 'stage-layout', id: b.getAttribute('data-screen') === 'all' ? '' : b.getAttribute('data-screen'), screen: b.getAttribute('data-screen'), layout: b.getAttribute('data-layout') });
+    };
   }
   function updateLooks() {
     var box = $('ctlBody-looks'); if (!box) return;

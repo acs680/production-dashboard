@@ -3,7 +3,8 @@
  * - Only pages with "controls" turned on show them, and every action needs the Controls PIN
  *   (Settings → ProPresenter → Controls). The PIN is never sent to the browser by the Settings page.
  * - Actions use ProPresenter's network API (the same connection the clocks use):
- *   timers (start / stop / reset / ±time / set a countdown), stage message, slides (previous / next /
+ *   timers (start / stop / reset / ±time / set a countdown), stage message, stage layouts (what each
+ *   stage screen shows), slides (previous / next /
  *   a slide of the current presentation), macros, looks, and clearing layers.
  * - Lists (macros, looks, the current presentation's slides) are published to the pages as "ppctl".
  */
@@ -15,7 +16,8 @@ const MAX_BODY = 4000;
 
 function createControls(ctx) {
   // ctx: { ppBase, fetchWithTimeout, publish, pin(), log, refresh(), enabled() }
-  const state = { ok: false, error: '', macros: [], looks: [], currentLook: null, presentation: null, slideIndex: null };
+  const state = { ok: false, error: '', macros: [], looks: [], currentLook: null, presentation: null, slideIndex: null,
+                  stageLayouts: [], stageScreens: [] };   // stageScreens: [{ id, name, layout (current layout id) }]
   let lastPresUuid = null, lastListsAt = 0;
 
   async function pp(method, p, body) {
@@ -39,9 +41,14 @@ function createControls(ctx) {
         const [m, l] = await Promise.allSettled([pp('GET', '/v1/macros'), pp('GET', '/v1/looks')]);
         if (m.status === 'fulfilled' && Array.isArray(m.value)) state.macros = m.value.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Macro', color: colorOf(x.color) })).filter(x => x.id);
         if (l.status === 'fulfilled' && Array.isArray(l.value)) state.looks = l.value.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Look' })).filter(x => x.id);
+        const sl = await pp('GET', '/v1/stage/layouts').catch(() => null);
+        if (Array.isArray(sl)) state.stageLayouts = sl.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Layout' })).filter(x => x.id);
         lastListsAt = now;
       }
-      const [idx, look] = await Promise.allSettled([pp('GET', '/v1/presentation/slide_index'), pp('GET', '/v1/look/current')]);
+      const [idx, look, map] = await Promise.allSettled([pp('GET', '/v1/presentation/slide_index'), pp('GET', '/v1/look/current'), pp('GET', '/v1/stage/layout_map')]);
+      // Which layout each stage screen shows: [{ screen: { uuid, name }, layout: { uuid, name } }]
+      if (map.status === 'fulfilled' && Array.isArray(map.value))
+        state.stageScreens = map.value.map(x => ({ id: idOf({ id: x.screen }).uuid, name: idOf({ id: x.screen }).name || 'Stage screen', layout: idOf({ id: x.layout }).uuid || null })).filter(x => x.id);
       if (look.status === 'fulfilled' && look.value) state.currentLook = idOf(look.value).uuid || null;
       const pi = idx.status === 'fulfilled' && idx.value && idx.value.presentation_index;
       state.slideIndex = pi ? pi.index : null;
@@ -108,6 +115,16 @@ function createControls(ctx) {
           await pp('GET', `/v1/presentation/active/${i}/trigger`);
         }
         return a.dir === 'next' ? 'Next slide' : a.dir === 'previous' ? 'Previous slide' : `Slide ${parseInt(a.index, 10) + 1}`;
+      }
+      case 'stage-layout': {
+        const layout = String(a.layout || '').replace(/[^A-Za-z0-9-]/g, '');
+        const screens = a.screen === 'all' ? state.stageScreens.map(s => s.id) : [id];
+        if (!layout || !screens.length) throw new Error('Pick a stage screen and a layout');
+        for (const s of screens) await pp('GET', `/v1/stage/screen/${s}/layout/${layout}`);
+        for (const s of state.stageScreens) if (screens.includes(s.id)) s.layout = layout;
+        const ln = (state.stageLayouts.find(x => x.id === layout) || {}).name || 'layout';
+        const sn = a.screen === 'all' ? 'Every stage screen' : (state.stageScreens.find(x => x.id === id) || {}).name || 'stage screen';
+        return `${sn}: ${ln}`;
       }
       case 'macro': {
         await pp('GET', `/v1/macro/${id}/trigger`);

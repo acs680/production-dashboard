@@ -452,3 +452,5 @@ body.ctl-drawer-open .ctl-open { display: none; }
 .ctl-toast.ok { background: #0f3d26; color: var(--live); }
 .ctl-toast.bad { background: #4a1414; color: #ffb3b3; }
 .ctl-drawer .muted { color: var(--muted); }
+.ctl-screen + .ctl-screen { margin-top: 0.7rem; }
+.ctl-screen-name { font-weight: 700; margin-bottom: 0.35rem; }

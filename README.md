@@ -173,6 +173,8 @@ Pages can have a **Controls** button (bottom right) that opens ProPresenter cont
 
 - **Timers**: start, stop, reset, −1 / +1 minute, and set a countdown's length (type `25` or `25:00`).
 - **Stage message**: type a message and show it on the stage display, or clear it.
+- **Stage layouts**: change what each stage screen shows (the layout showing now is highlighted),
+  or switch every stage screen at once.
 - **Slides**: previous / next, and the current presentation's slides (with pictures) to jump to.
 - **Macros** and **Looks**: one tap to trigger. The current look is highlighted.
 - **Clear**: slide, media, video input, props, messages, announcements, audio, or everything.
