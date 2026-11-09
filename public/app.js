@@ -831,17 +831,27 @@
     // NOW and chat alerts flash fast; NEXT alone pulses gently
     var urgentOnes = active.filter(function (x) { return x.when !== 'next'; }), hasNow = urgentOnes.length > 0;
     var lead = hasNow ? urgentOnes[0] : active[0];
-    var color = ALERT_COLORS[String(lead.a.color).toLowerCase()] || safeColor(lead.a.color) || ALERT_COLORS.red;
+    var colorOf = function (a) { return ALERT_COLORS[String(a.color).toLowerCase()] || safeColor(a.color) || ALERT_COLORS.red; };
+    var color = colorOf(lead.a);
     document.documentElement.style.setProperty('--alert', color);
+    // Several alerts with different colors: the border is split between them (left to right), and each
+    // alert in the banner sits on its own color
+    var colors = [color];
+    active.forEach(function (x) { var c = colorOf(x.a); if (colors.indexOf(c) < 0) colors.push(c); });
+    if (colors.length > 1) {
+      var stops = colors.map(function (c, i) { return c + ' ' + (i * 100 / colors.length) + '% ' + ((i + 1) * 100 / colors.length) + '%'; }).join(', ');
+      frame.style.borderImage = 'linear-gradient(90deg, ' + stops + ') 1';
+      frame.style.boxShadow = 'inset 3rem 0 3rem -1.5rem ' + colors[0] + ', inset -3rem 0 3rem -1.5rem ' + colors[colors.length - 1];
+    } else { frame.style.borderImage = ''; frame.style.boxShadow = ''; }
     frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
-    banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next');
+    banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next') + (colors.length > 1 ? ' multi' : '');
     banner.innerHTML = active.map(function (x) {
       var sub = x.when === 'chat'
         ? (x.msg.prodcom ? 'Transcript \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
-      return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
-    }).join('<span class="al-sep"></span>');
+      return '<span class="al" style="background:' + colorOf(x.a) + '"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
+    }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>');
   }
   // Chat alerts expire on their own, so check again every second
   setInterval(function () { if (cfg.keywordAlerts && cfg.keywordAlerts.length) renderAlerts(); }, 1000);

@@ -316,6 +316,12 @@ body.idle-cursor, body.idle-cursor * { cursor: none !important; }
   background: var(--alert, #ff4d4f); color: #111; padding: 0.55rem 1.8rem 0.65rem; border-radius: 0 0 1rem 1rem;
   box-shadow: 0 0.4rem 1.5rem rgba(0, 0, 0, 0.5); white-space: nowrap; overflow: hidden; }
 .alert-banner .al { display: flex; flex-direction: column; align-items: center; line-height: 1.1; min-width: 0; }
+/* Alerts in different colors: each sits on its own color */
+.alert-banner.multi { background: none; padding: 0; gap: 0; }
+.alert-banner.multi .al { padding: 0.55rem 1.6rem 0.65rem; }
+.alert-banner.multi .al:first-child { border-bottom-left-radius: 1rem; }
+.alert-banner.multi .al:last-child { border-bottom-right-radius: 1rem; }
+.alert-banner.multi .al + .al { border-left: 2px solid rgba(0, 0, 0, 0.35); }
 .alert-banner b { font-size: 2.6rem; font-weight: 900; letter-spacing: 0.02em; text-transform: uppercase; }
 .alert-banner small { font-size: 1.15rem; font-weight: 700; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .alert-banner .al-sep { width: 2px; align-self: stretch; background: rgba(0, 0, 0, 0.35); }
