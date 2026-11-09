@@ -89,7 +89,7 @@ and upcoming plans from the watched service types opens. Pick one, and how long 
 hours, or until midnight). Every page switches to it, and the header shows **PICKED BY HAND · until
 …**. When the time is up, the dashboard goes back to the scheduled plan by itself. To go back sooner,
 click the plan name again and choose **Back to the scheduled plan now**. If a Controls PIN is set,
-picking a plan asks for it. The default length is `pco.manualPlanHours` (4), under Settings →
+picking a plan or going back asks for it every time, even on a screen where the Controls are unlocked. The default length is `pco.manualPlanHours` (4), under Settings →
 Planning Center. The choice is kept in `plan-override.json`, so it survives a restart.
 
 To see the exact plan note and item note category names for your service types, run

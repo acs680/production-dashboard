@@ -1,14 +1,11 @@
-/* Show a different plan for a while: click the plan name in the header. Uses the Controls PIN, if one is set. */
+/* Show a different plan for a while: click the plan name in the header. Asks for the Controls PIN every time, if one is set. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function pinGet() { try { return localStorage.getItem('ctl.pin') || ''; } catch (e) { return ''; } }
-  function pinSet(v) { try { if (v) localStorage.setItem('ctl.pin', v); else localStorage.removeItem('ctl.pin'); } catch (e) {} }
   var box = null;
   function close() { if (box) { box.parentNode.removeChild(box); box = null; } }
   function send(body, done) {
-    body.pin = pinGet();
     var x = new XMLHttpRequest();
     x.open('POST', '/api/plans/pick'); x.setRequestHeader('Content-Type', 'application/json'); x.setRequestHeader('X-Dashboard-Control', '1');
     x.onload = function () { var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} done(x.status, j); };
@@ -34,7 +31,7 @@
       html += '<div class="pp-row"><span>Show the plan I pick for</span><select data-for>' + hours.sort(function (a, b) { return a - b; }).map(function (h) {
         return '<option value="' + h + '"' + (h === def ? ' selected' : '') + '>' + h + ' hour' + (h === 1 ? '' : 's') + '</option>'; }).join('') +
         '<option value="midnight">until midnight</option></select><span>then back to the schedule.</span></div>';
-      if (j.needPin && !pinGet()) html += '<div class="pp-row"><input type="password" inputmode="numeric" autocomplete="off" placeholder="Controls PIN" data-pin></div>';
+      if (j.needPin) html += '<div class="pp-row"><span>Controls PIN</span><input type="password" inputmode="numeric" autocomplete="off" placeholder="Controls PIN" data-pin></div>';
       html += '<div class="pp-msg" data-msg></div>';
       var last = null;
       j.plans.forEach(function (p) {
@@ -48,10 +45,13 @@
       body.innerHTML = html;
       var msg = body.querySelector('[data-msg]');
       var go = function (req) {
-        var pin = body.querySelector('[data-pin]'); if (pin && pin.value) pinSet(pin.value);
+        var pin = body.querySelector('[data-pin]');
+        if (pin && !pin.value) { msg.textContent = 'Enter the Controls PIN first'; pin.focus(); return; }
+        req.pin = pin ? pin.value : '';
         send(req, function (st, r) {
           if (st === 200) { close(); return; }
-          if (r.needPin) { pinSet(''); if (!body.querySelector('[data-pin]')) body.querySelector('[data-msg]').insertAdjacentHTML('beforebegin', '<div class="pp-row"><input type="password" inputmode="numeric" autocomplete="off" placeholder="Controls PIN" data-pin></div>'); }
+          if (r.needPin && !body.querySelector('[data-pin]')) msg.insertAdjacentHTML('beforebegin', '<div class="pp-row"><span>Controls PIN</span><input type="password" inputmode="numeric" autocomplete="off" placeholder="Controls PIN" data-pin></div>');
+          if (r.needPin) { var p2 = body.querySelector('[data-pin]'); p2.value = ''; p2.focus(); }
           msg.textContent = r.error || ('Error ' + st);
         });
       };
