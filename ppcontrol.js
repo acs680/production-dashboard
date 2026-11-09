@@ -11,6 +11,14 @@
 'use strict';
 const crypto = require('crypto');
 
+// "00:25:00" / "-00:01:30" -> seconds
+function parseHms(v) {
+  if (typeof v === 'number') return Math.round(v);
+  let str = String(v || '').trim(), neg = false;
+  if (str.startsWith('-')) { neg = true; str = str.slice(1); }
+  const n = str.split(':').reduce((a, x) => a * 60 + (Number(x) || 0), 0);
+  return Math.round(neg ? -n : n);
+}
 const LAYERS = ['slide', 'media', 'video_input', 'props', 'messages', 'announcements', 'audio'];
 const MAX_BODY = 4000;
 
@@ -88,8 +96,25 @@ function createControls(ctx) {
       case 'timer-add': {
         const s = Math.round(Number(a.seconds));
         if (!Number.isFinite(s) || Math.abs(s) > 86400) throw new Error('Bad amount');
-        await pp('PUT', `/v1/timer/${id}/increment`, s);
-        return `${s > 0 ? '+' : '−'}${Math.abs(s) >= 60 ? Math.abs(s) / 60 + ' min' : Math.abs(s) + ' s'}`;
+        const label = `${s > 0 ? '+' : '−'}${Math.abs(s) >= 60 ? Math.abs(s) / 60 + ' min' : Math.abs(s) + ' s'}`;
+        // ProPresenter's own "increment" (the amount goes in the address)
+        try { await pp('GET', `/v1/timer/${id}/increment/${s}`); return label; }
+        catch (e) { if (!/HTTP (404|405|400)/.test(e.message)) throw e; }
+        // Fallback for versions without it (countdowns only): set the length to what's left ± the amount,
+        // reset, and start again if it was running
+        const cur = await pp('GET', '/v1/timers/current');
+        const now = (Array.isArray(cur) ? cur : []).find(t => t && t.id && t.id.uuid === id);
+        const t = await pp('GET', `/v1/timer/${id}`);
+        if (!now || !t || !t.countdown) throw new Error('Adding time only works on countdown timers with this version of ProPresenter');
+        const left = parseHms(now.time) * (now.state === 'overrunning' ? -1 : 1);
+        const running = now.state === 'running' || now.state === 'overrunning';
+        const next = Math.max(0, left + s);
+        t.countdown = { ...t.countdown, duration: next };
+        await pp('PUT', `/v1/timer/${id}`, t);
+        await pp('GET', `/v1/timer/${id}/reset`);
+        if (running) await pp('GET', `/v1/timer/${id}/start`);
+        ctx.log(`Control: ProPresenter has no timer increment; set the countdown to ${next} s instead`);
+        return label;
       }
       case 'timer-set': {
         const s = Math.round(Number(a.seconds));
