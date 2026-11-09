@@ -154,7 +154,7 @@
 
   // ---- timers: every ProPresenter timer, with live values
   function timerList() { return (pp && (pp.allTimers || pp.timers)) || []; }
-  function live(t) {
+  function timerNow(t) {
     if (t.seconds == null) return null;
     if (t.state !== 'running' && t.state !== 'overrunning') return t.seconds;
     var e = Math.floor((Date.now() - ppRecv) / 1000);
@@ -192,7 +192,7 @@
     var rows = box.querySelectorAll('.ctl-timer');
     for (var i = 0; i < rows.length && i < list.length; i++) {
       var t = list[i], v = rows[i].querySelector('.ctl-timer-val');
-      v.textContent = fmt(live(t));
+      v.textContent = fmt(timerNow(t));
       rows[i].className = 'ctl-timer ' + (t.state || '');
     }
   }
