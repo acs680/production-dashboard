@@ -31,15 +31,41 @@
     function status(t, bad) { statusEl.textContent = t; statusEl.className = 'ic-status' + (bad ? ' bad' : ''); }
 
     // ---------------------------------------------------------------- audio
+    var audioReady = null;
     function audio() {
-      if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return Promise.resolve(); }
-      var AC = window.AudioContext || window.webkitAudioContext;
-      ctx = new AC({ latencyHint: 'interactive' });
-      return ctx.audioWorklet.addModule('/intercom-worklet.js').then(function () {
-        player = new AudioWorkletNode(ctx, 'ic-player', { outputChannelCount: [2] });
-        player.connect(ctx.destination);
-        if (ctx.state === 'suspended') return ctx.resume();
+      if (audioReady) { if (ctx && ctx.state === 'suspended') ctx.resume(); return audioReady; }
+      audioReady = new Promise(function (resolve, reject) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return reject(new Error('this browser can’t play audio'));
+        try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
+        if (ctx.audioWorklet && window.AudioWorkletNode) {
+          ctx.audioWorklet.addModule('/intercom-worklet.js').then(function () {
+            var node = new AudioWorkletNode(ctx, 'ic-player', { outputChannelCount: [2] });
+            node.connect(ctx.destination);
+            player = { play: function (f) { node.port.postMessage(f); } };
+            resolve();
+          }, function () { player = scheduledPlayer(); resolve(); });
+        } else {
+          // On a normal (http) address browsers don't offer the audio engine above: queue short sounds instead
+          player = scheduledPlayer();
+          resolve();
+        }
+        if (ctx.state === 'suspended') ctx.resume();
       });
+      return audioReady;
+    }
+    // Plays each piece right after the previous one, with a small buffer (and skips ahead if it falls behind)
+    function scheduledPlayer() {
+      var next = 0;
+      return { play: function (f) {
+        var now = ctx.currentTime;
+        if (next < now + 0.02 || next > now + 0.35) next = now + 0.08;
+        var b = ctx.createBuffer(1, f.length, ctx.sampleRate);
+        b.getChannelData(0).set(f);
+        var src = ctx.createBufferSource();
+        src.buffer = b; src.connect(ctx.destination); src.start(next);
+        next += f.length / ctx.sampleRate;
+      } };
     }
     // 8 kHz -> the device's rate (straight-line between samples)
     var upLast = 0, upPhase = 0;
@@ -53,7 +79,7 @@
         upPhase -= 1; upLast = x;
       }
       inLevel = Math.max(inLevel * 0.8, Math.sqrt(sum / bytes.length));
-      player.port.postMessage(new Float32Array(out));
+      player.play(new Float32Array(out));
     }
     // the device's rate -> 8 kHz (average each window), mu-law, 20 ms frames
     var acc = 0, accN = 0, t = 0, frame = new Uint8Array(FRAME), fi = 0;
@@ -223,8 +249,8 @@
       if (ctx) ctx.close();
     }
     // Start audio on this first tap (browsers need one before they play sound), then connect
-    audio().catch(function () {});
     connect();
+    audio().catch(function (e) { status('Can’t play audio here: ' + (e && e.message || e), true); });
     return { leave: leave, startAudio: audio };
   }
   window.Intercom = { mount: mount };
