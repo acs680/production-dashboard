@@ -144,7 +144,7 @@ class AudioExchange {
     // 0 = both sides (1–2); N = only output channel N of the device
     const pan = ch <= 0 ? 'pan=stereo|c0=c0|c1=c0' : ch === 1 ? 'pan=stereo|c0=c0' : `pan=${ch}c|c${ch - 1}=c0`;
     const label = `${o.source}-${o.device || 'default'}-${ch}`;
-    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...LOW_DELAY_IN, '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0',
+    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...LOW_DELAY_IN, '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0',
       '-af', `volume=${vol}dB,${pan},aresample=48000`, ...outputArgs(o.device, label)];
     const st = { source: o.source, device: o.device || '', channel: ch, playing: false, err: '', proc: null };
     this.outputs.push(st);

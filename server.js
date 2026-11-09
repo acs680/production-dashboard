@@ -1747,10 +1747,12 @@ function sendNames() {
   const m = new Map();
   for (const c of campusList) for (const x of ((c.audio && c.audio.sends) || []).filter(x => x && x.name))
     m.set(`${c.id}.${Audio.slug(x.id || x.name)}`, `${c.name}: ${x.name}`);
+  // one campus: this computer's inputs are "here.<input>"
+  if (!thisCampus) for (const x of (audioCfg.sends || []).filter(x => x && x.name)) m.set(`here.${Audio.slug(x.id || x.name)}`, x.name);
   return m;
 }
 const intercom = require('./intercom').createIntercom({
-  cfg: cfg.intercom, audio: thisCampus ? audioX : null, campusId: thisCampus ? thisCampus.id : 'here', campusName: thisCampus ? thisCampus.name : '',
+  cfg: cfg.intercom, audio: audioX, campusId: thisCampus ? thisCampus.id : 'here', campusName: thisCampus ? thisCampus.name : '',
   otherCampuses: thisCampus ? campusList.filter(c => c.id !== thisCampus.id).map(c => ({ id: c.id, name: c.name })) : [],
   httpsPort: () => (cfg.https && cfg.https.enabled ? Number(cfg.https.port) || 8443 : null),
   // audio sends fed into intercom channels at this campus (Settings → Audio between campuses → Into the intercom)
@@ -2233,7 +2235,7 @@ if (ARGS.includes('--list-service-types')) {
     console.log(`Dashboard running: http://localhost:${cfg.port}  (open http://<this-computer's-IP>:${cfg.port} on each TV)`);
     if (thisCampus) console.log(`Campus: ${thisCampus.name} (one of ${campusList.map(c => c.name).join(', ')})`);
     if (LINK) { console.log(`Campus link: settings come from ${LINK.hub}`); linkAgent.start(); mainStatus(); }
-    if (thisCampus) startAudio();
+    startAudio();   // with one campus too: intercom hardware bridges (inputs into channels, channels out)
     if (DEMO) { console.log('DEMO MODE: showing sample data'); startDemo(); return; }
     pollPP();
     startShure();

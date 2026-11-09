@@ -421,6 +421,14 @@ Each channel has a **TALK** button (tap to latch on, tap again for off; or hold 
 pressed), **Listening / Muted**, and a volume slider. The channel shows who is talking on it. Use
 headphones or a headset so the mic doesn't pick up what you hear.
 
+**Hardware intercom, talkback mics, program audio (one campus or several)**: with the intercom on,
+**Settings → Audio** (called *Audio between campuses* once campuses are set up) connects audio to it:
+**Audio inputs** (a device and input channel, e.g. a hardware partyline on a Dante channel),
+**Into the intercom** (feed an input into a channel; everyone on it hears it, labeled with its name)
+and **Play out** (play an intercom channel out of an audio output). To bridge a hardware intercom both
+ways, feed its partyline in and play the channel back out to it: what goes back out leaves out what came
+in from hardware, so it never hears itself.
+
 **Phones need the secure address to talk.** Browsers only let a page use the microphone on an https
 address (or on the dashboard computer itself at http://localhost). On the normal address phones can
 listen only. Under **Settings → Intercom → Secure address**, turn on **Also serve a secure address**,

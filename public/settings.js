@@ -533,7 +533,10 @@
           h('button', { type: 'button', class: 'btn small danger', onclick: async () => { if (confirm('Clear the transcript from every screen?')) { await api('comms-clear', {}); alert('Cleared.'); } } }, 'Clear'))) : null) : null,
       ];
     } },
-    { id: 'audio', title: 'Audio between campuses', intro: 'Share audio between campuses over the campus link: e.g. the main campus’s Director comms to Campus A and Campus B, and their talkback back to the main campus. Each campus chooses what to send, and what to play out of which audio output.', render: renderAudio },
+    { id: 'audio', get title() { return campusMode() ? 'Audio between campuses' : 'Audio'; },
+      get intro() { return campusMode() ? 'Share audio between campuses over the campus link: e.g. the main campus’s Director comms to Campus A and Campus B, and their talkback back to the main campus. Each campus chooses what to send, and what to play out of which audio output.'
+        : 'Connect audio inputs and outputs to the intercom: e.g. bridge a hardware intercom (its partyline in, the intercom channel back out to it), add a talkback mic, or feed program audio into a channel.'; },
+      render: renderAudio },
     { id: 'spl', title: 'SPL meter', intro: 'Sound level from an audio input on this computer (line-in, USB interface or Dante Virtual Soundcard). Needs ffmpeg installed.', render: () => [
       card('Audio inputs', 'Up to 4 measurement mics. Each box below picks which input it reads.',
         F('spl.enabled', 'Use the SPL meter', null, () => toggle('spl.enabled')),
@@ -694,13 +697,21 @@
   // ------------------------------------------------------------ audio between campuses
   // Every campus's sends, as sources: { id: "<campus>.<send>", campus, campusId, name }
   function campusSends() {
+    if (!campusMode()) return ((get('audio.sends') || []).filter(x => x && String(x.name || '').trim())
+      .map(x => ({ id: `here.${slug(x.name)}`, campus: '', campusId: 'here', name: String(x.name).trim() })));
     return (work.campuses || []).flatMap(c => ((c.audio && c.audio.sends) || []).filter(x => x && String(x.name || '').trim())
       .map(x => ({ id: `${c.id || slug(c.name)}.${slug(x.name)}`, campus: c.name, campusId: c.id || slug(c.name), name: String(x.name).trim() })));
   }
-  const editingCampusId = () => campusMode() && work.campuses[editCampus] ? work.campuses[editCampus].id || slug(work.campuses[editCampus].name) : '';
+  const editingCampusId = () => campusMode() && work.campuses[editCampus] ? work.campuses[editCampus].id || slug(work.campuses[editCampus].name) : 'here';
   const remoteOrHere = x => x.campusId === editingCampusId();
   const fmtDb = v => v == null ? '' : `${v} dBFS`;
   function audioStatusBox() {
+    if (!campusMode()) {   // one campus: this computer's inputs and outputs
+      const live = new Map((audioStatus.sources || []).map(x => [x.id, x]));
+      return h('div', { 'data-audio-status': '', class: 'ctl' },
+        campusSends().map(x => { const st = live.get(x.id); return h('div', null, h('span', { class: st && st.live ? 'test-out ok' : 'test-out bad' }, st && st.live ? '●' : '○'), ` ${x.name} `, h('span', { class: 'muted' }, st && st.live ? fmtDb(st.level) : 'no audio')); }),
+        (audioStatus.outputs || []).map(o => h('div', null, h('span', { class: o.playing ? 'test-out ok' : 'test-out bad' }, o.playing ? '▶' : '■'), ` ${/^ic:/.test(o.source) ? 'Intercom: ' + o.source.slice(3) : o.source} → device ${o.device || 'default'}${o.error ? ` (${o.error})` : ''}`)));
+    }
     const camp = work.campuses[editCampus] || {}, here = camp.id === work.thisCampus;
     const live = new Map((audioStatus.sources || []).map(x => [x.id, x]));
     const outs = here ? audioStatus.outputs || [] : (((linkStatus[camp.id] || {}).info || {}).audio || {}).outputs || [];
@@ -721,7 +732,8 @@
     return box;
   }
   function renderAudio() {
-    const camp = work.campuses[editCampus] || {};
+    const single = !campusMode();
+    const camp = single ? { name: '' } : work.campuses[editCampus] || {};
     const sends = clone(get('audio.sends') || []);
     const outputs = clone(get('audio.outputs') || []);
     const devs = devOpts().audioDevices || [], outs = devOpts().outputDevices || [];
@@ -731,33 +743,34 @@
     outputs.forEach(x => { if (x.device && !outChoices.some(o => String(o[0]) === String(x.device))) outChoices.push([x.device, `${x.device} (current)`]); });
     const others = campusSends().filter(x => !remoteOrHere(x));
     const icChans = get('intercom.enabled') ? (get('intercom.channels') || []).filter(x => x && x.name).map(x => x.name) : [];
-    const srcChoices = [...others.map(x => [x.id, `${x.campus}: ${x.name}`]), ...icChans.map(n => ['ic:' + n, `Intercom: ${n}`])];
-    if (!srcChoices.length) srcChoices.push(['', '(no other campus sends anything yet)']);
+    const srcChoices = [...(single ? [] : others.map(x => [x.id, `${x.campus}: ${x.name}`])), ...icChans.map(n => ['ic:' + n, `Intercom: ${n}`])];
+    if (!srcChoices.length) srcChoices.push(['', single ? '(turn on the intercom and add channels first)' : '(no other campus sends anything yet)']);
     const toIc = clone(get('audio.toIntercom') || []);
-    const allSends = campusSends().map(x => [x.id, `${x.campus}: ${x.name}`]);
+    const allSends = campusSends().map(x => [x.id, single ? x.name : `${x.campus}: ${x.name}`]);
     return [
-      card(`Send from ${camp.name || 'this campus'}`, 'Audio this campus shares: an audio device and its input channel (e.g. a Dante Virtual Soundcard channel carrying a comms channel or a talkback mic).',
-        F('audio.sends', 'Sends', null, () => rows(sends, [
+      card(single ? 'Audio inputs' : `Send from ${camp.name || 'this campus'}`, single ? 'Audio coming into this computer: an audio device and its input channel (e.g. a hardware intercom’s partyline on a Dante Virtual Soundcard channel, or a talkback mic).' : 'Audio this campus shares: an audio device and its input channel (e.g. a Dante Virtual Soundcard channel carrying a comms channel or a talkback mic).',
+        F('audio.sends', single ? 'Inputs' : 'Sends', null, () => rows(sends, [
           { key: 'name', label: 'Name', width: '1.2fr', placeholder: 'e.g. Director' },
           devs.length ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: inChoices }
                       : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
           { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
-        ], (l, rr) => { set('audio.sends', l); if (rr) render(); }, { addLabel: '+ Add send', newRow: { name: '', device: '', channel: 1 } }), { wide: true })),
-      card(`Play at ${camp.name || 'this campus'}`, 'Play another campus’s audio, or an intercom channel, out of an audio output here: into your comms system, a speaker or a headphone amp. “Both (1–2)” plays it on outputs 1 and 2; a number plays it only on that output of the device.',
-        F('audio.outputs', 'Outputs', 'Careful with loops: if the main campus’s comms play into Campus A’s comms and Campus A’s comms are sent back into the main campus’s, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel back, not the mix that has the other campus in it.', () => rows(outputs, [
+        ], (l, rr) => { set('audio.sends', l); if (rr) render(); }, { addLabel: single ? '+ Add input' : '+ Add send', newRow: { name: '', device: '', channel: 1 } }), { wide: true })),
+      card(single ? 'Play out' : `Play at ${camp.name || 'this campus'}`, (single ? 'Play an intercom channel' : 'Play another campus’s audio, or an intercom channel,') + ' out of an audio output here: into your comms system, a speaker or a headphone amp. “Both (1–2)” plays it on outputs 1 and 2; a number plays it only on that output of the device.',
+        F('audio.outputs', 'Outputs', single ? 'An intercom channel played out leaves out audio fed in under “Into the intercom”, so a hardware intercom wired both ways doesn’t hear itself. Avoid other paths back in (e.g. a speaker near a mic that feeds the intercom), or people hear an echo.'
+          : 'Careful with loops: if the main campus’s comms play into Campus A’s comms and Campus A’s comms are sent back into the main campus’s, people hear themselves with an echo. Send a talkback mic or a separate (4-wire) channel back, not the mix that has the other campus in it.', () => rows(outputs, [
           { key: 'source', label: 'Audio from', type: 'select', width: '1.5fr', options: srcChoices },
           outs.length ? { key: 'device', label: 'Audio output', type: 'select', width: '1.6fr', options: outChoices }
                       : { key: 'device', label: 'Audio output (number)', width: '1.6fr', placeholder: 'System default' },
           { key: 'channel', label: 'Output channel', type: 'select', width: '0.9fr', options: [[0, 'Both (1–2)'], ...Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)])] },
           { key: 'volume', label: 'Volume (dB)', type: 'number', width: '0.6fr' },
         ], (l, rr) => { set('audio.outputs', l); if (rr) render(); }, { addLabel: '+ Add output', newRow: { source: (others[0] || {}).id || '', device: '', channel: 0, volume: 0 } }), { wide: true })),
-      icChans.length ? card(`Into the intercom at ${camp.name || 'this campus'}`, 'Feed a send into an intercom channel: everyone on that channel hears it (other campuses too, if the channel is shared), shown with the send’s name. For example a hardware intercom’s partyline, a talkback mic or program audio. To bridge a hardware intercom both ways, also play the intercom channel out to it under “Play at”: what goes back out leaves out what came in from hardware, so it doesn’t hear itself.',
+      icChans.length ? card(single ? 'Into the intercom' : `Into the intercom at ${camp.name || 'this campus'}`, (single ? 'Feed an audio input' : 'Feed a send') + ' into an intercom channel: everyone on that channel hears it' + (single ? '' : ' (other campuses too, if the channel is shared)') + ', shown with ' + (single ? 'the input’s' : 'the send’s') + ' name. For example a hardware intercom’s partyline, a talkback mic or program audio. To bridge a hardware intercom both ways, also play the intercom channel out to it under “' + (single ? 'Play out' : 'Play at') + '”: what goes back out leaves out what came in from hardware, so it doesn’t hear itself.',
         F('audio.toIntercom', 'Feeds', null, () => rows(toIc, [
-          { key: 'source', label: 'Audio from', type: 'select', width: '1.5fr', options: allSends.length ? allSends : [['', '(add a send first)']] },
+          { key: 'source', label: 'Audio from', type: 'select', width: '1.5fr', options: allSends.length ? allSends : [['', single ? '(add an input first)' : '(add a send first)']] },
           { key: 'channel', label: 'Into intercom channel', type: 'select', width: '1.2fr', options: icChans.map(n => [n, n]) },
           { key: 'volume', label: 'Volume (dB)', type: 'number', width: '0.6fr' },
         ], (l, rr) => { set('audio.toIntercom', l); if (rr) render(); }, { addLabel: '+ Add feed', newRow: { source: (allSends[0] || [''])[0], channel: icChans[0], volume: 0 } }), { wide: true })) : null,
-      card('Status', 'Audio is only sent while both Macs are on and linked. Changes start after Save & apply.', F(null, 'Now', null, audioStatusBox)),
+      card('Status', single ? 'Changes start after Save & apply.' : 'Audio is only sent while both Macs are on and linked. Changes start after Save & apply.', F(null, 'Now', null, audioStatusBox)),
     ];
   }
 
@@ -1021,7 +1034,7 @@
   const AGENT_SECTIONS = [
     { id: 'link', title: 'Campus link', intro: 'This Mac gets its settings from the main campus.', render: renderAgent },
   ];
-  const sections = () => isAgent() ? [...AGENT_SECTIONS, SECTIONS.find(x => x.id === 'security')] : SECTIONS.filter(x => x.id !== 'audio' || campusMode());
+  const sections = () => isAgent() ? [...AGENT_SECTIONS, SECTIONS.find(x => x.id === 'security')] : SECTIONS.filter(x => x.id !== 'audio' || campusMode() || get('intercom.enabled'));
   const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : new Date(t).toLocaleString(); };
   const isLinked = c => !!(data.secretsSet[`campuses.${c.id}.link`] || (c.link && c.link.newKey));
   const fmtDelay = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1038,7 +1051,7 @@
   }
   function refreshLinkStatus() {
     if (!work || document.hidden) return;
-    const want = isAgent() ? section === 'link' : campusMode() && (section === 'campuses' || DEVICE_SECTIONS.includes(section));
+    const want = isAgent() ? section === 'link' : section === 'audio' || (campusMode() && (section === 'campuses' || DEVICE_SECTIONS.includes(section)));
     if (!want) return;
     api('link-status').then(j => {
       linkStatus = j.campuses || {};
