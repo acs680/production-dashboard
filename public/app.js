@@ -308,14 +308,15 @@
     var ttl = v.teamTitle || (!all && v.teams.length === 1 ? v.teams[0] + ' Team' : 'Scheduled');
     if (th && th.textContent !== ttl) th.textContent = ttl;
     renderCamNotes();
+    toggleClass($('teamsWrap'), 'manual', scrollModeOf('teamScroll') === 'manual');
     if (!teams) { el.innerHTML = ''; return; }
     if (!teams.length) { el.innerHTML = '<div class="empty-note">No one scheduled yet' + (all ? '' : ' on ' + esc(v.teams.join(', '))) + '</div>'; return; }
-    el.innerHTML = teams.map(function (t) {
+    prepScroll($('teamsWrap'), el, teams.map(function (t) {
       return '<div class="team-block"><h3>' + esc(t.name) + '</h3>' + t.members.map(function (m) {
         return '<div class="row"><span class="pos">' + esc(m.position) + '</span><span class="who' +
           (m.status === 'U' ? ' unconfirmed' : '') + '">' + esc(m.name) + '</span></div>';
       }).join('') + '</div>';
-    }).join('');
+    }).join(''), scrollModeOf('teamScroll'));
   }
 
   // This page's plan notes (e.g. Cameras on the video page), above the team. Hidden when the plan has none.
@@ -341,7 +342,20 @@
       return '<div class="cam-note">' + (showCat ? '<div class="cam-cat">' + esc(n.category) + '</div>' : '') +
              '<div class="cam-text">' + esc(n.content) + '</div></div>';
     }).join('');
-    if ($('camNotes').innerHTML !== html) $('camNotes').innerHTML = html;
+    var mode = scrollModeOf('notesScroll');
+    if (camSig !== mode + html) { camSig = mode + html; prepScroll($('camWrap'), $('camNotes'), html, mode); }
+  }
+  var camSig = '';
+
+  // Scrolling for the team and plan notes boxes: "bounce" (down and back), "loop" (continuous) or "manual"
+  function scrollModeOf(k) { var m = V()[k]; return m === 'loop' || m === 'manual' ? m : 'bounce'; }
+  // Draw a box's content: by hand, it scrolls with the mouse; continuously, its content is shown twice in a
+  // row (only if it doesn't fit) so the top comes around again
+  function prepScroll(wrap, el, html, mode) {
+    toggleClass(wrap, 'manual', mode === 'manual');
+    el.innerHTML = html;
+    if (mode === 'loop' && wrap.scrollHeight > wrap.clientHeight + 2)
+      el.innerHTML = html + '<div class="loop-gap loop-start" aria-hidden="true"></div><div aria-hidden="true">' + html + '</div>';
   }
 
   function renderMics() {
@@ -1133,8 +1147,8 @@
   // When Services Live isn't running, each page chooses how the order of service scrolls
   function orderScroll() { var m = V().orderScroll; return m === 'loop' || m === 'manual' ? m : 'bounce'; }
   autoScroll($('itemsWrap'), { enabled: function () { return !itemsLive; }, upSpeed: 6, mode: orderScroll });
-  autoScroll($('teamsWrap'));
-  autoScroll($('camWrap'));
+  autoScroll($('teamsWrap'), { mode: function () { return scrollModeOf('teamScroll'); } });
+  autoScroll($('camWrap'), { mode: function () { return scrollModeOf('notesScroll'); } });
   autoScroll($('micsWrap'));
   setInterval(function () { renderClock(); renderTimers(); renderStatus(); renderMain(); }, 200);
   applyLayout(); renderClock(); renderTimers(); renderItems();

@@ -178,7 +178,8 @@ example: BPM, meter and sequence on the Sound page; author and CCLI on the Media
 Each page also chooses how a long order of service **scrolls when Services Live isn't running**
 (Pages → Order of service → Scrolling): **Down and back** (the default), **Continuously** (a seamless
 loop: the top comes around again after the last item), or **By hand** (no automatic scrolling; scroll
-with a mouse, trackpad or touch). While Live runs, the list always follows the live item.
+with a mouse, trackpad or touch). While Live runs, the list always follows the live item. The **Team** and
+**Plan notes** boxes have the same three choices (under their own cards on the Pages tab).
 
 ## 4a-1a. Page layout
 
