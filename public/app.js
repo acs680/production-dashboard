@@ -262,6 +262,13 @@
     // Not live: leave the position alone so the auto-scroll keeps going through the full plan.
     var wrap = $('itemsWrap'), curEl = el.querySelector('.current');
     itemsLive = !!curEl;
+    toggleClass(wrap, 'manual', !itemsLive && orderScroll() === 'manual');
+    // Continuous scroll: show the list twice in a row (only when it doesn't fit), so the top comes back around
+    if (!itemsLive && orderScroll() === 'loop' && wrap.scrollHeight > wrap.clientHeight + 2) {
+      var first = el.innerHTML;
+      el.innerHTML = first + '<li class="loop-gap loop-start" aria-hidden="true"></li>' + first.replace(/<li /g, '<li aria-hidden="true" ');
+      // .loop-start marks where the second copy begins (after a gap, so the end and the top don't run together)
+    }
     if (curEl) wrap.scrollTop = Math.max(0, curEl.offsetTop - wrap.clientHeight / 3);
   }
   var itemsLive = false;
@@ -407,16 +414,30 @@
   // Slowly scroll panels whose content is taller than the screen, pausing at each end.
   // opts.enabled(): return false to stop scrolling (e.g. while following the live item)
   // opts.upSpeed: how much faster to scroll back to the top
+  // mode (optional): "bounce" (down, then back to the top), "loop" (keeps going; the list is shown twice in
+  // a row, so the top comes around again), "manual" (no automatic scrolling)
   function autoScroll(wrap, opts) {
     opts = opts || {};
     var dir = 1, pause = 200, pos = 0, wasEnabled = true;
     setInterval(function () {
       var enabled = !opts.enabled || opts.enabled();
-      if (!enabled) { wasEnabled = false; return; }
+      var mode = opts.mode ? opts.mode() : 'bounce';
+      if (!enabled || mode === 'manual') { wasEnabled = false; return; }
       if (!wasEnabled) { wasEnabled = true; pos = wrap.scrollTop; dir = 1; pause = 100; }
       var max = wrap.scrollHeight - wrap.clientHeight;
       if (max <= 2) { pos = 0; wrap.scrollTop = 0; return; }
       if (pause > 0) { pause--; return; }
+      if (mode === 'loop') {
+        var start = wrap.querySelector('.loop-start');
+        if (start) {
+          if (Math.abs(wrap.scrollTop - pos) > 4) pos = wrap.scrollTop;
+          pos += 1;
+          var len = start.offsetTop - wrap.firstElementChild.offsetTop;
+          if (len > 0 && pos >= len) pos -= len;              // the copy has reached the top: jump back, seamlessly
+          wrap.scrollTop = pos;
+          return;
+        }
+      }
       // Track position as a fraction: some TV browsers ignore 1px scroll steps
       if (Math.abs(wrap.scrollTop - pos) > 4) pos = wrap.scrollTop;
       pos += dir > 0 ? 1 : -(opts.upSpeed || 1);
@@ -1109,7 +1130,9 @@
   x.send();
 
   connect();
-  autoScroll($('itemsWrap'), { enabled: function () { return !itemsLive; }, upSpeed: 6 });
+  // When Services Live isn't running, each page chooses how the order of service scrolls
+  function orderScroll() { var m = V().orderScroll; return m === 'loop' || m === 'manual' ? m : 'bounce'; }
+  autoScroll($('itemsWrap'), { enabled: function () { return !itemsLive; }, upSpeed: 6, mode: orderScroll });
   autoScroll($('teamsWrap'));
   autoScroll($('camWrap'));
   autoScroll($('micsWrap'));

@@ -175,6 +175,11 @@ Planning Center: **BPM**, **Meter** (e.g. 6/8), **Arrangement** name, **Sequence
 the item's own sequence if it was changed for this service), **Author** and **CCLI number**. For
 example: BPM, meter and sequence on the Sound page; author and CCLI on the Media page.
 
+Each page also chooses how a long order of service **scrolls when Services Live isn't running**
+(Pages → Order of service → Scrolling): **Down and back** (the default), **Continuously** (a seamless
+loop: the top comes around again after the last item), or **By hand** (no automatic scrolling; scroll
+with a mouse, trackpad or touch). While Live runs, the list always follows the live item.
+
 ## 4a-1a. Page layout
 
 Each page's **Layout** card (Settings → Pages) is **Automatic** (the columns pages have always had) or

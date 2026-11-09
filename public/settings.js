@@ -911,6 +911,8 @@
             set(viewPath('orderDetails'), next); render();
           } }), ' ' + l)));
         }, { showIf: () => v.showOrder !== false }),
+        F(viewPath('orderScroll'), 'Scrolling (when Services Live isn’t running)', 'While Live runs, the list always follows the live item. Otherwise, a list too long for the screen can scroll down and back, scroll continuously (the top comes around again after the last item), or stay put and be scrolled by hand with a mouse, trackpad or touch.',
+          () => seg([['bounce', 'Down and back'], ['loop', 'Continuously'], ['manual', 'By hand']], v.orderScroll === 'loop' || v.orderScroll === 'manual' ? v.orderScroll : 'bounce', val => { set(viewPath('orderScroll'), val); render(); }), { showIf: () => v.showOrder !== false }),
         F(viewPath('itemNotes'), 'Item notes', null, () => toggle(viewPath('itemNotes')), { showIf: () => v.showOrder !== false }),
         F(viewPath('itemNoteCategories'), 'Item note categories', 'Which kinds of item notes, in this order.', () => tags(viewPath('itemNoteCategories'), { mode: 'allIfEmpty', allLabel: 'All categories', ordered: true, suggest: opts.itemNoteCategories }), { showIf: () => v.showOrder !== false && v.itemNotes !== false })),
       card('Team', null,

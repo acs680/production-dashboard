@@ -479,3 +479,6 @@ body.ctl-drawer-open .page-btns { display: none; }
 .items li .m b { font-weight: 800; }
 .items li .sq { display: block; font-size: 0.66em; color: var(--muted); font-weight: 700; letter-spacing: 0.08em; margin-top: 0.1rem; }
 .items li .cr { display: block; font-size: 0.62em; color: var(--dim); margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Order of service scrolling (when Services Live isn't running) */
+#itemsWrap.manual { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.items li.loop-gap { height: 3.5rem; border: 0; padding: 0; list-style: none; }

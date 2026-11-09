@@ -1207,6 +1207,7 @@ const VIEW_BASE = {
   layout: [],
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
+  orderScroll: 'bounce',        // when Services Live isn't running: "bounce" (down and back), "loop" (continuous), "manual" (by hand)
   commsStation: '',             // intercom station this page uses ('' = no intercom on this page)
   commsMode: 'button',          // "button": a Comms button opens it; "background": listen only, always on, nothing on screen
   commsVolume: 100,             // background listening volume, percent
