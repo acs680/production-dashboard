@@ -795,7 +795,7 @@
       if (e.inProgress) continue;                 // still being recognized
       if (!isNaN(at) && at < since) break;
       if (chans.length && chans.indexOf(key(e.channel)) < 0 && chans.indexOf(key(e.channelId)) < 0) continue;
-      if (hasKeyword(e.text, a)) return { id: 'pc' + e.id, name: e.channel || 'ProdCom', text: e.text, prodcom: true };
+      if (hasKeyword(e.text, a)) return { id: 'pc' + e.id, name: e.channel || 'Transcript', text: e.text, prodcom: true };
     }
     return null;
   }
@@ -837,7 +837,7 @@
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next');
     banner.innerHTML = active.map(function (x) {
       var sub = x.when === 'chat'
-        ? (x.msg.prodcom ? (cfg.transcriptSource || 'ProdCom') + ' \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
+        ? (x.msg.prodcom ? 'Transcript \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
       return '<span class="al"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';

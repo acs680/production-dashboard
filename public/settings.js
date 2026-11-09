@@ -403,7 +403,7 @@
         F('showServiceCountdown', 'Built-in service countdown', 'The "Service · 9:00" clock worked out from the Planning Center service time. Turn off to hide it on every page.', () => toggle('showServiceCountdown')),
         F('port', 'Web port', 'TVs open http://<this computer>:<port>. If you change it, change every TV’s address too.', () => textInput('port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
     ] },
-    { id: 'campuses', title: 'Campuses', intro: 'For churches with more than one campus. Each campus has its own ProPresenter, plans, mics, Shure, ProdCom and SPL settings; chat, alerts and page layouts are shared.', render: renderCampuses },
+    { id: 'campuses', title: 'Campuses', intro: 'For churches with more than one campus. Each campus has its own ProPresenter, plans, mics, Shure, comms transcript, audio and SPL settings; chat, alerts and page layouts are shared.', render: renderCampuses },
     { id: 'propresenter', title: 'ProPresenter', intro: 'Countdown clocks and the stage message come from ProPresenter’s network API. In ProPresenter: Settings → Network → Enable Network.', render: () => [
       card('Connection', null,
         F('propresenter.host', 'Computer address', 'Use 127.0.0.1 if ProPresenter runs on this computer, otherwise its IP address.', () => textInput('propresenter.host', { placeholder: '127.0.0.1' })),
@@ -544,10 +544,10 @@
             { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
         }, { wide: true })),
     ] },
-    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the notes or description of the item that is NOW or NEXT in Services Live, in a crew chat message, or in the ProdCom transcript.', render: () => [
-      card('Alerts', 'Each page chooses which alerts it shows (under Pages). Note and description alerts appear while a Services Live session is running; chat and ProdCom alerts appear any time.',
-        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished ProdCom lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or ProdCom line matches when its channel is listed.', () => {
-          const SRC = [['notes', 'Notes'], ['description', 'Description'], ['chat', 'Chat'], ['prodcom', 'ProdCom']];
+    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the notes or description of the item that is NOW or NEXT in Services Live, in a crew chat message, or in the comms transcript.', render: () => [
+      card('Alerts', 'Each page chooses which alerts it shows (under Pages). Note and description alerts appear while a Services Live session is running; chat and transcript alerts appear any time.',
+        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed.', () => {
+          const SRC = [['notes', 'Notes'], ['description', 'Description'], ['chat', 'Chat'], ['prodcom', 'Transcript']];
           const list = tagsUi.alertRows || (tagsUi.alertRows = (get('keywordAlerts') || []).map(a => ({
             name: a.name || '', keywords: (a.keywords || []).join(', '),
             sources: SRC.map(x => x[0]).filter(x => (a.sources && a.sources.length ? a.sources : ['notes']).includes(x)),
@@ -563,9 +563,9 @@
             { key: 'when', label: 'When (notes / description)', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']] },
             { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: [['red', 'Red'], ['amber', 'Amber'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['white', 'White']] },
             { key: 'categories', label: 'Note categories', width: '1fr', placeholder: 'All', suggest: opts.itemNoteCategories, enabled: r => r.sources.includes('notes') },
-            { key: 'channels', label: 'Chat / ProdCom channels', width: '1fr', placeholder: 'All', enabled: feed,
+            { key: 'channels', label: 'Chat / transcript channels', width: '1fr', placeholder: 'All', enabled: feed,
               suggest: [...(get('chat.channels') || []).map(c => c.name), ...(opts.prodcomChannels || [])] },
-            ...(campusMode() ? [{ key: 'from', label: 'Campus (notes, description, ProdCom)', type: 'select', width: '1.1fr',
+            ...(campusMode() ? [{ key: 'from', label: 'Campus (notes, description, transcript)', type: 'select', width: '1.1fr',
               options: [['here', 'Each campus’s own'], ['main', `${hubName}’s (delayed at the others)`], ['both', 'Both']] }] : []),
           ], (l, rr) => {
             set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), sources: r.sources.length ? r.sources : ['notes'], when: r.when, color: r.color,
@@ -573,7 +573,7 @@
             if (rr) render();
           }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '', from: 'here' } });
         }, { wide: true }),
-        F('keywordChatSeconds', 'Chat & ProdCom alerts stay up for', 'How long an alert set off by a chat message or ProdCom line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
+        F('keywordChatSeconds', 'Chat & transcript alerts stay up for', 'How long an alert set off by a chat message or transcript line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
         F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
     ] },
     { id: 'chat', title: 'Crew chat', intro: 'People send messages from /chat on a phone, tablet or laptop. The TVs show them. Each page chooses which channels it shows (under Pages).', render: () => [
@@ -811,12 +811,12 @@
         F(viewPath('chatChannels'), 'Channels', null, () => tags(viewPath('chatChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('chat.channels') || []).map(c => c.name).filter(Boolean), suggestLabel: 'Your channels:' }), { showIf: () => !!v.chat }),
         F(viewPath('chatCompose'), 'Send from this page', 'Adds a message box under the chat. Turn on only for pages on a computer with a keyboard (e.g. the producer\u2019s screen).', () => toggle(viewPath('chatCompose')), { showIf: () => !!v.chat }),
         F(viewPath('chatLines'), 'Lines in the strip', null, () => textInput(viewPath('chatLines'), { type: 'number', min: 1, max: 10, unit: 'lines', placeholder: '3' }), { showIf: () => v.chat === 'strip' })),
-      campusMode() ? card('Main campus strip', `Only on the other campuses’ TVs: ${(work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'the main campus'}’s clocks, NOW / NEXT and ProdCom, shown after each campus’s delay (set under Campuses).`,
+      campusMode() ? card('Main campus strip', `Only on the other campuses’ TVs: ${(work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'the main campus'}’s clocks, NOW / NEXT and comms transcript, shown after each campus’s delay (set under Campuses).`,
         F(viewPath('mainFeed'), 'Show the main campus strip', null, () => toggle(viewPath('mainFeed'))),
         F(viewPath('mainTimers'), 'Main campus timers', 'From the main campus’s ProPresenter.', () => tags(viewPath('mainTimers'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.timers, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainNowNext'), 'NOW / NEXT', 'The main campus’s current and next item in Services Live.', () => toggle(viewPath('mainNowNext')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainDelayControls'), 'Delay buttons', 'Adds −30s / −5s / +5s / +30s buttons to the strip so the producer can line the main campus’s clocks up with the video they’re playing. Needs a mouse on that screen. The change applies to the whole campus and stays until reset.', () => toggle(viewPath('mainDelayControls')), { showIf: () => !!v.mainFeed }),
-        F(viewPath('mainProdcomChannels'), 'ProdCom', 'The latest line from these ProdCom channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
+        F(viewPath('mainProdcomChannels'), 'Transcript', 'The latest line from these transcript channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
       card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' }))),
       card('Mics', null,
@@ -834,11 +834,11 @@
           }
           return box;
         }, { showIf: () => v.spl })),
-      card('ProdCom transcript', everyCampus('prodcom.enabled').some(Boolean) ? null : 'ProdCom is turned off under ProdCom.',
+      card('Comms transcript', [...everyCampus('prodcom.enabled'), ...everyCampus('comms.enabled')].some(Boolean) ? null : 'The transcript is turned off under Comms transcript.',
         F(viewPath('transcript'), 'Transcript', null, () => seg([['off', 'Off'], ['strip', 'Strip along the bottom'], ['panel', 'Big panel']], tmode, val => {
           set(viewPath('transcript'), val === 'off' ? false : val); render(); })),
-        F(viewPath('transcriptChannels'), 'Channels', null, () => tags(viewPath('transcriptChannels'), { mode: 'allIfEmpty', allLabel: 'All channels', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => tmode !== 'off' }),
-        F(viewPath('transcriptLines'), 'Lines', 'Leave blank to use the ProdCom setting.', () => textInput(viewPath('transcriptLines'), { type: 'number', min: 1, max: 500, unit: 'lines' }), { showIf: () => tmode !== 'off' })),
+        F(viewPath('transcriptChannels'), 'Channels', null, () => tags(viewPath('transcriptChannels'), { mode: 'allIfEmpty', allLabel: 'All channels', suggest: opts.prodcomChannels, suggestLabel: 'Channels:' }), { showIf: () => tmode !== 'off' }),
+        F(viewPath('transcriptLines'), 'Lines', 'Leave blank to use the setting under Comms transcript.', () => textInput(viewPath('transcriptLines'), { type: 'number', min: 1, max: 500, unit: 'lines' }), { showIf: () => tmode !== 'off' })),
     );
     return out;
   }
@@ -857,7 +857,7 @@
     if (!campusMode()) {
       const name = h('input', { type: 'text', value: 'Papermill', placeholder: 'e.g. Papermill' });
       return [h('div', { class: 'card' }, h('h3', null, 'Single campus'),
-        h('div', { class: 'card-help' }, 'Right now the dashboard is one campus and everything works as before. Setting up campuses moves your current ProPresenter, plan, mic, Shure, ProdCom and SPL settings to the first campus (this computer). You can then add the others; until their settings are filled in, nothing changes here.'),
+        h('div', { class: 'card-help' }, 'Right now the dashboard is one campus and everything works as before. Setting up campuses moves your current ProPresenter, plan, mic, Shure, comms transcript and SPL settings to the first campus (this computer). You can then add the others; until their settings are filled in, nothing changes here.'),
         h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Name of this campus', h('div', { class: 'help' }, 'The campus this computer is at.')),
           h('div', { class: 'ctl' }, h('div', { class: 'inline' }, name, h('button', { type: 'button', class: 'btn small primary', onclick: () => {
             const n = name.value.trim(); if (!n) return name.focus();
@@ -874,7 +874,7 @@
     const list = work.campuses;
     return [
       h('div', { class: 'card' }, h('h3', null, 'Campuses'),
-        h('div', { class: 'card-help' }, 'Fill in each campus’s settings by picking it at the top of ProPresenter, Planning Center, Mic assignments, Shure wireless, ProdCom and SPL meter.'),
+        h('div', { class: 'card-help' }, 'Fill in each campus’s settings by picking it at the top of ProPresenter, Planning Center, Mic assignments, Shure wireless, Comms transcript, Audio between campuses and SPL meter.'),
         field(F('campuses', 'Campuses', null, () => rows(list, [
           { key: 'name', label: 'Campus name', width: '1.4fr', placeholder: 'e.g. Powell' },
           { key: 'id', label: 'Short id (set automatically; best left alone once in use)', width: '1fr', placeholder: 'automatic' },
@@ -936,7 +936,7 @@
     const i = st.info || {}, mark = v => v == null ? null : v ? '✓' : '✗';
     return [`${c.name}: connected`, i.tvs != null ? `${i.tvs} screen${i.tvs === 1 ? '' : 's'} open` : null,
       mark(i.propresenter) && `ProPresenter ${mark(i.propresenter)}`, i.plan ? `Plan: ${i.plan}` : i.planError ? `Planning Center ✗ ${i.planError}` : null,
-      mark(i.prodcom) && `ProdCom ${mark(i.prodcom)}`, mark(i.spl) && `SPL ${mark(i.spl)}`,
+      mark(i.prodcom) && `Transcript ${mark(i.prodcom)}`, mark(i.spl) && `SPL ${mark(i.spl)}`,
       i.delaySeconds != null ? `${fmtDelay(i.delaySeconds)} behind${i.following ? ', following' : ''}` : null].filter(Boolean).join(' · ');
   }
   function refreshLinkStatus() {
@@ -1004,7 +1004,7 @@
           h('span', { class: 'unit' }, 'min'));
         return h('div', { class: 'row' }, h('div', { class: 'lbl' }, c.name, h('div', { class: 'help', 'data-link-line': id }, linkLine({ ...c, id }))),
           h('div', { class: 'ctl' }, followCtl,
-            h('div', { class: 'help' }, `The delay applies to ${hubName}’s clocks, NOW / NEXT and ProdCom on ${c.name}’s TVs. With “runs its own”, ${c.name} keeps working even when it can’t reach ${hubName}; with “Follow”, it falls back to its own plan if the link drops. ${c.name} can also switch this for the day on its own Settings page.`),
+            h('div', { class: 'help' }, `The delay applies to ${hubName}’s clocks, NOW / NEXT and transcript on ${c.name}’s TVs. With “runs its own”, ${c.name} keeps working even when it can’t reach ${hubName}; with “Follow”, it falls back to its own plan if the link drops. ${c.name} can also switch this for the day on its own Settings page.`),
             h('div', { class: 'inline' },
             h('button', { type: 'button', class: 'btn small' + (linked ? '' : ' primary'), onclick: make }, linked ? 'Make a new join code' : 'Make join code'),
             linked || fresh ? h('button', { type: 'button', class: 'btn small danger', onclick: () => {
@@ -1049,7 +1049,7 @@
           try { const r = await api('link-order', { order: val }); data.link.agent = r.agent; render(); }
           catch (e) { msg.className = 'err-inline'; msg.textContent = e.message; }
         }), h('div', { class: 'help', 'data-follow-state': '' }, state), msg)),
-      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Delay', h('div', { class: 'help' }, `How far behind ${hub} this campus’s TVs show its clocks, NOW / NEXT and ProdCom.`)),
+      h('div', { class: 'row' }, h('div', { class: 'lbl' }, 'Delay', h('div', { class: 'help' }, `How far behind ${hub} this campus’s TVs show its clocks, NOW / NEXT and transcript.`)),
         h('div', { class: 'ctl' }, h('div', { class: 'inline' },
           h('b', null, fmtDelay(f.delaySeconds || 0)),
           ...[[-30, '−30s'], [-5, '−5s'], [5, '+5s'], [30, '+30s']].map(([d, l]) => h('button', { type: 'button', class: 'btn small', onclick: () => nudge({ delta: d }) }, l)),

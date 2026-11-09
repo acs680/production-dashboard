@@ -1751,7 +1751,7 @@ const server = http.createServer(async (req, res) => {
       showServiceCountdown: cfg.showServiceCountdown, showMics: cfg.mics.source !== 'none',
       shureMap: shureCfg.map || {}, shureShowUnassigned: shureCfg.showUnassigned !== false,
       lowBatteryBars: shureCfg.lowBatteryBars,
-      prodcomEnabled: !!pc.enabled || BUILTIN || DEMO, transcriptSource: BUILTIN ? 'Comms' : 'ProdCom', prodcomOnDashboard: !!pc.showOnDashboard,
+      prodcomEnabled: !!pc.enabled || BUILTIN || DEMO, transcriptSource: BUILTIN ? 'Transcript' : 'ProdCom', prodcomOnDashboard: !!pc.showOnDashboard,
       prodcomDashboardLines: pc.dashboardLines, prodcomProductionLines: pc.productionLines,
       splEnabled: !!splCfg.enabled || DEMO, splOnDashboard: !!splCfg.showOnDashboard,
       views: publicViews(), aliases: VIEW_ALIASES,
