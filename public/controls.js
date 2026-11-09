@@ -93,15 +93,21 @@
     }
     update();
   }
+  function updateStage() { var n = $('ctlStageNow'), m = pp && pp.stageMessage; if (n) n.innerHTML = m ? 'Showing: <b>' + esc(m) + '</b>' : '<span class="muted">No stage message showing</span>'; }
+  // Each group draws on its own: a problem in one shows in its box and never blanks the others
+  var PARTS = [['live', updateLive], ['timers', updateTimers], ['stage', updateStage], ['layouts', updateLayouts],
+               ['slides', updateSlides], ['macros', updateMacros], ['looks', updateLooks]];
   function update() {
     if (!open || !enabled() || !lsGet('pin')) return;
-    if (wants('timers')) updateTimers();
-    if (wants('stage')) { var n = $('ctlStageNow'), m = pp && pp.stageMessage; if (n) n.innerHTML = m ? 'Showing: <b>' + esc(m) + '</b>' : '<span class="muted">No stage message showing</span>'; }
-    if (wants('slides')) updateSlides();
-    if (wants('macros')) updateMacros();
-    if (wants('looks')) updateLooks();
-    if (wants('layouts')) updateLayouts();
-    if (wants('live')) updateLive();
+    for (var i = 0; i < PARTS.length; i++) {
+      if (!wants(PARTS[i][0])) continue;
+      try { PARTS[i][1](); }
+      catch (err) {
+        var box = $('ctlBody-' + PARTS[i][0]), msg = 'This part of the controls hit a problem: ' + (err && err.message || err);
+        if (window.console) console.error('Controls (' + PARTS[i][0] + '):', err);
+        if (box && sigs[PARTS[i][0]] !== 'error:' + msg) { sigs[PARTS[i][0]] = 'error:' + msg; box.innerHTML = '<div class="ctl-err">' + esc(msg) + '</div>'; }
+      }
+    }
   }
 
   // ---- Planning Center Services Live: who controls it, previous / next, and the items to step to

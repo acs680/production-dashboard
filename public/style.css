@@ -459,3 +459,4 @@ body.ctl-drawer-open .ctl-open { display: none; }
 .ctl-item.next { border-color: var(--next) !important; }
 .ctl-item-h { color: var(--muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 0.4rem; }
 .ctl-small { font-size: 0.9rem !important; padding: 0.2rem 0.6rem !important; margin-left: 0.4rem; }
+.ctl-err { color: #ffb3b3; background: #4a1414; border-radius: 0.5rem; padding: 0.5rem 0.7rem; font-size: 0.95rem; }
