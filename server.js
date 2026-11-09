@@ -82,6 +82,7 @@ const defaults = {
                            // each entry is a plan ID, or { "planId": "...", "serviceTypeId": "..." }
     planPollMinutes: 60,   // how often to re-check those plans' dates and times in Planning Center
     holdHours: 3,          // keep showing today's plan this long after the last service time
+    manualPlanHours: 4,    // a plan picked by hand (click the plan name in a page's header) shows this long, then back to the schedule
     refreshSeconds: 60,
     liveRefreshSeconds: 5,
     teams: [],             // [] = all teams in the Scheduled panel
@@ -555,7 +556,92 @@ function choosePlan(cands, now, holdMs) {
   return (current || next || recent || { c: null }).c;
 }
 
+// ---- A plan picked by hand (click the plan name in a page's header): shown until a set time, then the
+// schedule takes over again. Kept in plan-override.json so it survives a restart.
+const overrideFile = path.join(ROOT, 'plan-override.json');
+let planOverride = null;   // { planId, stId, until, title }
+try { const o = JSON.parse(fs.readFileSync(overrideFile, 'utf8')); if (o && o.until > Date.now()) planOverride = o; } catch { /* none */ }
+let overrideTimer = null;
+function armOverrideTimer() {   // switch back right at the end time, not at the next refresh
+  clearTimeout(overrideTimer); overrideTimer = null;
+  if (!planOverride) return;
+  overrideTimer = setTimeout(() => { if (planOverride && Date.now() >= planOverride.until) refreshPCO().then(refreshLive).catch(() => {}); else armOverrideTimer(); },
+    Math.min(Math.max(0, planOverride.until - Date.now()) + 500, 2 ** 31 - 1));
+}
+function setOverride(o) {
+  planOverride = o;
+  try { if (o) fs.writeFileSync(overrideFile, JSON.stringify(o)); else fs.unlinkSync(overrideFile); } catch { /* fine */ }
+  armOverrideTimer();
+}
+armOverrideTimer();   // one kept from before a restart
 async function findPlan() {
+  if (planOverride && Date.now() >= planOverride.until) {
+    console.log(`Planning Center: "${planOverride.title}" was picked by hand until ${new Date(planOverride.until).toLocaleTimeString()}; back to the schedule`);
+    setOverride(null);
+  }
+  if (planOverride) {
+    try {
+      const j = await pcoGet(`/service_types/${planOverride.stId}/plans/${planOverride.planId}`);
+      return { ...j.data, stId: planOverride.stId, manualUntil: planOverride.until };
+    } catch (e) {
+      console.warn(`Planning Center: the plan picked by hand can't be loaded (${e.message}); back to the schedule`);
+      setOverride(null);
+    }
+  }
+  return findScheduledPlan();
+}
+// Plans someone can pick: recent and upcoming plans of every watched service type
+let pickCache = null, pickAt = 0;
+async function pickablePlans() {
+  if (pickCache && Date.now() - pickAt < 60e3) return pickCache;
+  const types = [...new Set([...serviceTypeList(), ...planEntries().map(e => e.stId).filter(Boolean)].map(String))];
+  const out = [];
+  for (const st of types.slice(0, 8)) {
+    if (!(st in serviceTypeNames)) { try { serviceTypeNames[st] = (await pcoGet(`/service_types/${st}`)).data.attributes.name || ''; } catch { serviceTypeNames[st] = ''; } }
+    const [fut, past] = await Promise.all([
+      pcoGet(`/service_types/${st}/plans?filter=future&order=sort_date&per_page=8`).catch(() => ({ data: [] })),
+      pcoGet(`/service_types/${st}/plans?filter=past&order=-sort_date&per_page=4`).catch(() => ({ data: [] })),
+    ]);
+    for (const p of [...(past.data || []).reverse(), ...(fut.data || [])])
+      out.push({ planId: p.id, stId: st, serviceType: serviceTypeNames[st] || '', title: p.attributes.title || '', series: p.attributes.series_title || '',
+                 dates: p.attributes.dates || '', sortDate: p.attributes.sort_date || null, past: Date.parse(p.attributes.sort_date) < Date.now() - 12 * 3600e3 });
+  }
+  pickCache = out; pickAt = Date.now();
+  return out;
+}
+async function handlePlanPick(req, res, url) {
+  const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  if (url.pathname === '/api/plans' && req.method === 'GET') {
+    try { json(200, { plans: await pickablePlans(), current: plan ? String(plan.id) : null, manual: planOverride, needPin: !!(cfg.controls && cfg.controls.pin), defaultHours: Number(pco.manualPlanHours) || 4 }); }
+    catch (e) { json(502, { error: e.message }); }
+    return true;
+  }
+  if (url.pathname !== '/api/plans/pick') return false;
+  if (req.method !== 'POST' || req.headers['x-dashboard-control'] !== '1') { json(400, { error: 'Bad request' }); return true; }
+  let b = ''; for await (const d of req) { b += d; if (b.length > 2000) break; }
+  let a = {}; try { a = JSON.parse(b || '{}'); } catch { /* ignore */ }
+  const want = String((cfg.controls && cfg.controls.pin) || '');
+  if (want) {
+    const crypto = require('crypto');
+    const ok = crypto.timingSafeEqual(crypto.createHash('sha256').update(String(a.pin || '')).digest(), crypto.createHash('sha256').update(want).digest());
+    if (!ok) { await new Promise(r => setTimeout(r, 800)); json(401, { error: a.pin ? 'Wrong PIN' : 'Enter the Controls PIN', needPin: true }); return true; }
+  }
+  if (a.clear) { setOverride(null); console.log('Planning Center: back to the scheduled plan'); }
+  else {
+    const p = (await pickablePlans().catch(() => [])).find(x => String(x.planId) === String(a.planId) && String(x.stId) === String(a.stId));
+    if (!p) { json(400, { error: 'That plan isn’t in the watched service types' }); return true; }
+    let until;
+    if (a.until === 'midnight') { const d = new Date(); d.setHours(24, 0, 0, 0); until = d.getTime(); }
+    else until = Date.now() + Math.max(0.25, Math.min(48, Number(a.hours) || Number(pco.manualPlanHours) || 4)) * 3600e3;
+    setOverride({ planId: p.planId, stId: p.stId, until, title: [p.serviceType, p.dates, p.title].filter(Boolean).join(' · ') });
+    console.log(`Planning Center: "${planOverride.title}" picked by hand until ${new Date(until).toLocaleString()}`);
+  }
+  refreshPCO().then(refreshLive);
+  json(200, { ok: true, manual: planOverride });
+  return true;
+}
+
+async function findScheduledPlan() {
   if (multiPlanMode()) {
     await refreshPlanCache(false);
     const pick = choosePlan([...planCache.values()], Date.now(), pco.holdHours * 3600e3);
@@ -750,7 +836,7 @@ async function refreshPCO() {
 
     publish('pco', {
       ok: true,
-      plan: { id: plan.id, title: plan.attributes.title || '', series: plan.attributes.series_title || '',
+      plan: { id: plan.id, manualUntil: plan.manualUntil || null, title: plan.attributes.title || '', series: plan.attributes.series_title || '',
               dates: plan.attributes.dates || '', serviceType: serviceTypeNames[plan.stId] || '' },
       serviceTimes, planTimes, items, teams, hideTeam, mics, planNotes,
     });
@@ -2042,6 +2128,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (linkHub && await linkHub.handle(req, res, url)) return;
   if (await ppCtl.handle(req, res, url)) return;
+  if (await handlePlanPick(req, res, url)) return;
   if (analytics && analytics.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;

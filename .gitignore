@@ -27,3 +27,5 @@ comms-history.json.tmp
 bin/
 certs/
 analytics/
+plan-override.json
+plan-override.json.tmp

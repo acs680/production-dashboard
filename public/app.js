@@ -1047,7 +1047,11 @@
     $('title').textContent = ttl;
     document.title = ttl;
     var p = pco && pco.plan;
-    $('planTitle').textContent = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
+    var ptxt = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
+    // A plan picked by hand (click the plan name): say so, and until when
+    var man = p && p.manualUntil ? '<span class="manual-tag">PICKED BY HAND \u00b7 until ' + new Date(p.manualUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : '';
+    var phtml = esc(ptxt) + man;
+    if ($('planTitle').innerHTML !== phtml) $('planTitle').innerHTML = phtml;
     renderPlanTimes();
     setStageMessage(V().showStageMessage && pp && pp.connected && pp.stageMessage ? pp.stageMessage : '');
   }
