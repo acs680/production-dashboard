@@ -13,7 +13,7 @@ const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
 
-const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey']];
+const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey'], ['controls', 'pin']];
 const COOKIE = 'dash_admin';
 const SESSION_HOURS = 12;
 const MAX_BACKUPS = 30;
@@ -174,6 +174,11 @@ module.exports = function createAdmin(ctx) {
       });
     };
     checkBoxes(get(c, ['spl', 'boxes']), 'spl.boxes');
+    // ProPresenter controls: a page can only turn them on once there's a Controls PIN
+    const cpin = get(c, ['controls', 'pin']);
+    if (cpin && String(cpin).length < 4) errs.push({ path: 'controls.pin', message: 'use at least 4 characters' });
+    if (!isCampus) for (const [name, v] of Object.entries(c.views || {}))
+      if (v && v.controls && !cpin && !(readUserCfg().controls || {}).pin) errs.push({ path: `views.${name}.controls`, message: 'needs a Controls PIN first (Settings → ProPresenter → Controls)' });
     // Audio between campuses
     const au = c.audio;
     if (au && typeof au === 'object') {
@@ -292,6 +297,7 @@ module.exports = function createAdmin(ctx) {
       }
     }
     for (const n of ctx.timerNames()) add(o.timers, n);
+    o.macros = ((ctx.latest.ppctl && ctx.latest.ppctl.macros) || []).map(m => m.name).filter(Boolean);
     for (const c of ctx.prodcomChannels()) add(o.prodcomChannels, c);
     o.shureChannels = ctx.shureChannels();
     try { o.audioDevices = await ctx.audioDevices(); } catch (e) { o.notes.push('Audio devices: ' + e.message); }

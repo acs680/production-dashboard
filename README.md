@@ -167,6 +167,28 @@ override that page's settings for that TV.
 Category and team names must match Planning Center (capital letters don't matter). The older top-level
 `"video"` section still works if it's in your file, but `views.video` takes priority.
 
+## 4a-1b. ProPresenter controls
+
+Pages can have a **Controls** button (bottom right) that opens ProPresenter controls in a side drawer:
+
+- **Timers**: start, stop, reset, −1 / +1 minute, and set a countdown's length (type `25` or `25:00`).
+- **Stage message**: type a message and show it on the stage display, or clear it.
+- **Slides**: previous / next, and the current presentation's slides (with pictures) to jump to.
+- **Macros** and **Looks**: one tap to trigger. The current look is highlighted.
+- **Clear**: slide, media, video input, props, messages, announcements, audio, or everything.
+
+To turn them on:
+
+1. **Settings → ProPresenter → Controls**: set a **Controls PIN** (at least 4 characters). With no PIN,
+   controls are off everywhere.
+2. **Settings → Pages**: pick a page (e.g. Producer) and turn on **Controls button**. Optionally limit
+   which controls and which macros that page shows.
+3. On that screen, click **Controls** and enter the PIN once. The screen remembers it until
+   someone clicks **Lock this screen** or the PIN is changed.
+
+The controls are best on a screen with a mouse or touch (the producer's computer, an iPad). Each
+campus's controls run its own ProPresenter. Every action is written to the dashboard's log.
+
 ## 4a-2. Keyword alerts
 Flash a colored border around the screen, with the alert's name in a banner at the top, when a keyword
 appears in:

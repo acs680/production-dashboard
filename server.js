@@ -119,6 +119,8 @@ const defaults = {
     dashboardLines: 4,     // how many lines the dashboard strip shows
     productionLines: 60,   // how many lines the production page keeps on screen
   },
+  // ProPresenter controls on pages that turn them on (Pages → Controls). Every action needs this PIN.
+  controls: { pin: '' },
   // Built-in comms transcription (instead of ProdCom): Apple's on-device speech engine on this Mac.
   // The transcript display settings above (channels sent to the TVs, lines) apply to it too.
   comms: {
@@ -317,7 +319,7 @@ function wantedTimers(list) {
   return out;
 }
 
-async function pollPP() {
+async function pollPP(once) {
   try {
     const needDefs = Date.now() - ppDefsAt > 10000;
     const [cur, defs, msg, vid] = await Promise.allSettled([
@@ -359,13 +361,14 @@ async function pollPP() {
     ppWasUp = true;
     ppAllTimerNames = timers.map(t => t.name);
     publish('pp', { connected: true, timers: wantedTimers(timers),
-                    stageMessage: String(stageMessage || '').trim(), videoCountdown });
+                    stageMessage: String(stageMessage || '').trim(), videoCountdown,
+                    ...(controlsOn() ? { allTimers: timers } : {}) });   // pages with controls list every timer
   } catch (e) {
     if (ppWasUp !== false) console.warn(`ProPresenter not reachable at ${ppBase} (${e.message})`);
     ppWasUp = false;
     publish('pp', { connected: false, error: e.message, timers: [] });
   } finally {
-    setTimeout(pollPP, pp.pollMs);
+    if (once !== true) setTimeout(pollPP, pp.pollMs);
   }
 }
 
@@ -1106,6 +1109,8 @@ const VIEW_BASE = {
   // Main campus strip (only at the other campuses): the main campus's clocks, NOW / NEXT and ProdCom, delayed
   mainFeed: false, mainTimers: [], mainNowNext: true, mainProdcomChannels: [],
   mainDelayControls: false,     // +/– buttons on the strip to nudge this campus's delay live (needs a mouse)
+  // ProPresenter controls (needs controls.pin): a Controls button opens a drawer with these groups
+  controls: false, controlGroups: [], controlMacros: [],   // [] = all groups / all macros
 };
 const VIEW_DEFAULTS = {
   // "/" keeps using the older settings, so existing TVs look the same
@@ -1132,12 +1137,13 @@ const VIEWS = {};
     .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events', 'chat'].includes(n.toLowerCase()));
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
-    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels'])
+    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels', 'controlGroups', 'controlMacros'])
       v[k] = nameList(v[k]).map(x => String(typeof x === 'object' ? x.name || '' : x)).filter(Boolean);
     if (v.transcript === true) v.transcript = 'strip';
     if (!['strip', 'panel'].includes(v.transcript)) v.transcript = false;
     if (v.chat === true) v.chat = 'panel';
     v.chatCompose = v.chatCompose === true;
+    v.controls = v.controls === true;
     if (!['strip', 'panel'].includes(v.chat)) v.chat = false;
     VIEWS[name.toLowerCase()] = v;
   }
@@ -1630,6 +1636,15 @@ const compactSpl = () => latest.spl && latest.spl.enabled
   ? { raw: latest.spl.raw || null, inputs: (latest.spl.inputs || []).map(i => ({ id: i.id, name: i.name, raw: i.raw || null })) } : null;
 let audioListCache = null, audioListAt = 0;
 
+// ---------------------------------------------------------------- ProPresenter controls
+function controlsOn() { return !!(cfg.controls && cfg.controls.pin) && Object.values(VIEWS).some(v => v.controls); }
+const ppCtl = require('./ppcontrol').createControls({
+  ppBase, fetchWithTimeout, publish, log: m => console.log(m),
+  pin: () => cfg.controls && cfg.controls.pin,
+  enabled: () => !DEMO && controlsOn(),
+  refresh: () => pollPP(true),
+});
+
 const admin = require('./admin')({
   root: ROOT, cfgPath, readConfig, merge, defaults, demo: DEMO, latest, fetchWithTimeout, pcoApi: PCO_API,
   pcoAll, serviceTypeList, canUsePco: () => !!(pco.appId && pco.secret),
@@ -1731,6 +1746,7 @@ const server = http.createServer(async (req, res) => {
   // (requestTimeout is turned off below: campus audio uploads are requests that last as long as the service)
   const url = new URL(req.url, 'http://x');
   if (linkHub && await linkHub.handle(req, res, url)) return;
+  if (await ppCtl.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
   if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');
@@ -1761,7 +1777,7 @@ const server = http.createServer(async (req, res) => {
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30,
-      chatEnabled: !!(cfg.chat && cfg.chat.enabled) }));
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn() }));
   }
   // +/– on the main campus strip (campus Macs only). The header keeps other websites from doing this.
   if (url.pathname === '/api/main/delay' && req.method === 'POST') {

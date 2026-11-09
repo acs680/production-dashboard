@@ -965,7 +965,14 @@
     if (build && d.build !== build) location.reload();   // server was updated
     build = d.build;
   }
-  function onPP(d) { pp = d; ppRecv = performance.now(); renderHeader(); }
+  // The ProPresenter controls drawer (controls.js) gets its data through these events
+  // (The latest of each is also kept in window.__dashLast, for a script that starts listening late.)
+  window.__dashLast = {};
+  function emit(name, detail) {
+    window.__dashLast[name] = detail;
+    try { document.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) { /* very old browser: no controls */ }
+  }
+  function onPP(d) { pp = d; ppRecv = performance.now(); renderHeader(); emit('dash:pp', d); }
   function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); }
   function onLive(d) { live = d; renderItems(); renderAlerts(); }
   function onShure(d) { shure = d; renderMics(); }
@@ -993,6 +1000,7 @@
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
       es.addEventListener('spl', function (e) { onSpl(JSON.parse(e.data)); });
       es.addEventListener('chat', function (e) { onChat(JSON.parse(e.data)); });
+      es.addEventListener('ppctl', function (e) { emit('dash:ppctl', JSON.parse(e.data)); });
       es.addEventListener('mainpp', function (e) { onMain('pp', JSON.parse(e.data)); });
       es.addEventListener('mainlive', function (e) { onMain('live', JSON.parse(e.data)); });
       es.addEventListener('mainpco', function (e) { onMain('pco', JSON.parse(e.data)); });
@@ -1024,7 +1032,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); emit('dash:config', { cfg: cfg, view: V() }); };
   x.send();
 
   connect();

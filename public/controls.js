@@ -1,0 +1,222 @@
+/* ProPresenter controls drawer, on pages with "controls" turned on (Settings → Pages).
+   Every action needs the Controls PIN; the screen remembers it once it's right.
+   Gets its data from app.js through "dash:*" events. Plain older JavaScript, like app.js. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var cfg = null, view = null, pp = null, ppRecv = 0, ctl = null, open = false;
+  var GROUPS = [['timers', 'Timers'], ['stage', 'Stage message'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']];
+  var LAYERS = [['slide', 'Slide'], ['media', 'Media'], ['video_input', 'Video input'], ['props', 'Props'], ['messages', 'Messages'], ['announcements', 'Announcements'], ['audio', 'Audio']];
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function key(x) { return String(x == null ? '' : x).trim().toLowerCase(); }
+  function lsGet(k) { try { return localStorage.getItem('ctl.' + k) || ''; } catch (e) { return ''; } }
+  function lsSet(k, v) { try { if (v) localStorage.setItem('ctl.' + k, v); else localStorage.removeItem('ctl.' + k); } catch (e) { /* private mode */ } }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmt(sec) {
+    if (sec == null) return '--:--';
+    var neg = sec < 0, s = Math.abs(sec), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
+    return (neg ? '-' : '') + (h ? h + ':' + pad(m) : m) + ':' + pad(r);
+  }
+  function enabled() { return !!(cfg && cfg.controlsEnabled && view && view.controls); }
+  function wants(g) { var l = (view && view.controlGroups) || []; return !l.length || l.indexOf('*') >= 0 || l.map(key).indexOf(g) >= 0; }
+
+  // ------------------------------------------------------------ talking to the dashboard
+  function send(body, done) {
+    body.pin = lsGet('pin');
+    body.page = (view && view.title) || location.pathname;
+    var x = new XMLHttpRequest();
+    x.open('POST', '/api/control');
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.setRequestHeader('X-Dashboard-Control', '1');
+    x.onload = function () {
+      var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 401 && j.needPin) { lsSet('pin', ''); render(); toast(j.error || 'Enter the Controls PIN', true); }
+      else if (x.status !== 200) toast(j.error || ('Error ' + x.status), true);
+      else toast(j.message || 'Done', false);
+      if (done) done(x.status, j);
+    };
+    x.onerror = function () { toast('Can’t reach the dashboard server', true); };
+    x.send(JSON.stringify(body));
+  }
+  var toastT = null;
+  function toast(msg, bad) {
+    var t = $('ctlToast');
+    t.textContent = (bad ? '✗ ' : '✓ ') + msg;
+    t.className = 'ctl-toast ' + (bad ? 'bad' : 'ok');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { t.className = 'ctl-toast hidden'; }, bad ? 5000 : 2200);
+  }
+
+  // ------------------------------------------------------------ the drawer
+  var sigs = {};
+  function section(id, title) {
+    return '<section class="ctl-sec" id="ctlSec-' + id + '"><h3>' + esc(title) + '</h3><div class="ctl-sec-body" id="ctlBody-' + id + '"></div></section>';
+  }
+  function render() {
+    toggle($('ctlOpen'), 'hidden', !enabled());
+    if (!enabled()) { setOpen(false); return; }
+    var body = $('ctlBody');
+    sigs = {};
+    if (!lsGet('pin')) {
+      body.innerHTML = '<form id="ctlPinForm" class="ctl-pin"><p>Enter the Controls PIN to use the ProPresenter controls on this screen.</p>' +
+        '<input id="ctlPin" type="password" inputmode="numeric" autocomplete="off" placeholder="Controls PIN"><button type="submit">Unlock</button></form>';
+      $('ctlPinForm').onsubmit = function (e) {
+        e.preventDefault();
+        var v = $('ctlPin').value;
+        if (!v) return;
+        lsSet('pin', v);
+        send({ action: 'check' }, function (st) { if (st === 200) render(); });
+      };
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < GROUPS.length; i++) if (wants(GROUPS[i][0])) html += section(GROUPS[i][0], GROUPS[i][1]);
+    html += '<div class="ctl-foot"><button type="button" id="ctlLock" class="ctl-link">Lock this screen</button></div>';
+    body.innerHTML = html;
+    $('ctlLock').onclick = function () { lsSet('pin', ''); render(); };
+    if (wants('stage')) {
+      $('ctlBody-stage').innerHTML = '<div class="ctl-now" id="ctlStageNow"></div><textarea id="ctlStageText" rows="2" maxlength="500" placeholder="Message for the stage display"></textarea>' +
+        '<div class="ctl-row"><button type="button" class="primary" id="ctlStageShow">Show</button><button type="button" id="ctlStageClear">Clear</button></div>';
+      $('ctlStageShow').onclick = function () { var t = $('ctlStageText').value; if (t.replace(/\s/g, '')) send({ action: 'stage', text: t }); };
+      $('ctlStageClear').onclick = function () { send({ action: 'stage', text: '' }); };
+    }
+    if (wants('clear')) {
+      $('ctlBody-clear').innerHTML = '<div class="ctl-grid">' + LAYERS.map(function (l) { return '<button type="button" data-layer="' + l[0] + '">' + esc(l[1]) + '</button>'; }).join('') +
+        '<button type="button" class="danger" data-layer="all">Clear all</button></div>';
+      $('ctlBody-clear').onclick = function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        var l = b.getAttribute('data-layer');
+        if (l === 'all' && !confirm('Clear every layer in ProPresenter?')) return;
+        send({ action: 'clear', layer: l });
+      };
+    }
+    update();
+  }
+  function update() {
+    if (!open || !enabled() || !lsGet('pin')) return;
+    if (wants('timers')) updateTimers();
+    if (wants('stage')) { var n = $('ctlStageNow'), m = pp && pp.stageMessage; if (n) n.innerHTML = m ? 'Showing: <b>' + esc(m) + '</b>' : '<span class="muted">No stage message showing</span>'; }
+    if (wants('slides')) updateSlides();
+    if (wants('macros')) updateMacros();
+    if (wants('looks')) updateLooks();
+  }
+
+  // ---- timers: every ProPresenter timer, with live values
+  function timerList() { return (pp && (pp.allTimers || pp.timers)) || []; }
+  function live(t) {
+    if (t.seconds == null) return null;
+    if (t.state !== 'running' && t.state !== 'overrunning') return t.seconds;
+    var e = Math.floor((Date.now() - ppRecv) / 1000);
+    return t.type === 'elapsed' ? t.seconds + e : t.seconds - e;
+  }
+  function updateTimers() {
+    var box = $('ctlBody-timers'); if (!box) return;
+    var list = timerList();
+    var sig = list.map(function (t) { return t.id + t.type; }).join('|') + (pp && pp.connected ? '' : '!');
+    if (sig !== sigs.timers) {
+      sigs.timers = sig;
+      box.innerHTML = !pp || !pp.connected ? '<div class="muted">ProPresenter isn’t connected.</div>' : !list.length ? '<div class="muted">No timers in ProPresenter.</div>' :
+        list.map(function (t) {
+          return '<div class="ctl-timer" data-id="' + esc(t.id) + '"><div class="ctl-timer-top"><span class="ctl-timer-name">' + esc(t.name) + '</span><span class="ctl-timer-val">--:--</span></div>' +
+            '<div class="ctl-row">' +
+            '<button type="button" data-op="start" title="Start">▶ Start</button><button type="button" data-op="stop" title="Stop">❚❚ Stop</button><button type="button" data-op="reset" title="Reset">↺ Reset</button>' +
+            '<button type="button" data-add="-60">−1m</button><button type="button" data-add="60">+1m</button>' +
+            (t.type === 'countdown' ? '<input class="ctl-set" placeholder="mm:ss" aria-label="New length"><button type="button" data-set="1">Set</button>' : '') +
+            '</div></div>';
+        }).join('');
+      box.onclick = function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        var row = b.closest('.ctl-timer'), id = row.getAttribute('data-id');
+        if (b.getAttribute('data-op')) send({ action: 'timer', id: id, op: b.getAttribute('data-op') });
+        else if (b.getAttribute('data-add')) send({ action: 'timer-add', id: id, seconds: Number(b.getAttribute('data-add')) });
+        else if (b.getAttribute('data-set')) {
+          var v = row.querySelector('.ctl-set').value.trim(), parts = v.split(':').map(Number), s = 0;
+          for (var i = 0; i < parts.length; i++) s = s * 60 + (parts[i] || 0);
+          if (!v || isNaN(s)) return toast('Type a length like 25:00', true);
+          if (parts.length === 1) s *= 60;            // "25" means 25 minutes
+          send({ action: 'timer-set', id: id, seconds: s });
+        }
+      };
+    }
+    var rows = box.querySelectorAll('.ctl-timer');
+    for (var i = 0; i < rows.length && i < list.length; i++) {
+      var t = list[i], v = rows[i].querySelector('.ctl-timer-val');
+      v.textContent = fmt(live(t));
+      rows[i].className = 'ctl-timer ' + (t.state || '');
+    }
+  }
+
+  // ---- slides: previous / next, and the current presentation's slides
+  function updateSlides() {
+    var box = $('ctlBody-slides'); if (!box) return;
+    var p = ctl && ctl.presentation, idx = ctl ? ctl.slideIndex : null;
+    var sig = (p ? p.id + ':' + p.slides.length : '-') + (ctl && ctl.ok ? '' : '!');
+    if (sig !== sigs.slides) {
+      sigs.slides = sig;
+      box.innerHTML = '<div class="ctl-row"><button type="button" class="big" data-dir="previous">◀ Previous</button><button type="button" class="big primary" data-dir="next">Next ▶</button></div>' +
+        '<div class="ctl-pres" id="ctlPresName"></div>' +
+        (p ? '<div class="ctl-slides">' + p.slides.map(function (s) {
+          return '<button type="button" class="ctl-slide" data-index="' + s.index + '"' + (s.color ? ' style="border-color:' + s.color + '"' : '') + '>' +
+            '<img loading="lazy" alt="" src="/api/control/thumb?p=' + encodeURIComponent(p.id) + '&i=' + s.index + '" onerror="this.style.display=\'none\'">' +
+            '<span class="ctl-slide-n">' + (s.index + 1) + (s.group ? ' · ' + esc(s.group) : '') + '</span>' +
+            '<span class="ctl-slide-t">' + esc(s.label || s.text) + '</span></button>';
+        }).join('') + '</div>' : '');
+      box.onclick = function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        if (b.getAttribute('data-dir')) send({ action: 'slide', dir: b.getAttribute('data-dir') });
+        else send({ action: 'slide', index: Number(b.getAttribute('data-index')) });
+      };
+    }
+    var name = $('ctlPresName');
+    if (name) name.innerHTML = !ctl || !ctl.ok ? '<span class="muted">' + esc((ctl && ctl.error) || 'ProPresenter isn’t connected') + '</span>'
+      : p ? '<b>' + esc(p.name) + '</b> · slide ' + (idx == null ? '–' : idx + 1) + ' of ' + p.slides.length : '<span class="muted">No presentation is showing</span>';
+    var all = box.querySelectorAll('.ctl-slide');
+    for (var i = 0; i < all.length; i++) all[i].className = 'ctl-slide' + (Number(all[i].getAttribute('data-index')) === idx ? ' on' : '');
+  }
+
+  // ---- macros and looks
+  function updateMacros() {
+    var box = $('ctlBody-macros'); if (!box) return;
+    var want = ((view && view.controlMacros) || []).map(key), all = !want.length || want.indexOf('*') >= 0;
+    var list = ((ctl && ctl.macros) || []).filter(function (m) { return all || want.indexOf(key(m.name)) >= 0; });
+    var sig = list.map(function (m) { return m.id + m.name + m.color; }).join('|');
+    if (sig === sigs.macros) return;
+    sigs.macros = sig;
+    box.innerHTML = list.length ? '<div class="ctl-grid">' + list.map(function (m) {
+      return '<button type="button" data-id="' + esc(m.id) + '"' + (m.color ? ' style="border-left:0.5rem solid ' + m.color + '"' : '') + '>' + esc(m.name) + '</button>';
+    }).join('') + '</div>' : '<div class="muted">No macros' + (all ? ' in ProPresenter.' : ' match this page’s list.') + '</div>';
+    box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'macro', id: b.getAttribute('data-id') }); };
+  }
+  function updateLooks() {
+    var box = $('ctlBody-looks'); if (!box) return;
+    var list = (ctl && ctl.looks) || [];
+    var sig = list.map(function (m) { return m.id + m.name; }).join('|') + '#' + (ctl && ctl.currentLook);
+    if (sig === sigs.looks) return;
+    sigs.looks = sig;
+    box.innerHTML = list.length ? '<div class="ctl-grid">' + list.map(function (m) {
+      return '<button type="button" data-id="' + esc(m.id) + '"' + (ctl.currentLook === m.id ? ' class="on"' : '') + '>' + esc(m.name) + '</button>';
+    }).join('') + '</div>' : '<div class="muted">No looks in ProPresenter.</div>';
+    box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'look', id: b.getAttribute('data-id') }); };
+  }
+
+  function toggle(el, cls, on) { if (el) el.classList[on ? 'add' : 'remove'](cls); }
+  function setOpen(v) {
+    open = v;
+    toggle($('ctlDrawer'), 'hidden', !v);
+    toggle(document.body, 'ctl-drawer-open', v);
+    if (v) render();
+  }
+  $('ctlOpen').onclick = function () { setOpen(!open); };
+  $('ctlClose').onclick = function () { setOpen(false); };
+
+  document.addEventListener('dash:config', function (e) { cfg = e.detail.cfg; view = e.detail.view; render(); });
+  document.addEventListener('dash:pp', function (e) { pp = e.detail; ppRecv = Date.now(); });
+  document.addEventListener('dash:ppctl', function (e) { ctl = e.detail; update(); });
+  // Whatever app.js already sent before this script started
+  var last = window.__dashLast || {};
+  if (last['dash:pp']) { pp = last['dash:pp']; ppRecv = Date.now(); }
+  if (last['dash:ppctl']) ctl = last['dash:ppctl'];
+  if (last['dash:config']) { cfg = last['dash:config'].cfg; view = last['dash:config'].view; render(); }
+  setInterval(update, 500);
+})();
