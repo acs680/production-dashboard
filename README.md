@@ -167,9 +167,12 @@ override that page's settings for that TV.
 Category and team names must match Planning Center (capital letters don't matter). The older top-level
 `"video"` section still works if it's in your file, but `views.video` takes priority.
 
-## 4a-1b. ProPresenter controls
+## 4a-1b. Controls (ProPresenter and Services Live)
 
-Pages can have a **Controls** button (bottom right) that opens ProPresenter controls in a side drawer:
+Pages can have a **Controls** button (bottom right) that opens controls in a side drawer:
+
+- **Services Live** (Planning Center): previous / next item, or tap an item to go to it. Shows who is
+  controlling Live; **Take control** (it asks first if someone else has it) and **Release control**.
 
 - **Timers**: start, stop, reset, −1 / +1 minute, and set a countdown's length (type `25` or `25:00`).
 - **Stage message**: type a message and show it on the stage display, or clear it.
@@ -190,6 +193,13 @@ To turn them on:
 
 The controls are best on a screen with a mouse or touch (the producer's computer, an iPad). Each
 campus's controls run its own ProPresenter. Every action is written to the dashboard's log.
+
+About Services Live: Planning Center lets one person control Live at a time, and the dashboard acts as
+the Planning Center person whose Application ID and Secret are in Settings. That person needs
+permission to control Live for the service type (in Planning Center, the same permission you'd need
+to run Live yourself). Tapping an item steps through the items one at a time until it's live,
+since Planning Center has no "jump to item". A campus that follows the main campus's Live can't
+control Live (switch it to its own plan first).
 
 ## 4a-2. Keyword alerts
 Flash a colored border around the screen, with the alert's name in a banner at the top, when a keyword

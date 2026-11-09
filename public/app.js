@@ -973,8 +973,8 @@
     try { document.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) { /* very old browser: no controls */ }
   }
   function onPP(d) { pp = d; ppRecv = performance.now(); renderHeader(); emit('dash:pp', d); }
-  function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); }
-  function onLive(d) { live = d; renderItems(); renderAlerts(); }
+  function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); emit('dash:pco', d); }
+  function onLive(d) { live = d; renderItems(); renderAlerts(); emit('dash:live', d); }
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); renderAlerts(); }
   function onSpl(d) { spl = d; renderSpl(); }

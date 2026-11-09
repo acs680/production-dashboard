@@ -454,3 +454,8 @@ body.ctl-drawer-open .ctl-open { display: none; }
 .ctl-drawer .muted { color: var(--muted); }
 .ctl-screen + .ctl-screen { margin-top: 0.7rem; }
 .ctl-screen-name { font-weight: 700; margin-bottom: 0.35rem; }
+.ctl-items { display: flex; flex-direction: column; gap: 0.3rem; margin-top: 0.6rem; }
+.ctl-item { text-align: left; }
+.ctl-item.next { border-color: var(--next) !important; }
+.ctl-item-h { color: var(--muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 0.4rem; }
+.ctl-small { font-size: 0.9rem !important; padding: 0.2rem 0.6rem !important; margin-left: 0.4rem; }

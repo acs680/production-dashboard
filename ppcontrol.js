@@ -166,7 +166,11 @@ function createControls(ctx) {
         for (const l of layers) await pp('GET', `/v1/clear/layer/${l}`);
         return a.layer === 'all' ? 'Cleared everything' : `Cleared ${a.layer.replace('_', ' ')}`;
       }
-      default: throw new Error('Unknown action');
+      default: {
+        const msg = ctx.extra ? await ctx.extra(a) : null;   // e.g. Services Live controls
+        if (msg == null) throw new Error('Unknown action');
+        return msg;
+      }
     }
   }
 

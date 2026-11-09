@@ -4,8 +4,8 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var cfg = null, view = null, pp = null, ppRecv = 0, ctl = null, open = false;
-  var GROUPS = [['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']];
+  var cfg = null, view = null, pp = null, ppRecv = 0, ctl = null, open = false, pco = null, live = null;
+  var GROUPS = [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']];
   var LAYERS = [['slide', 'Slide'], ['media', 'Media'], ['video_input', 'Video input'], ['props', 'Props'], ['messages', 'Messages'], ['announcements', 'Announcements'], ['audio', 'Audio']];
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -101,6 +101,49 @@
     if (wants('macros')) updateMacros();
     if (wants('looks')) updateLooks();
     if (wants('layouts')) updateLayouts();
+    if (wants('live')) updateLive();
+  }
+
+  // ---- Planning Center Services Live: who controls it, previous / next, and the items to step to
+  function updateLive() {
+    var box = $('ctlBody-live'); if (!box) return;
+    var its = (pco && pco.items) || [], cur = live && live.currentItemId, ok = pco && pco.ok && !pco.followMain;
+    var sig = (ok ? 'ok' : (pco && pco.followMain ? 'follow' : 'no')) + '#' + its.map(function (i) { return i.id + i.type; }).join('|');
+    if (sig !== sigs.live) {
+      sigs.live = sig;
+      box.innerHTML = !ok ? '<div class="muted">' + (pco && pco.followMain ? 'This campus follows the main campus’s Live, so it can’t be controlled here. Switch to its own plan (Settings → Campus link) to control Live.'
+          : esc((pco && pco.error) || 'Planning Center isn’t connected')) + '</div>'
+        : '<div class="ctl-now" id="ctlLiveWho"></div>' +
+          '<div class="ctl-row"><button type="button" class="big" data-live="live-previous">◀ Previous item</button><button type="button" class="big primary" data-live="live-next">Next item ▶</button></div>' +
+          '<div class="ctl-items">' + its.map(function (i) {
+            return i.type === 'header' ? '<div class="ctl-item-h">' + esc(i.title) + '</div>'
+              : '<button type="button" class="ctl-item" data-item="' + esc(i.id) + '">' + esc(i.title) + '</button>';
+          }).join('') + '</div>';
+      box.onclick = function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        var act = b.getAttribute('data-live');
+        if (act === 'take') {
+          if (live && live.controller && !live.mine && !confirm(live.controller.name + ' is controlling Live. Take control from them?')) return;
+          return send({ action: 'live-control', take: true });
+        }
+        if (act === 'release') return send({ action: 'live-control', take: false });
+        if (act) return send({ action: act });
+        if (b.getAttribute('data-item')) send({ action: 'live-jump', itemId: b.getAttribute('data-item') });
+      };
+    }
+    if (!ok) return;
+    var who = $('ctlLiveWho');
+    var c = live && live.controller, html = c ? (live.mine ? 'Controlled from the dashboard (as <b>' + esc(live.me || c.name) + '</b>)' : 'Controlled by <b>' + esc(c.name) + '</b>')
+      : 'Nobody is controlling Live';
+    html += ' <button type="button" class="ctl-small" data-live="' + (live && live.mine ? 'release' : 'take') + '">' + (live && live.mine ? 'Release control' : 'Take control') + '</button>';
+    if (who && who.getAttribute('data-sig') !== html) { who.setAttribute('data-sig', html); who.innerHTML = html; }
+    var btns = box.querySelectorAll('.ctl-item'), nextSet = false, seen = false;
+    for (var i = 0; i < btns.length; i++) {
+      var id = btns[i].getAttribute('data-item'), cls = 'ctl-item';
+      if (id === String(cur)) { cls += ' on'; seen = true; }
+      else if (seen && !nextSet) { cls += ' next'; nextSet = true; }
+      if (btns[i].className !== cls) btns[i].className = cls;
+    }
   }
 
   // ---- timers: every ProPresenter timer, with live values
@@ -233,10 +276,14 @@
   document.addEventListener('dash:config', function (e) { cfg = e.detail.cfg; view = e.detail.view; render(); });
   document.addEventListener('dash:pp', function (e) { pp = e.detail; ppRecv = Date.now(); });
   document.addEventListener('dash:ppctl', function (e) { ctl = e.detail; update(); });
+  document.addEventListener('dash:pco', function (e) { pco = e.detail; update(); });
+  document.addEventListener('dash:live', function (e) { live = e.detail; update(); });
   // Whatever app.js already sent before this script started
   var last = window.__dashLast || {};
   if (last['dash:pp']) { pp = last['dash:pp']; ppRecv = Date.now(); }
   if (last['dash:ppctl']) ctl = last['dash:ppctl'];
+  if (last['dash:pco']) pco = last['dash:pco'];
+  if (last['dash:live']) live = last['dash:live'];
   if (last['dash:config']) { cfg = last['dash:config'].cfg; view = last['dash:config'].view; render(); }
   setInterval(update, 500);
 })();

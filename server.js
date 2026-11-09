@@ -730,10 +730,21 @@ async function refreshPCO() {
   }
 }
 
+// The Planning Center person the dashboard signs in as (for "who controls Live")
+let pcoMe = null;
+async function pcoWhoAmI() {
+  if (pcoMe) return pcoMe;
+  const j = await pcoGet('/me');
+  const a = (j.data && j.data.attributes) || {};
+  pcoMe = { id: j.data && j.data.id, name: a.full_name || [a.first_name, a.last_name].filter(Boolean).join(' ') || a.name || 'the dashboard' };
+  return pcoMe;
+}
+const personName = p => { const a = (p && p.attributes) || {}; return a.full_name || [a.first_name, a.last_name].filter(Boolean).join(' ') || a.name || 'someone'; };
+
 async function refreshLive() {
   if (!plan) return;
   try {
-    const j = await pcoGet(`/service_types/${plan.stId}/plans/${plan.id}/live?include=current_item_time`);
+    const j = await pcoGet(`/service_types/${plan.stId}/plans/${plan.id}/live?include=current_item_time,controller`);
     const ref = j.data && j.data.relationships && j.data.relationships.current_item_time &&
                 j.data.relationships.current_item_time.data;
     let currentItemId = null;
@@ -742,10 +753,61 @@ async function refreshLive() {
       currentItemId = it && it.relationships && it.relationships.item && it.relationships.item.data
         ? it.relationships.item.data.id : null;
     }
-    publish('live', { currentItemId });
+    // Who is controlling Live right now (only one person can)
+    const cref = j.data && j.data.relationships && j.data.relationships.controller && j.data.relationships.controller.data;
+    const cp = cref && (j.included || []).find(x => x.type === 'Person' && x.id === cref.id);
+    const me = controlsOn() ? await pcoWhoAmI().catch(() => null) : null;
+    publish('live', { currentItemId, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
+                      me: me ? me.name : null, mine: !!(me && cref && me.id === cref.id) });
   } catch (e) {
     publish('live', { currentItemId: null, error: e.message });
   }
+}
+
+// ---- Services Live controls (from the Controls drawer, with the Controls PIN)
+async function pcoPost(p) {
+  const r = await fetchWithTimeout(PCO_API + p, { method: 'POST', headers: { Authorization: pcoAuth, 'Content-Type': 'application/json' }, body: '{}' }, 10000);
+  if (r.ok) return;
+  let detail = '';
+  try { const j = await r.json(); detail = ((j.errors || [])[0] || {}).detail || ((j.errors || [])[0] || {}).title || ''; } catch { /* no details */ }
+  if (r.status === 403 || r.status === 422) throw new Error(detail || 'Planning Center refused: take control of Live first (and the dashboard’s Planning Center account needs permission to control Live).');
+  throw new Error(`Planning Center HTTP ${r.status}${detail ? ': ' + detail : ''}`);
+}
+async function liveNow() {
+  const j = await pcoGet(`/service_types/${plan.stId}/plans/${plan.id}/live?include=current_item_time,controller`);
+  const ref = j.data && j.data.relationships && j.data.relationships.current_item_time && j.data.relationships.current_item_time.data;
+  const it = ref && (j.included || []).find(x => x.type === 'ItemTime' && x.id === ref.id);
+  const cref = j.data && j.data.relationships && j.data.relationships.controller && j.data.relationships.controller.data;
+  return { itemId: it && it.relationships && it.relationships.item && it.relationships.item.data ? it.relationships.item.data.id : null, controllerId: cref ? cref.id : null };
+}
+async function liveControl(a) {
+  if (!String(a.action || '').startsWith('live-')) return null;
+  if (!pco.appId || !pco.secret || !plan) throw new Error('Planning Center isn’t connected');
+  if (followOn) throw new Error('This campus is following the main campus’s Live. Switch to its own plan to control Live here.');
+  const base = `/service_types/${plan.stId}/plans/${plan.id}/live`;
+  const step = async dir => { await pcoPost(`${base}/${dir > 0 ? 'go_to_next_item' : 'go_to_previous_item'}`); };
+  let msg;
+  if (a.action === 'live-next' || a.action === 'live-previous') { await step(a.action === 'live-next' ? 1 : -1); msg = a.action === 'live-next' ? 'Live: next item' : 'Live: previous item'; }
+  else if (a.action === 'live-control') {
+    const me = await pcoWhoAmI(), now = await liveNow();
+    const mine = now.controllerId === me.id;
+    if (a.take ? !mine : mine) await pcoPost(`${base}/toggle_control`);
+    msg = a.take ? `Live: controlling as ${me.name}` : 'Live: control released';
+  } else if (a.action === 'live-jump') {
+    // No "jump to item" in the API: step one item at a time until the item is live
+    const list = items.filter(x => x.type !== 'header');
+    const target = list.findIndex(x => String(x.id) === String(a.itemId));
+    if (target < 0) throw new Error('That item isn’t in the plan');
+    for (let n = 0; n < 60; n++) {
+      const nowId = String((await liveNow()).itemId);
+      const cur = list.findIndex(x => String(x.id) === nowId);
+      if (cur === target) break;
+      await step(cur < 0 || cur < target ? 1 : -1);
+    }
+    msg = `Live: ${list[target].title}`;
+  } else throw new Error('Unknown Live action');
+  setTimeout(refreshLive, 150);
+  return msg;
 }
 
 // ---------------------------------------------------------------- Shure wireless (QLXD / SLXD)
@@ -1643,6 +1705,7 @@ const ppCtl = require('./ppcontrol').createControls({
   pin: () => cfg.controls && cfg.controls.pin,
   enabled: () => !DEMO && controlsOn(),
   refresh: () => pollPP(true),
+  extra: liveControl,
 });
 
 const admin = require('./admin')({
