@@ -13,6 +13,7 @@
 const { spawn, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const { captureError } = require('./transcribe');
 
 const RATE = 16000, BPS = RATE * 2;
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'audio';
@@ -113,7 +114,8 @@ class AudioExchange {
       catch (e) { for (const c of chans) this.source(c.id).err = e.message; return setTimeout(go, 5000); }
       cap.proc = p;
       p.on('error', e => { for (const c of chans) this.source(c.id).err = e.code === 'ENOENT' ? 'ffmpeg is not installed' : e.message; });
-      p.stderr.on('data', d => { const m = String(d).trim().split('\n').pop().slice(0, 200); for (const c of chans) this.source(c.id).err = m; });
+      let errText = '';
+      p.stderr.on('data', d => { errText = (errText + d).slice(-2000); const m = captureError(errText, device); for (const c of chans) this.source(c.id).err = m; });
       let left = null;
       const frame = 2 * n;
       p.stdout.on('data', b => {

@@ -28,6 +28,20 @@ function inputArgs(device) {
   if (process.platform === 'win32') return ['-f', 'dshow', '-i', `audio=${d == null ? '' : d}`];
   return ['-f', 'alsa', '-i', d == null ? 'default' : d];
 }
+// ffmpeg's last line is often just "Error opening input files: Input/output error"; the line before says why
+function captureError(text, device) {
+  const lines = String(text).split('\n').map(l => l.trim()).filter(Boolean);
+  const all = lines.join(' '), last = (lines[lines.length - 1] || '').slice(0, 200);
+  const dev = device == null || device === '' ? 'the default input' : `"${device}"`;
+  if (/device not found|Invalid audio device index|No such (file|device)|cannot find/i.test(all))
+    return `audio input ${dev} isn’t on this computer. Pick the input again in Settings (device numbers can differ from Mac to Mac).`;
+  if (/Failed to create AV capture|Cannot use|not authori[sz]ed|permission/i.test(all))
+    return 'macOS isn’t letting the dashboard use the microphone. System Settings → Privacy & Security → Microphone: turn on Terminal (or the app that starts the dashboard), then restart the dashboard.';
+  if (/busy/i.test(all)) return `audio input ${dev} is busy in another app. (${last})`;
+  if (/Input\/output error/i.test(all) && process.platform === 'darwin')
+    return `can’t open audio input ${dev}. Check it’s plugged in and chosen in Settings, and that Terminal is allowed under System Settings → Privacy & Security → Microphone. (${last})`;
+  return last;
+}
 const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Whole words/phrases, any capitals ("pastor john" also matches "Pastor John,")
 const wordRe = s => new RegExp(`(^|[^\\p{L}\\p{N}])(${esc(String(s).trim()).replace(/\s+/g, '\\s+')})(?=$|[^\\p{L}\\p{N}])`, 'giu');
@@ -298,7 +312,8 @@ class CommsEngine {
       catch (e) { cap.err = e.message; return setTimeout(go, 5000); }
       cap.proc = p;
       p.on('error', e => { cap.err = e.code === 'ENOENT' ? 'ffmpeg is not installed (or its path is wrong). On a Mac: brew install ffmpeg' : e.message; });
-      p.stderr.on('data', d => { cap.err = String(d).trim().split('\n').pop().slice(0, 200); });
+      let errText = '';
+      p.stderr.on('data', d => { errText = (errText + d).slice(-2000); cap.err = captureError(errText, device); });
       let left = null;
       const frame = 2 * n;
       p.stdout.on('data', b => {
@@ -392,4 +407,4 @@ function testChannel({ root, ffmpegPath, device, channel, language, seconds, pri
   });
 }
 
-module.exports = { CommsEngine, buildHelper, checkHelper, helperReady, wordRe, testChannel };
+module.exports = { CommsEngine, buildHelper, checkHelper, helperReady, wordRe, testChannel, captureError };
