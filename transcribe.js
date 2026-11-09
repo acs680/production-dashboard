@@ -55,6 +55,11 @@ function buildHelper(root) {
         const msg = String(stderr || err.message);
         if (err.code === 'ENOENT' || /xcrun|developer tools|command line tools/i.test(msg))
           return reject(new Error('The Xcode command line tools are needed once to build the speech engine. In Terminal run:  xcode-select --install  then try again.'));
+        // A half-updated install of Apple's tools: the compiler and the macOS SDK don't match
+        if (/SDK is not supported by the compiler|redefinition of module 'SwiftBridging'|failed to build module 'CoreFoundation'/.test(msg))
+          return reject(new Error('Apple’s command line tools on this Mac are out of step (the Swift compiler and the macOS SDK are from different updates). ' +
+            'Reinstall them in Terminal:  sudo rm -rf /Library/Developer/CommandLineTools  then  xcode-select --install  then build again. ' +
+            '(If the full Xcode app is installed, you can instead run:  sudo xcode-select -s /Applications/Xcode.app)'));
         return reject(new Error('Building the speech engine failed:\n' + msg.split('\n').filter(l => /error/i.test(l)).slice(0, 6).join('\n')));
       }
       fs.renameSync(out + '.new', out);
