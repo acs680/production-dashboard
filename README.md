@@ -186,6 +186,8 @@ Pages can have a **Controls** button (bottom right) that opens controls in a sid
 
 - **Services Live** (Planning Center): previous / next item, or tap an item to go to it. Shows who is
   controlling Live; **Take control** (it asks first if someone else has it) and **Release control**.
+  Optionally (per page, **Item notes in Services Live**), each item shows its Planning Center notes
+  under it, for all note categories or only the ones you pick.
 
 - **Timers**: start, stop, reset, −1 / +1 minute, and set a countdown's length (type `25` or `25:00`).
 - **Stage message**: type a message and show it on the stage display, or clear it.

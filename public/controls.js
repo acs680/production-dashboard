@@ -118,7 +118,13 @@
   function updateLive() {
     var box = $('ctlBody-live'); if (!box) return;
     var its = (pco && pco.items) || [], cur = live && live.currentItemId, ok = pco && pco.ok && !pco.followMain;
-    var sig = (ok ? 'ok' : (pco && pco.followMain ? 'follow' : 'no')) + '#' + its.map(function (i) { return i.id + i.type; }).join('|');
+    // Item notes under each item, if this page asks for them (Settings → Pages → Controls)
+    var showNotes = !!(view && view.controlLiveNotes), cats = ((view && view.controlLiveNoteCategories) || []).map(key);
+    var notesOf = function (i) {
+      if (!showNotes || !i.notes) return [];
+      return i.notes.filter(function (n) { return n && n.content && (!cats.length || cats.indexOf('*') >= 0 || cats.indexOf(key(n.category)) >= 0); });
+    };
+    var sig = (ok ? 'ok' : (pco && pco.followMain ? 'follow' : 'no')) + '#' + its.map(function (i) { return i.id + i.type + JSON.stringify(notesOf(i)); }).join('|');
     if (sig !== sigs.live) {
       sigs.live = sig;
       box.innerHTML = !ok ? '<div class="muted">' + (pco && pco.followMain ? 'This campus follows the main campus’s Live, so it can’t be controlled here. Switch to its own plan (Settings → Campus link) to control Live.'
@@ -127,7 +133,8 @@
           '<div class="ctl-row"><button type="button" class="big" data-live="live-previous">◀ Previous item</button><button type="button" class="big primary" data-live="live-next">Next item ▶</button></div>' +
           '<div class="ctl-items">' + its.map(function (i) {
             return i.type === 'header' ? '<div class="ctl-item-h">' + esc(i.title) + '</div>'
-              : '<button type="button" class="ctl-item" data-item="' + esc(i.id) + '">' + esc(i.title) + '</button>';
+              : '<button type="button" class="ctl-item" data-item="' + esc(i.id) + '"><span class="ctl-item-t">' + esc(i.title) + '</span>' +
+                notesOf(i).map(function (n) { return '<span class="ctl-item-note"><b>' + esc(n.category) + '</b> ' + esc(n.content).replace(/\n/g, '<br>') + '</span>'; }).join('') + '</button>';
           }).join('') + '</div>';
       box.onclick = function (e) {
         var b = e.target.closest('button'); if (!b) return;

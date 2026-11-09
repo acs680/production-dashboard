@@ -1189,6 +1189,7 @@ const VIEW_BASE = {
   commsVolume: 100,             // background listening volume, percent
   // ProPresenter controls (needs controls.pin): a Controls button opens a drawer with these groups
   controls: false, controlGroups: [], controlMacros: [],   // [] = all groups / all macros
+  controlLiveNotes: false, controlLiveNoteCategories: [],    // item notes under each item in Services Live controls ([] = all categories)
 };
 const VIEW_DEFAULTS = {
   // "/" keeps using the older settings, so existing TVs look the same
@@ -1215,7 +1216,7 @@ const VIEWS = {};
     .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events', 'chat', 'comms', 'intercom'].includes(n.toLowerCase()));
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
-    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels', 'controlGroups', 'controlMacros'])
+    for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels', 'controlGroups', 'controlMacros', 'controlLiveNoteCategories'])
       v[k] = nameList(v[k]).map(x => String(typeof x === 'object' ? x.name || '' : x)).filter(Boolean);
     if (v.transcript === true) v.transcript = 'strip';
     if (!['strip', 'panel'].includes(v.transcript)) v.transcript = false;
