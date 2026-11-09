@@ -247,7 +247,7 @@ module.exports = function createAdmin(ctx) {
     }
     for (const [name, v] of Object.entries(c.views || {})) {
       if (!/^[a-z0-9-]+$/.test(name)) errs.push({ path: `views.${name}`, message: 'page names can only use lowercase letters, numbers and dashes' });
-      if (['settings', 'api', 'events', 'chat', 'comms', 'intercom'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
+      if (['settings', 'api', 'events', 'chat', 'comms', 'intercom', 'analytics'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
       if (v && v.splBoxes) checkBoxes(v.splBoxes, `views.${name}.splBoxes`);
     }
     return errs;

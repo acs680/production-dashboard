@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service Analytics</title>
+<style>
+  :root { --bg: #0d1014; --panel: #151a21; --panel-2: #1c222b; --line: #2a313c; --text: #eef0f3; --muted: #95a0ae; --dim: #66707d;
+          --accent: #4ea1ff; --ok: #34d17a; --warn: #ffb020; --bad: #ff5d5f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .top { display: flex; align-items: center; gap: 1rem; padding: 0.8rem 1.2rem; border-bottom: 1px solid var(--line); }
+  .top h1 { font-size: 1.15rem; margin: 0; margin-right: auto; }
+  .muted { color: var(--muted); }
+  .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 1.2rem; max-width: 1300px; margin: 0 auto; padding: 1rem 1.2rem 3rem; }
+  .list { display: flex; flex-direction: column; gap: 0.35rem; }
+  .list button { all: unset; cursor: pointer; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+  .list button.on { border-color: var(--accent); background: var(--panel-2); }
+  .list b { display: block; }
+  .list small { color: var(--muted); }
+  .rec { color: var(--bad); font-weight: 700; font-size: 0.8em; margin-left: 0.3rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
+  .card h2 { margin: 0 0 0.2rem; font-size: 1.3rem; }
+  .stats { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
+  .stat { background: var(--panel-2); border-radius: 8px; padding: 0.55rem 0.8rem; min-width: 8.5rem; }
+  .stat small { display: block; color: var(--muted); font-size: 0.8em; }
+  .stat b { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 0.82em; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--panel-2); }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .over { color: var(--bad); } .under { color: var(--ok); }
+  .bar { height: 0.35rem; border-radius: 1rem; background: var(--accent); opacity: 0.7; margin-top: 0.2rem; }
+  .bar.over { background: var(--bad); }
+  .tools { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-top: 0.6rem; }
+  select, a.btn { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.6rem; text-decoration: none; }
+  .scroll { overflow-x: auto; }
+  .layout > * { min-width: 0; }
+  @media (max-width: 820px) { .layout { grid-template-columns: minmax(0, 1fr); padding: 0.8rem 16px 3rem; } .stat { min-width: 0; flex: 1 1 40%; } }
+</style>
+</head>
+<body>
+<header class="top"><h1>Service Analytics</h1><span id="campus" class="muted"></span></header>
+<div class="layout">
+  <nav id="list" class="list"><span class="muted">Loading…</span></nav>
+  <main id="detail"><div class="card muted">Pick a service. A service is recorded while Planning Center Services Live is running.</div></main>
+</div>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var dur = function (s) { if (s == null || isNaN(s)) return '–'; var neg = s < 0; s = Math.abs(Math.round(s)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (neg ? '−' : '') + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  var signed = function (s) { return s > 0 ? '+' + dur(s) : s < 0 ? dur(s) : '0:00'; };
+  var db = function (v) { return v == null ? '–' : v.toFixed(1); };
+  var cur = null, input = null, timer = null;
+  function loadList() {
+    fetch('/api/analytics').then(function (r) { return r.json(); }).then(function (j) {
+      $('campus').textContent = j.campus || '';
+      $('list').innerHTML = j.services.length ? j.services.map(function (s) {
+        var d = new Date(s.start);
+        return '<button type="button" data-f="' + esc(s.file) + '"' + (s.file === cur ? ' class="on"' : '') + '><b>' + esc(s.title) + (s.recording ? '<span class="rec">● REC</span>' : '') + '</b>' +
+          '<small>' + esc([s.serviceType, d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · ')) + '</small></button>';
+      }).join('') : '<span class="muted">No services recorded yet. Recording starts when Services Live goes to its first item.</span>';
+      if (!cur && j.services.length) show(j.services[0].file);
+    });
+  }
+  $('list').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) show(b.getAttribute('data-f')); });
+  function show(f) {
+    cur = f; clearTimeout(timer);
+    var bs = document.querySelectorAll('#list button'); for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i].getAttribute('data-f') === f);
+    fetch('/api/analytics/' + encodeURIComponent(f)).then(function (r) { return r.json(); }).then(function (j) {
+      var ins = j.inputs || [];
+      if (!input || !ins.some(function (x) { return x.id === input; })) input = ins[0] && ins[0].id;
+      var inp = ins.filter(function (x) { return x.id === input; })[0];
+      var segs = j.segments || [];
+      var end = j.recording ? Date.now() : (j.end || (segs.length ? segs[segs.length - 1].end : j.start));
+      var planned = 0, actual = 0, seenPlan = {};
+      segs.forEach(function (x) { actual += ((x.end || x.start) - x.start) / 1000; if (!seenPlan[x.itemId]) { seenPlan[x.itemId] = 1; planned += x.planned || 0; } });
+      var maxLen = Math.max.apply(null, segs.map(function (x) { return Math.max(x.planned || 0, ((x.end || x.start) - x.start) / 1000); }).concat([1]));
+      var t = (j.spl || {})[input] || {}, unit = inp && !inp.calibrated ? ' dBFS' : '';
+      var html = '<div class="card"><h2>' + esc(j.title) + (j.recording ? ' <span class="rec">● RECORDING</span>' : '') + '</h2>' +
+        '<div class="muted">' + esc([j.campus, j.serviceType, j.dates].filter(Boolean).join(' · ')) + ' · ' + new Date(j.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '–' + new Date(end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</div>' +
+        '<div class="stats"><div class="stat"><small>Service (first item to last)</small><b>' + dur((end - j.start) / 1000) + '</b></div>' +
+        '<div class="stat"><small>Items: actual vs planned</small><b class="' + (actual > planned ? 'over' : 'under') + '">' + signed(actual - planned) + '</b></div>' +
+        (inp ? '<div class="stat"><small>Average (LAeq)' + unit + '</small><b>' + db(t.avg) + '</b></div><div class="stat"><small>Loudest (LAFmax)' + unit + '</small><b>' + db(t.max) + '</b></div>' +
+          '<div class="stat"><small>Peak (LCpeak)' + unit + '</small><b>' + db(t.peak) + '</b></div>' : '') + '</div>' +
+        '<div class="tools">' + (ins.length > 1 ? '<label class="muted">SPL input <select id="inp">' + ins.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === input ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' : '') +
+        (inp && !inp.calibrated ? '<span class="muted">This SPL input wasn’t calibrated, so levels are dBFS, not dB SPL.</span>' : '') +
+        '<a class="btn" href="/api/analytics/' + encodeURIComponent(f) + '.csv">Download CSV</a></div></div>' +
+        '<div class="card scroll"><table><thead><tr><th>#</th><th>Item</th><th>Started</th><th class="n">Planned</th><th class="n">Actual</th><th class="n">+/−</th>' +
+        (inp ? '<th class="n">Avg dB(A)</th><th class="n">Max dB(A)</th><th class="n">Peak dB(C)</th>' : '') + '</tr></thead><tbody>' +
+        segs.map(function (x, i) {
+          var act = ((x.end || x.start) - x.start) / 1000, diff = x.planned ? act - x.planned : null, s = (x.spl || {})[input] || {};
+          return '<tr><td class="muted">' + (i + 1) + '</td><td>' + esc(x.title) + (x.open ? ' <span class="rec">● LIVE</span>' : '') +
+            '<div class="bar' + (diff > 0 ? ' over' : '') + '" style="width:' + Math.round(act / maxLen * 100) + '%"></div></td>' +
+            '<td class="muted">' + new Date(x.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) + '</td>' +
+            '<td class="n">' + (x.planned ? dur(x.planned) : '–') + '</td><td class="n">' + dur(act) + '</td>' +
+            '<td class="n ' + (diff > 0 ? 'over' : diff < 0 ? 'under' : '') + '">' + (diff == null ? '–' : signed(diff)) + '</td>' +
+            (inp ? '<td class="n">' + db(s.avg) + '</td><td class="n">' + db(s.max) + '</td><td class="n">' + db(s.peak) + '</td>' : '') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+      $('detail').innerHTML = html;
+      var sel = $('inp'); if (sel) sel.onchange = function () { input = sel.value; show(cur); };
+      if (j.recording) timer = setTimeout(function () { show(cur); loadList(); }, 5000);
+    });
+  }
+  loadList();
+})();
+</script>
+</body>
+</html>

@@ -787,6 +787,7 @@ async function refreshLive() {
     const cref = j.data && j.data.relationships && j.data.relationships.controller && j.data.relationships.controller.data;
     const cp = cref && (j.included || []).find(x => x.type === 'Person' && x.id === cref.id);
     const me = controlsOn() ? await pcoWhoAmI().catch(() => null) : null;
+    if (analytics) analytics.live(currentItemId);   // how long each item runs, and the sound level during it
     publish('live', { currentItemId, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
                       me: me ? me.name : null, mine: !!(me && cref && me.id === cref.id) });
   } catch (e) {
@@ -1235,7 +1236,7 @@ const VIEWS = {};
 {
   const user = cfg.views && typeof cfg.views === 'object' ? cfg.views : {};
   const names = [...new Set([...Object.keys(VIEW_DEFAULTS), ...Object.keys(user)])]
-    .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events', 'chat', 'comms', 'intercom'].includes(n.toLowerCase()));
+    .filter(n => /^[a-z0-9-]+$/i.test(n) && !['settings', 'api', 'events', 'chat', 'comms', 'intercom', 'analytics'].includes(n.toLowerCase()));
   for (const name of names) {
     const v = { ...VIEW_BASE, ...(VIEW_DEFAULTS[name] || { title: name.charAt(0).toUpperCase() + name.slice(1) }), ...(user[name] || {}) };
     for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels', 'controlGroups', 'controlMacros', 'controlLiveNoteCategories'])
@@ -1912,6 +1913,16 @@ const compactSpl = () => latest.spl && latest.spl.enabled
   ? { raw: latest.spl.raw || null, inputs: (latest.spl.inputs || []).map(i => ({ id: i.id, name: i.name, raw: i.raw || null })) } : null;
 let audioListCache = null, audioListAt = 0;
 
+// ---------------------------------------------------------------- analytics
+const analytics = DEMO ? null : require('./analytics').createAnalytics({
+  root: ROOT, serveFile, log: m => console.log(m),
+  campus: () => (thisCampus ? thisCampus.name : ''),
+  plan: () => plan ? { id: plan.id, stId: plan.stId, title: plan.attributes.title || '', dates: plan.attributes.dates || '', serviceType: serviceTypeNames[plan.stId] || '' } : null,
+  items: () => items,
+  splInputs: () => splInputs.map(x => ({ id: x.id, name: x.name, meter: x.meter, calibration: Number(x.calibration) || 0,
+                                         live: !!(splCfg.enabled && x.state.ok && Date.now() - x.meter.lastSample < 3000) })),
+});
+
 // ---------------------------------------------------------------- ProPresenter controls
 function controlsOn() { return !!(cfg.controls && cfg.controls.pin) && Object.values(VIEWS).some(v => v.controls); }
 const ppCtl = require('./ppcontrol').createControls({
@@ -2030,6 +2041,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (linkHub && await linkHub.handle(req, res, url)) return;
   if (await ppCtl.handle(req, res, url)) return;
+  if (analytics && analytics.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
   if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');

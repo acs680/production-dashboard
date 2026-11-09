@@ -407,6 +407,9 @@
         F('title', 'Dashboard name', 'Shown at the top of every page, e.g. "Grace Church - Worship Dashboard".', () => textInput('title')),
         F('showServiceCountdown', 'Built-in service countdown', 'The "Service · 9:00" clock worked out from the Planning Center service time. Turn off to hide it on every page.', () => toggle('showServiceCountdown')),
         F('port', 'Web port', 'TVs open http://<this computer>:<port>. If you change it, change every TV’s address too.', () => textInput('port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
+      card('Service analytics', 'Recorded automatically while Planning Center Services Live runs: how long each item ran against its planned length, and the SPL meter’s average, loudest and peak levels during each item and the whole service.',
+        F(null, 'Analytics page', null, () => h('div', { class: 'inline' }, h('span', { class: 'page-head' }, h('span', { class: 'addr' }, `http://<this computer>:${get('port')}/analytics`)),
+          h('a', { class: 'btn small', href: '/analytics', target: '_blank', rel: 'noopener' }, 'Open ↗')))),
     ] },
     { id: 'campuses', title: 'Campuses', intro: 'For churches with more than one campus. Each campus has its own ProPresenter, plans, mics, Shure, comms transcript, audio and SPL settings; chat, alerts and page layouts are shared.', render: renderCampuses },
     { id: 'propresenter', title: 'ProPresenter', intro: 'Countdown clocks and the stage message come from ProPresenter’s network API. In ProPresenter: Settings → Network → Enable Network.', render: () => [

@@ -469,6 +469,22 @@ time, the phone warns that the certificate isn't trusted: tap **Show details →
 For no warning at all, phones on Tailscale can use a Tailscale certificate: run `tailscale cert` on
 the dashboard Mac and put its two files under Certificate file / Key file (advanced settings).
 
+## 4a-6. Service analytics
+
+The dashboard records each service by itself while Planning Center Services Live runs. Open
+`http://<dashboard>:8080/analytics` (also linked under Settings → General):
+
+- **Each item**: when it started, its planned length (from the plan), how long it actually ran, and
+  how far over or under; going back to an item adds another line for it.
+- **Sound level during each item**, for each SPL input: average (LAeq, A-weighted), loudest
+  (LAFmax) and peak (LCpeak). Uncalibrated inputs show dBFS instead of dB SPL.
+- **The whole service**: length (first item to last), items' actual vs planned, and the same levels.
+- **Download CSV** for a spreadsheet.
+
+A service starts when Live goes to its first item and ends when Live has been stopped for 20 minutes
+or a different plan comes up, so 9:00 and 11:00 services are recorded separately. Each campus records
+its own. Records are kept in the `analytics/` folder (one file per service; delete old ones any time).
+
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
 It reads them straight from your QLXD4, SLXD4, or SLXD4D receivers over the network (TCP port 2202,
