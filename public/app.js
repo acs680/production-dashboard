@@ -407,7 +407,7 @@
   }
   function micRow(label, name, c, unassigned, noName) {
     var cls = 'mic' + (unassigned ? ' unassigned' : '') + (noName ? ' noname' : ''), meters = '';
-    if (noName) name = 'No one assigned';
+    if (noName) name = 'Unassigned';
     if (c) {
       if (!c.online) meters = '<span class="txoff">NO RX</span>';
       else if (!c.txOn) { meters = '<span class="txoff">OFF</span>'; cls += ' off'; }
