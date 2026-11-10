@@ -162,3 +162,7 @@ input.bad { border-color: var(--bad); }
 .lay-add { font-size: 0.92em; }
 .lay-width { display: flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.9em; }
 .lay-width input { width: 5rem; }
+
+.rx-extra { display: inline-flex; align-items: center; gap: 0.6rem; }
+.rx-stat { font-size: 0.85em; color: var(--muted); white-space: nowrap; }
+.rx-stat.ok { color: var(--ok); } .rx-stat.bad { color: var(--bad); }

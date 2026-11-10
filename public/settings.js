@@ -471,10 +471,11 @@
           return rows(list, [{ key: 'host', label: 'Receiver IP address', placeholder: '192.168.1.50' }],
             (l, rr) => { set('shure.receivers', l.map(r => ({ host: r.host }))); if (rr) render(); },
             { addLabel: '+ Add receiver', newRow: { host: '' }, extra: r => {
-              const b = h('button', { type: 'button', class: 'icon', title: 'Test this receiver', onclick: async () => {
-                b.textContent = '…'; const t = await api('test', { what: 'shure', config: { host: r.host, port: get('shure.port') } }).catch(e => ({ ok: false, message: e.message }));
-                b.textContent = t.ok ? '✓' : '✗'; b.title = t.message; alert(t.message);
-              } }, 'Test'); return b; } });
+              const host = String(r.host || '').trim();
+              const st = h('span', { class: 'rx-stat', 'data-host': host });
+              const b = h('button', { type: 'button', class: 'icon', title: 'Test this receiver', onclick: () => checkShure(String(r.host || '').trim(), true) }, 'Test');
+              if (host) { const c = shureStat[host]; if (!(c && Date.now() - c.at < 60e3)) checkShure(host); paintShure(host, st); }
+              return h('span', { class: 'rx-extra' }, st, b); } });
         }),
         F('shure.showUnassigned', 'Show unassigned receivers', 'List receiver channels that aren’t in this week’s mic assignments under "Other wireless".', () => toggle('shure.showUnassigned')),
         F('shure.lowBatteryBars', 'Low battery warning at', 'The row gets a red outline at or below this many bars.', () => textInput('shure.lowBatteryBars', { type: 'number', min: 0, max: 5, unit: 'bars' })),
@@ -629,6 +630,26 @@
     { id: 'pages', title: 'Pages', intro: 'Each TV opens one page. Choose what each page shows.', render: renderPages },
     { id: 'security', title: 'Password & backups', intro: 'Every save keeps a copy of the previous settings. Restore one if something goes wrong.', render: renderSecurity },
   ];
+  // Shure receivers: whether each one answers, checked when the section is shown (and by its Test button)
+  const shureStat = {};
+  function paintShure(host, only) {
+    const c = shureStat[host];
+    (only ? [only] : document.querySelectorAll('.rx-stat')).forEach(el => {
+      if (el.getAttribute('data-host') !== host) return;
+      el.className = 'rx-stat ' + (!c ? '' : c.state);
+      el.textContent = !c ? '' : c.state === 'checking' ? 'Checking…' : c.state === 'ok' ? '● Reachable' + (c.model ? ' · ' + c.model : '') : '● Not reachable';
+      el.title = c && c.msg || '';
+    });
+  }
+  function checkShure(host, show) {
+    if (!host) return;
+    if (shureStat[host] && shureStat[host].state === 'checking') return;
+    shureStat[host] = { state: 'checking', at: Date.now() }; paintShure(host);
+    const hard = new Promise(res => setTimeout(() => res({ ok: false, message: 'The dashboard didn’t answer within 8 seconds' }), 8000));
+    Promise.race([api('test', { what: 'shure', config: { host, port: get('shure.port') } }), hard]).catch(e => ({ ok: false, message: e.message }))
+      .then(t => { shureStat[host] = { state: t.ok ? 'ok' : 'bad', model: t.model || '', msg: t.message, at: Date.now() }; paintShure(host); if (show) alert(t.message); });
+  }
+
   // For error messages: setting path -> its label (filled as fields are shown)
   const FIELD_LABELS = { port: 'Web port', 'propresenter.port': 'ProPresenter port', 'pco.holdHours': 'Keep showing a plan for',
     'shure.receivers': 'Receivers', 'spl.boxes': 'Level boxes', 'spl.inputs': 'Audio inputs', 'prodcom.port': 'ProdCom port' };

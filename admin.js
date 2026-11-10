@@ -362,16 +362,22 @@ module.exports = function createAdmin(ctx) {
         return { ok: true, message: `Connected. Channels: ${(j.data || []).map(x => x.name).join(', ') || 'none'}` };
       }
       if (what === 'shure') {
-        const model = await new Promise((resolve, reject) => {
+        // A hard 4-second limit: a receiver that keeps sending updates must not keep the test waiting
+        const r = await new Promise(resolve => {
           const s = net.createConnection({ host: c.host, port: c.port || 2202 });
-          let buf = '';
-          const done = (e, v) => { s.destroy(); e ? reject(e) : resolve(v); };
-          s.setTimeout(3000, () => done(new Error('no answer within 3 seconds')));
-          s.on('connect', () => s.write('< GET MODEL >'));
-          s.on('data', d => { buf += d; const m = buf.match(/REP\s+MODEL\s+\{?([^}>]*)/); if (m) done(null, m[1].trim()); });
-          s.on('error', e => done(e));
+          let buf = '', connected = false, finished = false;
+          const done = v => { if (finished) return; finished = true; clearTimeout(t); s.destroy(); resolve(v); };
+          const t = setTimeout(() => done(connected
+            ? (/REP\s/.test(buf) ? { ok: true, model: '' } : { ok: false, message: `${c.host} took the connection but didn’t answer. Is it a Shure QLXD or SLXD receiver?` })
+            : { ok: false, message: `No answer from ${c.host} within 4 seconds. Check the IP address and that this computer is on the same network.` }), 4000);
+          s.on('connect', () => { connected = true; s.write('< GET MODEL >'); });
+          s.on('data', d => { buf = (buf + d).slice(-4000); const m = buf.match(/REP\s+MODEL\s+\{?([^}>]*)/); if (m) done({ ok: true, model: m[1].trim() }); });
+          s.on('error', e => done({ ok: false, message: e.code === 'ECONNREFUSED' ? `${c.host} refused the connection on port ${c.port || 2202}. Is it a Shure receiver?`
+            : e.code === 'EHOSTUNREACH' || e.code === 'ENETUNREACH' ? `Can’t reach ${c.host} from this computer.` : e.code === 'ENOTFOUND' ? `“${c.host}” isn’t a known address.` : e.message }));
         });
-        return { ok: true, message: `Connected to ${model || 'a Shure receiver'}` };
+        if (!r.ok) return r;
+        const chans = (ctx.shureChannels() || []).filter(x => String(x.id).startsWith(c.host + ':')).map(x => x.name);
+        return { ok: true, model: r.model, message: `Reachable${r.model ? ': ' + r.model : ''}${chans.length ? '. Channels: ' + chans.join(', ') : ''}` };
       }
       if (what === 'audio') {
         const r = await ctx.probeAudio(c.device, 3);
