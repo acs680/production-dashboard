@@ -805,7 +805,9 @@ async function refreshPCO() {
           const m = line.match(/^\s*(.+?)\s*[:=]\s*(.+?)\s*$/) ||
                     line.match(/^\s*(.+?)\s+[-–—]\s+(.+?)\s*$/) ||
                     line.match(/^\s*(.+?)\s*[-–—]\s*(.+?)\s*$/);
-          if (m) mics.push({ label: m[1], name: m[2] });
+          const open = !m && line.match(/^\s*(.+?)\s*[:=\-–—]+\s*$/);   // "Mic 2 -": the mic, with no one on it yet
+          if (m) mics.push({ label: m[1], name: m[2].trim() });
+          else if (open) mics.push({ label: open[1], name: '' });
           else if (line.trim()) mics.push({ label: '', name: line.trim() });
         }
       }

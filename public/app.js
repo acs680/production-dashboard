@@ -367,9 +367,11 @@
 
     if (!mics.length) html += '<div class="empty-note">' + (pco ? 'No mic assignments in this plan' : '') + '</div>';
     html += mics.map(function (m) {
-      var c = shureFor(m.label, used);
+      var label = m.label, name = m.name, c = shureFor(label, used);
+      // A line with just a mic's name ("Mic 2"): it's that receiver, with no one on it yet
+      if (!c && !label && (c = shureFor(name, used))) { label = name; name = ''; }
       if (c) used[c.id] = true;
-      return micRow(m.label, m.name, c);
+      return micRow(label, name, c, false, !name);
     }).join('');
 
     var rest = chans.filter(function (c) { return !used[c.id]; });
@@ -403,8 +405,9 @@
     var h = Math.floor(min / 60), m = min % 60;
     return h ? h + 'h ' + pad(m) + 'm' : m + 'm';
   }
-  function micRow(label, name, c, unassigned) {
-    var cls = 'mic' + (unassigned ? ' unassigned' : ''), meters = '';
+  function micRow(label, name, c, unassigned, noName) {
+    var cls = 'mic' + (unassigned ? ' unassigned' : '') + (noName ? ' noname' : ''), meters = '';
+    if (noName) name = 'No one assigned';
     if (c) {
       if (!c.online) meters = '<span class="txoff">NO RX</span>';
       else if (!c.txOn) { meters = '<span class="txoff">OFF</span>'; cls += ' off'; }
