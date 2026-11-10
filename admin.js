@@ -155,6 +155,9 @@ module.exports = function createAdmin(ctx) {
     num(['propresenter', 'port'], 1, 65535); num(['propresenter', 'pollMs'], 100, 10000); num(['propresenter', 'warnSeconds'], 0, 3600);
     num(['pco', 'holdHours'], 0, 48, false); num(['pco', 'refreshSeconds'], 10, 3600); num(['pco', 'liveRefreshSeconds'], 2, 600);
     num(['pco', 'planPollMinutes'], 1, 1440); num(['pco', 'manualPlanHours'], 0.25, 48, false);
+    const lg = get(c, ['logo', 'data']);
+    if (lg && !/^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(lg)) errs.push({ path: 'logo', message: 'must be a PNG, JPEG, GIF, WebP or SVG picture' });
+    else if (lg && lg.length > 900e3) errs.push({ path: 'logo', message: 'is too big (keep it under about 600 KB)' });
     num(['shure', 'port'], 1, 65535); num(['shure', 'pollSeconds'], 1, 600); num(['shure', 'lowBatteryBars'], 0, 5);
     num(['prodcom', 'port'], 1, 65535); num(['prodcom', 'dashboardLines'], 1, 30); num(['prodcom', 'productionLines'], 1, 500);
     num(['spl', 'channel'], 1, 128); num(['spl', 'calibration'], -50, 200, false); num(['spl', 'warnMargin'], 0, 30, false);

@@ -166,3 +166,7 @@ input.bad { border-color: var(--bad); }
 .rx-extra { display: inline-flex; align-items: center; gap: 0.6rem; }
 .rx-stat { font-size: 0.85em; color: var(--muted); white-space: nowrap; }
 .rx-stat.ok { color: var(--ok); } .rx-stat.bad { color: var(--bad); }
+
+.logo-field { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
+.logo-preview { background: #000; border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem; }
+.logo-preview img { display: block; height: 4rem; max-width: 100%; object-fit: contain; }

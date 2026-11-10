@@ -405,6 +405,8 @@
     { id: 'general', title: 'General', intro: 'Basic settings for the whole dashboard.', render: () => [
       card('Dashboard',  null,
         F('title', 'Dashboard name', 'Shown at the top of every page, e.g. "Grace Church - Worship Dashboard".', () => textInput('title')),
+        F('logo', 'Logo', 'Shown to the left of the dashboard name on every page. PNG (a transparent background looks best), JPEG, WebP or SVG. Big pictures are made smaller when you choose them.', () => logoField()),
+        F('logo.size', 'Logo size', null, () => seg([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], get('logo.size') || 'medium', v => { set('logo.size', v); render(); }), { showIf: () => !!get('logo.data') }),
         F('showServiceCountdown', 'Built-in service countdown', 'The "Service · 9:00" clock worked out from the Planning Center service time. Turn off to hide it on every page.', () => toggle('showServiceCountdown')),
         F('port', 'Web port', 'TVs open http://<this computer>:<port>. If you change it, change every TV’s address too.', () => textInput('port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
       card('Service analytics', 'Recorded automatically while Planning Center Services Live runs: how long each item ran against its planned length, and the SPL meter’s average, loudest and peak levels during each item and the whole service.',
@@ -630,6 +632,51 @@
     { id: 'pages', title: 'Pages', intro: 'Each TV opens one page. Choose what each page shows.', render: renderPages },
     { id: 'security', title: 'Password & backups', intro: 'Every save keeps a copy of the previous settings. Restore one if something goes wrong.', render: renderSecurity },
   ];
+  // Logo: read the picture in the browser, shrink big ones (keeping transparency), keep it in the settings
+  function logoField() {
+    const cur = get('logo.data') || '';
+    const msg = h('div', { class: 'test-out hidden' });
+    const say = (t, bad) => { msg.textContent = t; msg.className = 'test-out ' + (bad ? 'bad' : 'ok'); };
+    const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.png,.jpg,.jpeg,.gif,.webp,.svg', class: 'hidden', onchange: e => {
+      const f = e.target.files && e.target.files[0]; e.target.value = '';
+      if (!f) return;
+      if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(f.type)) return say('Choose a PNG, JPEG, GIF, WebP or SVG picture.', true);
+      const rd = new FileReader();
+      rd.onerror = () => say('Couldn’t read that file.', true);
+      rd.onload = () => {
+        const url = rd.result;
+        if (f.type === 'image/svg+xml') {
+          if (url.length > 900e3) return say('That SVG is too big (keep it under about 600 KB).', true);
+          set('logo.data', url); return render();
+        }
+        const img = new Image();
+        img.onerror = () => say('That file isn’t a picture this browser can read.', true);
+        img.onload = () => {
+          // Big enough for a 4K screen's header, small enough to keep the settings quick
+          const k = Math.min(1, 400 / img.naturalHeight, 1600 / img.naturalWidth);
+          let out = url;
+          if (k < 1 || url.length > 900e3) {
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+            const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+            out = c.toDataURL('image/png');
+            if (out.length > 900e3) out = c.toDataURL('image/webp', 0.9);
+          }
+          if (out.length > 900e3) return say('That picture is too big even after shrinking it. Try a smaller PNG.', true);
+          set('logo.data', out); if (!get('logo.size')) set('logo.size', 'medium'); render();
+        };
+        img.src = url;
+      };
+      rd.readAsDataURL(f);
+    } });
+    return h('div', { class: 'logo-field' },
+      cur ? h('div', { class: 'logo-preview' }, h('img', { src: cur, alt: 'Logo' })) : h('div', { class: 'muted' }, 'No logo yet.'),
+      h('div', { class: 'inline' },
+        h('button', { type: 'button', class: 'btn small', onclick: () => input.click() }, cur ? 'Change…' : 'Choose a picture…'),
+        cur ? h('button', { type: 'button', class: 'btn small', onclick: () => { set('logo.data', ''); render(); } }, 'Remove') : null),
+      input, msg);
+  }
+
   // Shure receivers: whether each one answers, checked when the section is shown (and by its Test button)
   const shureStat = {};
   function paintShure(host, only) {
@@ -1289,7 +1336,7 @@
 
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
-    const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+    const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'logo', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
                   shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], intercom: ['intercom', 'https.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }

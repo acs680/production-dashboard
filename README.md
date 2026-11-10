@@ -29,6 +29,9 @@ filled from your real Planning Center, ProPresenter, ProdCom and audio devices.
   the page again.
 - **Save & apply** writes `config.json` and restarts the dashboard in about a second. The TVs update by themselves.
 - **Test connection** buttons check ProPresenter, Planning Center, ProdCom, each Shure receiver and ffmpeg.
+- **Logo:** under **General**, choose a picture (PNG with a transparent background looks best; JPEG, WebP
+  and SVG work too). It shows to the left of the dashboard name on every page, in a small, medium or
+  large size. Big pictures are shrunk when you choose them. Other campuses get it with the rest of the settings.
 - **SPL calibration:** type what your reference meter reads and click Set.
 - **Backups:** every save keeps the previous settings (the 30 most recent) in `config-backups/`.
   Restore any of them under **Password & backups**.

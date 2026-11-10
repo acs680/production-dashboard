@@ -1048,6 +1048,11 @@
     var parts = [cfg.campus && cfg.campus.name, V().title].filter(Boolean);
     var ttl = parts.length ? cfg.title + ' \u2014 ' + parts.join(' \u00b7 ') : cfg.title;
     $('title').textContent = ttl;
+    var lg = $('logo');
+    if (lg) {
+      if (cfg.logo && lg.getAttribute('src') !== cfg.logo) lg.setAttribute('src', cfg.logo);
+      lg.className = 'logo' + (cfg.logoSize === 'small' || cfg.logoSize === 'large' ? ' ' + cfg.logoSize : '') + (cfg.logo ? '' : ' hidden');
+    }
     document.title = ttl;
     var p = pco && pco.plan;
     var ptxt = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';

@@ -48,6 +48,7 @@ if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
 const defaults = {
   port: 8080,
   title: 'Worship Dashboard',
+  logo: { data: '', size: 'medium' },   // picture shown left of the title on every page (Settings → General)
   showServiceCountdown: true,
   // Keyword alerts: flash a colored border when a keyword is in the NOW or NEXT item's notes.
   // Each: { name, keywords: [..], when: "now" | "next" | "both", color, categories: [] (= all item note categories) }
@@ -2125,6 +2126,11 @@ if (LINK) {
   });
 }
 
+// The logo's address changes with the picture, so screens never show an old one from their cache
+function logoUrl() {
+  const d = cfg.logo && cfg.logo.data;
+  return d ? '/logo?v=' + require('crypto').createHash('sha1').update(d).digest('hex').slice(0, 12) : null;
+}
 const server = http.createServer(async (req, res) => {
   // (requestTimeout is turned off below: campus audio uploads are requests that last as long as the service)
   const url = new URL(req.url, 'http://x');
@@ -2148,9 +2154,16 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => clients.delete(res));
     return;
   }
+  if (url.pathname === '/logo') {
+    const m = String((cfg.logo && cfg.logo.data) || '').match(/^data:(image\/(?:png|jpeg|gif|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff',
+                         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+    return res.end(Buffer.from(m[2], 'base64'));
+  }
   if (url.pathname === '/api/config') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ title: cfg.title, warnSeconds: pp.warnSeconds,
+    return res.end(JSON.stringify({ title: cfg.title, warnSeconds: pp.warnSeconds, logo: logoUrl(), logoSize: (cfg.logo && cfg.logo.size) || 'medium',
       showServiceCountdown: cfg.showServiceCountdown, showMics: cfg.mics.source !== 'none',
       shureMap: shureCfg.map || {}, shureShowUnassigned: shureCfg.showUnassigned !== false,
       lowBatteryBars: shureCfg.lowBatteryBars,
