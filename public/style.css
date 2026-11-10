@@ -467,6 +467,10 @@ body.ctl-drawer-open .page-btns { display: none; }
 .tx-who { color: var(--muted); font-weight: 700; }
 
 /* Custom page layouts: columns of stacked panels; Comms and Controls docked as panels */
+/* Custom layout rows: each its own band of columns. A column never gets narrower than --col-min (it scales
+   with the screen, so a layout that fits a TV fits any wide screen); on a small screen the row scrolls sideways. */
+:root { --col-min: max(13rem, 220px); }
+.lay-row { display: grid; gap: 1rem; min-height: 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .col-stack { display: flex; flex-direction: column; gap: 1rem; min-height: 0; min-width: 0; }
 .col-stack > .panel { flex: 1 1 0; }
 .col-stack > #camPanel { flex: 0 1 auto; max-height: 55%; }

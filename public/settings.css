@@ -142,7 +142,7 @@ input.bad { border-color: var(--bad); }
 .checks { display: flex; flex-wrap: wrap; gap: 0.15rem 0.7rem; font-size: 0.92em; }
 .checks label { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; cursor: pointer; }
 /* Wide editors (alerts, SPL boxes): label on top, editor across the whole card */
-.row.wide { grid-template-columns: 1fr; }
+.row.wide { grid-template-columns: minmax(0, 1fr); }
 .campus-pick { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; border-color: var(--accent); }
 .campus-pick .help { flex-basis: 100%; color: var(--muted); font-size: 0.88em; }
 
@@ -170,3 +170,7 @@ input.bad { border-color: var(--bad); }
 .logo-field { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
 .logo-preview { background: #000; border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem; }
 .logo-preview img { display: block; height: 4rem; max-width: 100%; object-fit: contain; }
+
+.lay-rowbox { display: flex; flex-direction: column; gap: 0.5rem; border: 1px dashed var(--line); border-radius: 10px; padding: 0.6rem; min-width: 0; }
+.lay-row-head { display: flex; align-items: center; gap: 1rem; }
+.lay-row-head .icon.del { margin-left: auto; }

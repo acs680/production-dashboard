@@ -1292,8 +1292,9 @@ const VIEW_BASE = {
   mainFeed: false, mainTimers: [], mainNowNext: true, mainProdcomChannels: [],
   mainDelayControls: false,     // +/– buttons on the strip to nudge this campus's delay live (needs a mouse)
   // Custom layout: [] = automatic (as before), or columns left to right, each { panels: [...stacked top to
-  // bottom], width } with panels from order, notes, team, mics, transcript, chat, comms, controls
-  layout: [],
+  // bottom], width, row } with panels from order, notes, team, mics, transcript, chat, comms, controls.
+  // row (1-3, default 1) puts the column in a second or third row; layoutRows gives each row's relative height.
+  layout: [], layoutRows: [1, 1, 1],
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
   orderScroll: 'bounce', teamScroll: 'bounce', notesScroll: 'bounce',   // the team and plan notes boxes too        // when Services Live isn't running: "bounce" (down and back), "loop" (continuous), "manual" (by hand)
@@ -1341,7 +1342,9 @@ const VIEWS = {};
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];
     v.layout = (Array.isArray(v.layout) ? v.layout : []).map(c => ({
       panels: [...new Set((Array.isArray(c && c.panels) ? c.panels : []).map(String).filter(p => PANELS.includes(p)))],
-      width: Math.max(0.2, Math.min(6, Number(c && c.width) || 1)) })).filter(c => c.panels.length);
+      width: Math.max(0.2, Math.min(6, Number(c && c.width) || 1)),
+      row: Math.max(1, Math.min(3, parseInt(c && c.row, 10) || 1)) })).filter(c => c.panels.length);
+    v.layoutRows = [0, 1, 2].map(i => Math.max(0.2, Math.min(6, Number((Array.isArray(v.layoutRows) ? v.layoutRows : [])[i]) || 1)));
     if (!['strip', 'panel'].includes(v.chat)) v.chat = false;
     VIEWS[name.toLowerCase()] = v;
   }

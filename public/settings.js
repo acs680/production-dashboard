@@ -1005,7 +1005,7 @@
         F(viewPath('mainNowNext'), 'NOW / NEXT', 'The main campus’s current and next item in Services Live.', () => toggle(viewPath('mainNowNext')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainDelayControls'), 'Delay buttons', 'Adds −30s / −5s / +5s / +30s buttons to the strip so the producer can line the main campus’s clocks up with the video they’re playing. Needs a mouse on that screen. The change applies to the whole campus and stays until reset.', () => toggle(viewPath('mainDelayControls')), { showIf: () => !!v.mainFeed }),
         F(viewPath('mainProdcomChannels'), 'Transcript', 'The latest line from these transcript channels at the main campus (e.g. the director).', () => tags(viewPath('mainProdcomChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: opts.prodcomChannels, suggestLabel: 'From ProdCom:' }), { showIf: () => !!v.mainFeed })) : null,
-      card('Layout', 'Automatic: the columns this page has always had. Custom: choose the columns left to right (← → to reorder), the panels in each one top to bottom (↑ ↓ to change the stacking order) and how wide each is. Comms and Controls put in a column are always open there instead of being buttons. Clocks, the main campus strip, the SPL meter and any transcript or chat strip along the bottom keep their own settings.',
+      card('Layout', 'Automatic: the columns this page has always had. Custom: choose the columns left to right (← → to reorder), the panels in each one top to bottom (↑ ↓ to change the stacking order) and how wide each is. Add a row to put more columns underneath, e.g. Comms and Controls along the bottom. Comms and Controls put in a column are always open there instead of being buttons. Clocks, the main campus strip, the SPL meter and any transcript or chat strip along the bottom keep their own settings.',
         F(viewPath('layout'), 'Columns', null, () => {
           const cur = Array.isArray(v.layout) ? v.layout : [];
           const custom = cur.length > 0 || tagsUi['layout:' + page] === 'custom';
@@ -1027,17 +1027,22 @@
           if (!custom) return box;
           const PANEL_OPTS = [['order', 'Order of service'], ['notes', 'Plan notes'], ['team', 'Team'], ['mics', 'Mics'], ['transcript', 'Transcript'], ['chat', 'Chat'], ['comms', 'Comms'], ['controls', 'Controls']];
           const nameOf = p => (PANEL_OPTS.find(o => o[0] === p) || [p, p])[1];
-          const list = clone(cur).map(c => ({ panels: (c.panels || []).slice(), width: c.width }));
-          const save = rr => { set(viewPath('layout'), list.map(c => ({ panels: c.panels, width: c.width }))); if (rr) render(); };
+          const list = clone(cur).map(c => ({ panels: (c.panels || []).slice(), width: c.width, row: Math.max(1, Math.min(3, parseInt(c.row, 10) || 1)) }));
+          const heights = [0, 1, 2].map(i => Number((v.layoutRows || [])[i]) || 1);
+          const save = rr => { set(viewPath('layout'), list.map(c => ({ panels: c.panels, width: c.width, row: c.row }))); if (rr) render(); };
           const used = new Set(list.flatMap(c => c.panels));
+          const rowKey = 'layrows:' + page;
+          const nRows = Math.min(3, Math.max(1, tagsUi[rowKey] || 1, ...list.map(c => c.row)));
+          const inRow = r => list.map((c, i) => [c, i]).filter(([c]) => c.row === r);
+          // Swap a column with the next / previous one in the same row
+          const shift = (r, k, d) => { const cols = inRow(r), a = cols[k], b = cols[k + d]; if (!a || !b) return; [list[a[1]], list[b[1]]] = [list[b[1]], list[a[1]]]; save(true); };
           const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
-          // One box per column, left to right; inside it, its panels top to bottom
-          box.append(h('div', { class: 'lay-cols' }, list.map((c, ci) => h('div', { class: 'lay-col' },
-            h('div', { class: 'lay-col-head' }, h('b', null, `Column ${ci + 1}`),
+          const colBox = (c, k, r, count) => h('div', { class: 'lay-col' },
+            h('div', { class: 'lay-col-head' }, h('b', null, `Column ${k + 1}`),
               h('span', { class: 'lay-acts' },
-                ci > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move this column left', onclick: () => { move(list, ci, -1); save(true); } }, '←') : null,
-                ci < list.length - 1 ? h('button', { type: 'button', class: 'icon', title: 'Move this column right', onclick: () => { move(list, ci, 1); save(true); } }, '→') : null,
-                h('button', { type: 'button', class: 'icon del', title: 'Remove this column', onclick: () => { list.splice(ci, 1); save(true); } }, '✕'))),
+                k > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move this column left', onclick: () => shift(r, k, -1) }, '←') : null,
+                k < count - 1 ? h('button', { type: 'button', class: 'icon', title: 'Move this column right', onclick: () => shift(r, k, 1) }, '→') : null,
+                h('button', { type: 'button', class: 'icon del', title: 'Remove this column', onclick: () => { list.splice(list.indexOf(c), 1); save(true); } }, '✕'))),
             h('div', { class: 'lay-panels' }, c.panels.length ? c.panels.map((p, pi) => h('div', { class: 'lay-panel' },
               h('span', null, nameOf(p)),
               h('span', { class: 'lay-acts' },
@@ -1051,8 +1056,26 @@
                 h('option', { value: '' }, '+ Add a panel…'), left.map(o => h('option', { value: o[0] }, o[1]))) : null;
             })(),
             h('label', { class: 'lay-width' }, 'Width ', h('input', { type: 'number', min: 0.2, max: 6, step: 0.1, value: c.width == null ? 1 : c.width,
-              oninput: e => { c.width = e.target.value === '' ? 1 : Number(e.target.value); save(false); } }))))));
-          if (list.length < 6) box.append(h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { list.push({ panels: [], width: 1 }); save(true); } }, '+ Add column')));
+              oninput: e => { c.width = e.target.value === '' ? 1 : Number(e.target.value); save(false); } })),
+            nRows > 1 ? h('label', { class: 'lay-width' }, 'Row ', h('select', { onchange: e => { c.row = Number(e.target.value); save(true); } },
+              Array.from({ length: nRows }, (_, i) => h('option', { value: i + 1, selected: c.row === i + 1 }, String(i + 1))))) : null);
+          // One box per row, top to bottom; in each, its columns left to right
+          for (let r = 1; r <= nRows; r++) {
+            const cols = inRow(r);
+            box.append(h('div', { class: 'lay-rowbox' },
+              h('div', { class: 'lay-row-head' }, h('b', null, nRows > 1 ? `Row ${r}` : 'Columns'),
+                nRows > 1 ? h('label', { class: 'lay-width' }, 'Height ', h('input', { type: 'number', min: 0.2, max: 6, step: 0.1, value: heights[r - 1],
+                  oninput: e => { heights[r - 1] = e.target.value === '' ? 1 : Number(e.target.value); set(viewPath('layoutRows'), heights.slice()); } })) : null,
+                nRows > 1 ? h('button', { type: 'button', class: 'icon del', title: 'Remove this row and its columns', onclick: () => {
+                  if (cols.length && !confirm(`Remove row ${r} and its ${cols.length} column${cols.length === 1 ? '' : 's'}?`)) return;
+                  for (let i = list.length - 1; i >= 0; i--) { if (list[i].row === r) list.splice(i, 1); else if (list[i].row > r) list[i].row--; }
+                  heights.splice(r - 1, 1); heights.push(1); set(viewPath('layoutRows'), heights.slice());
+                  tagsUi[rowKey] = nRows - 1; save(true);
+                } }, '✕') : null),
+              h('div', { class: 'lay-cols' }, cols.length ? cols.map(([c], k) => colBox(c, k, r, cols.length)) : h('div', { class: 'empty-hint' }, 'No columns in this row yet.')),
+              list.length < 9 ? h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { list.push({ panels: [], width: 1, row: r }); save(true); } }, '+ Add column')) : null));
+          }
+          if (nRows < 3) box.append(h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { tagsUi[rowKey] = nRows + 1; list.push({ panels: [], width: 1, row: nRows + 1 }); save(true); } }, '+ Add row')));
           const hints = [];
           const has = p => used.has(p);
           if (has('comms') && !v.commsStation) hints.push('Comms needs an intercom station (below).');
@@ -1060,7 +1083,7 @@
           if (has('transcript') && !get('prodcom.enabled') && !get('comms.enabled')) hints.push('The transcript is turned off under Comms transcript.');
           if (has('chat') && !get('chat.enabled')) hints.push('Crew chat is turned off under Crew chat.');
           if (hints.length) box.append(h('div', { class: 'empty-hint' }, hints.join(' ')));
-          box.append(h('div', { class: 'help' }, 'Width is relative: a column with 2 is twice as wide as one with 1. Panels that have nothing to show (e.g. no plan notes) step aside for the others.'));
+          box.append(h('div', { class: 'help' }, 'Width and height are relative: a column with 2 is twice as wide as one with 1, and a row with 2 twice as tall. Panels that have nothing to show (e.g. no plan notes) step aside for the others. On a screen too narrow for a row’s columns, that row scrolls left and right.'));
           return box;
         }, { wide: true })),
       card('Comms', get('intercom.enabled') ? 'This page’s intercom: a Comms button that opens it as a station (best on a screen with a mouse or touch and a headset), or listening in the background with nothing on screen.' : 'Turn on the intercom under Intercom first.',

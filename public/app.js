@@ -529,32 +529,45 @@
       if (n === 'controls') return !!cfg.controlsEnabled && !!v.controls;
       return !!PANEL_SEL[n];
     };
-    var used = [];
+    // Rows top to bottom (each column says which row it's in), each with its own columns left to right
+    var heights = v.layoutRows || [1, 1, 1], byRow = {};
     for (var i = 0; i < cols.length; i++) {
       var ps = (cols[i].panels || []).filter(show);
-      if (ps.length) used.push({ width: Number(cols[i].width) || 1, panels: ps });
+      var r = Math.max(1, Math.min(3, parseInt(cols[i].row, 10) || 1));
+      if (ps.length) (byRow[r] = byRow[r] || []).push({ width: Number(cols[i].width) || 1, panels: ps });
     }
-    if (!used.length) used.push({ width: 1, panels: ['order'] });
-    var sig = 'custom|' + JSON.stringify(used) + '|' + mode + '|' + cmode + '|' + splVisible() + '|' + v.chatLines + '|' + cfg.prodcomDashboardLines;
+    var rows = [];
+    for (var rn = 1; rn <= 3; rn++) if (byRow[rn]) rows.push({ height: Number(heights[rn - 1]) || 1, cols: byRow[rn] });
+    if (!rows.length) rows.push({ height: 1, cols: [{ width: 1, panels: ['order'] }] });
+    var sig = 'custom|' + JSON.stringify(rows) + '|' + mode + '|' + cmode + '|' + splVisible() + '|' + v.chatLines + '|' + cfg.prodcomDashboardLines;
     if (sig === layoutSig) return;
     layoutSig = sig;
     var grid = document.querySelector('.grid');
-    // put every panel back in the grid, hidden, then build this page's columns
+    // put every panel back in the grid, hidden, then build this page's rows and columns
     var old = grid.querySelectorAll('.col-stack');
     for (var k = 0; k < old.length; k++) { while (old[k].firstChild) grid.appendChild(old[k].firstChild); old[k].parentNode.removeChild(old[k]); }
+    var oldRows = grid.querySelectorAll('.lay-row');
+    for (var q = 0; q < oldRows.length; q++) oldRows[q].parentNode.removeChild(oldRows[q]);
     for (var n in PANEL_SEL) { var el = document.querySelector(PANEL_SEL[n]); if (el) { toggleClass(el, 'hidden', true); el.style.gridColumn = ''; el.style.gridRow = ''; } }
     var strips = [];
     if (mode === 'strip') strips.push($('txPanel'));
     if (cmode === 'strip') strips.push($('chatPanel'));
-    grid.style.gridTemplateColumns = used.map(function (c) { return c.width + 'fr'; }).join(' ');
-    grid.style.gridTemplateRows = 'minmax(0, 1fr)' + strips.map(function () { return ' auto'; }).join('');
-    used.forEach(function (c, i) {
-      var st = document.createElement('div');
-      st.className = 'col-stack'; st.style.gridColumn = String(i + 1); st.style.gridRow = '1';
-      c.panels.forEach(function (p) { var el = document.querySelector(PANEL_SEL[p]); if (el) { toggleClass(el, 'hidden', false); st.appendChild(el); } });
-      grid.appendChild(st);
+    grid.style.gridTemplateColumns = 'minmax(0, 1fr)';
+    grid.style.gridTemplateRows = rows.map(function (r) { return 'minmax(0, ' + r.height + 'fr)'; }).join(' ') + strips.map(function () { return ' auto'; }).join('');
+    rows.forEach(function (r, ri) {
+      // A row whose columns don't fit (a small screen) scrolls left and right
+      var band = document.createElement('div');
+      band.className = 'lay-row'; band.style.gridColumn = '1'; band.style.gridRow = String(ri + 1);
+      band.style.gridTemplateColumns = r.cols.map(function (c) { return 'minmax(var(--col-min), ' + c.width + 'fr)'; }).join(' ');
+      r.cols.forEach(function (c, i) {
+        var st = document.createElement('div');
+        st.className = 'col-stack'; st.style.gridColumn = String(i + 1); st.style.gridRow = '1';
+        c.panels.forEach(function (p) { var el = document.querySelector(PANEL_SEL[p]); if (el) { toggleClass(el, 'hidden', false); st.appendChild(el); } });
+        band.appendChild(st);
+      });
+      grid.appendChild(band);
     });
-    strips.forEach(function (el, i) { el.style.gridColumn = '1 / -1'; el.style.gridRow = String(2 + i); toggleClass(el, 'hidden', false); });
+    strips.forEach(function (el, i) { el.style.gridColumn = '1 / -1'; el.style.gridRow = String(rows.length + 1 + i); toggleClass(el, 'hidden', false); });
     toggleClass($('camPanel'), 'alone', false);
     toggleClass(document.body, 'chat-strip', cmode === 'strip');
     toggleClass(document.body, 'chat-panel', cmode === 'panel');

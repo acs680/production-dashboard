@@ -205,6 +205,14 @@ page's intercom station and Controls button turned on.) Panels with nothing to s
 when the plan has none, step aside for the others. Clocks, the main campus strip, the SPL meter and a
 transcript or chat strip along the bottom keep their own settings.
 
+**Rows:** click **+ Add row** for up to three rows, each with its own columns, e.g. the order of service
+and team on top, with Mics, Comms and Controls along the bottom. Each row has a **Height** (relative, like
+width), and each column a **Row** choice to move it between rows. In `config.json`, a column's `"row"`
+(1-3) picks its row and the page's `"layoutRows"` (e.g. `[1, 0.6]`) sets the heights.
+
+**Small screens:** a column never gets narrower than about 220 pixels. When a row's columns don't fit
+(a phone or small laptop), that row scrolls left and right. On a TV, the columns fit as before.
+
 ## 4a-1b. Controls (ProPresenter and Services Live)
 
 Pages can have a **Controls** button (bottom right) that opens controls in a side drawer:
