@@ -507,3 +507,39 @@ body.ctl-drawer-open .page-btns { display: none; }
 .pp .pp-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0.3rem 0 0.6rem; }
 .pp .pp-msg { min-height: 1.2em; color: #ffb3b3; }
 .pp .pp-note { color: var(--warn); margin: 0.2rem 0 0.6rem; }
+
+/* Pop out (the ↗ button on the Controls): a window with only the controls */
+.ctl-pop { margin-left: auto; margin-right: 0.6rem; font: inherit; font-size: 0.8rem !important; font-weight: 700; letter-spacing: 0.04em; text-transform: none;
+  color: var(--muted); background: var(--panel-2); border: 1px solid var(--line) !important; border-radius: 0.4rem; padding: 0.25rem 0.6rem; cursor: pointer; }
+.ctl-pop:hover { color: var(--text); }
+.panel.ctl-docked h2 .ctl-pop { margin-right: 0; }
+html.popout body > .top, html.popout #timers, html.popout #mainRow, html.popout #splRow, html.popout body > .status, html.popout .page-btns { display: none !important; }
+html.popout body { padding: 0.6rem; }
+html.popout { font-size: clamp(12px, 2.6vw, 22px); }
+
+/* Mobile friendly (Settings → Pages): phones and small screens get one column that scrolls like a web page */
+html.mobile { font-size: 14px; }
+html.mobile, html.mobile body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+html.mobile body { padding: 0.8rem 0.8rem 4.5rem; gap: 0.8rem; }
+html.mobile .top { flex-wrap: wrap; gap: 0.6rem 1rem; }
+html.mobile .brand { max-width: none; flex: 1 1 60%; }
+html.mobile .title { font-size: 1.6rem; }
+html.mobile .sub { font-size: 1rem; }
+html.mobile .clock { font-size: 2.4rem; }
+html.mobile .stage-msg { order: 3; flex: 1 1 100%; font-size: 1.4rem; }
+html.mobile .plan-times { flex-wrap: wrap; }
+html.mobile .timers { flex-wrap: wrap; }
+html.mobile .timer { flex: 1 1 40%; min-width: 0; }
+html.mobile .grid, html.mobile .lay-row { display: flex !important; flex-direction: column; gap: 0.8rem; flex: none; overflow: visible; }
+html.mobile .col-stack { display: flex; flex-direction: column; gap: 0.8rem; }
+html.mobile .grid .panel, html.mobile .col-stack > .panel, html.mobile .col-stack > #camPanel { flex: none; max-height: none; min-height: 0; }
+html.mobile .panel .scroll { flex: none; overflow: visible; }
+html.mobile #txWrap, html.mobile #chatWrap { max-height: 60vh; overflow-y: auto; }
+html.mobile .panel.ctl-docked, html.mobile .panel.ic-docked { min-height: 60vh; }
+html.mobile .spl-row { flex-wrap: wrap; }
+html.mobile .main-row { flex-wrap: wrap; }
+html.mobile .ctl-drawer { width: 100vw; max-width: 100vw; }
+html.mobile .timer { padding: 0.6rem 0.8rem 0.7rem; }
+html.mobile .timer .label { font-size: 0.85rem; }
+html.mobile .timer .value, html.mobile body.with-spl .timer .value { font-size: 2.6rem; }
+html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; }

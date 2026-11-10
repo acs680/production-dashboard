@@ -481,10 +481,32 @@
   var FALLBACK_VIEW = { title: '', showOrder: true, itemNotes: true, itemNoteCategories: [], showTeam: true, teams: [],
     planNoteCategories: [], showMics: true, transcript: false, transcriptChannels: [], spl: false, timers: [],
     showVideoCountdown: true, showServiceCountdown: true, showStageMessage: true, showPlanTimes: true };
+  // ?popout=controls: just this page's Controls, filling a window of their own (the ↗ button on the Controls)
+  var POPOUT = QS.popout === 'controls', popCache = { base: null, v: null };
   function V() {
     var name = (cfg.aliases && cfg.aliases[VIEW]) || VIEW;
-    return (cfg.views && (cfg.views[name] || cfg.views.worship)) || FALLBACK_VIEW;
+    var base = (cfg.views && (cfg.views[name] || cfg.views.worship)) || FALLBACK_VIEW;
+    if (!POPOUT) return base;
+    if (popCache.base !== base) {
+      var v = {}; for (var k in base) v[k] = base[k];
+      v.layout = [{ panels: ['controls'], width: 1, row: 1 }]; v.layoutRows = [1, 1, 1];
+      v.transcript = false; v.chat = false; v.spl = false; v.mainFeed = false; v.commsStation = ''; v.commsMode = '';
+      popCache = { base: base, v: v };
+    }
+    return popCache.v;
   }
+  if (POPOUT) document.documentElement.className += ' popout';
+
+  // Mobile friendly (Settings → Pages): on a screen narrower than 900 px, one column that scrolls like a web page
+  var mobileMq = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
+  function applyMobile() {
+    var on = QS.mobile === '1' || (QS.mobile !== '0' && !!(cfg.views && V().mobile) && !!(mobileMq && mobileMq.matches));
+    var was = / mobile( |$)/.test(' ' + document.documentElement.className + ' ');
+    if (on === was) return;
+    toggleClass(document.documentElement, 'mobile', on);
+    layoutSig = ''; applyLayout();
+  }
+  if (mobileMq) { if (mobileMq.addEventListener) mobileMq.addEventListener('change', applyMobile); else if (mobileMq.addListener) mobileMq.addListener(applyMobile); }
 
   function toggleClass(el, cls, on) {
     if (!el) return;
@@ -1066,7 +1088,7 @@
       if (cfg.logo && lg.getAttribute('src') !== cfg.logo) lg.setAttribute('src', cfg.logo);
       lg.className = 'logo' + (cfg.logoSize === 'small' || cfg.logoSize === 'large' ? ' ' + cfg.logoSize : '') + (cfg.logo ? '' : ' hidden');
     }
-    document.title = ttl;
+    document.title = POPOUT ? 'Controls \u00b7 ' + ttl : ttl;
     var p = pco && pco.plan;
     var ptxt = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
     // A plan picked by hand (click the plan name): say so, and until when
@@ -1165,7 +1187,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); emit('dash:config', { cfg: cfg, view: V() }); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyMobile(); applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); emit('dash:config', { cfg: cfg, view: V() }); };
   x.send();
 
   connect();
@@ -1179,7 +1201,7 @@
   applyLayout(); renderClock(); renderTimers(); renderItems();
 
   // The dashboard is a fixed, full-screen layout: undo any scroll the browser makes (e.g. when a chat box gets focus)
-  window.addEventListener('scroll', function () { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
+  window.addEventListener('scroll', function () { if (/ mobile( |$)/.test(' ' + document.documentElement.className + ' ')) return; if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
 
   // Mouse pointer: visible while it moves, hidden after 3 seconds without movement
   var idleTimer = null;

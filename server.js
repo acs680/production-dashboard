@@ -1295,6 +1295,7 @@ const VIEW_BASE = {
   // bottom], width, row } with panels from order, notes, team, mics, transcript, chat, comms, controls.
   // row (1-3, default 1) puts the column in a second or third row; layoutRows gives each row's relative height.
   layout: [], layoutRows: [1, 1, 1],
+  mobile: false,   // on screens narrower than 900 px: one column that scrolls like a web page
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
   orderScroll: 'bounce', teamScroll: 'bounce', notesScroll: 'bounce',   // the team and plan notes boxes too        // when Services Live isn't running: "bounce" (down and back), "loop" (continuous), "manual" (by hand)
@@ -1337,6 +1338,7 @@ const VIEWS = {};
     if (v.chat === true) v.chat = 'panel';
     v.chatCompose = v.chatCompose === true;
     v.controls = v.controls === true;
+    v.mobile = v.mobile === true;
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];

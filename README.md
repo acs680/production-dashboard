@@ -210,6 +210,11 @@ and team on top, with Mics, Comms and Controls along the bottom. Each row has a 
 width), and each column a **Row** choice to move it between rows. In `config.json`, a column's `"row"`
 (1-3) picks its row and the page's `"layoutRows"` (e.g. `[1, 0.6]`) sets the heights.
 
+**Mobile friendly:** turn on **Mobile friendly** in a page's Layout card. On a phone (any screen narrower
+than 900 pixels), that page becomes one column that scrolls up and down: the clocks two across, then each
+panel at its full length, in the layout's order. TVs and computers are unchanged. Add `?mobile=1` to an
+address to see it on any screen, or `?mobile=0` to turn it off for one screen.
+
 **Small screens:** a column never gets narrower than about 220 pixels. When a row's columns don't fit
 (a phone or small laptop), that row scrolls left and right. On a TV, the columns fit as before.
 
@@ -248,6 +253,11 @@ permission to control Live for the service type (in Planning Center, the same pe
 to run Live yourself). Tapping an item steps through the items one at a time until it's live,
 since Planning Center has no "jump to item". A campus that follows the main campus's Live can't
 control Live (switch it to its own plan first).
+
+**Pop out:** the **Pop out ↗** button on the Controls (in the drawer, or on a Controls column) opens the
+controls in a window of their own, to put on a second monitor or beside other windows. It's the same
+page with `?popout=controls` at the end, so it can also be bookmarked. If nothing opens, allow pop-ups for
+the dashboard's address in the browser.
 
 ## 4a-2. Keyword alerts
 Flash a colored border around the screen, with the alert's name in a banner at the top, when a keyword

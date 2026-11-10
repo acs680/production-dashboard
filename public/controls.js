@@ -287,6 +287,18 @@
     toggle(document.body, 'ctl-drawer-open', v);
     if (v) render();
   }
+  // Pop out: the same page with ?popout=controls, showing only the controls, in a window of its own
+  var POPPED = /[?&]popout=controls(&|$)/.test(location.search);
+  function popOut() {
+    var q = location.search.replace(/^\?/, '').split('&').filter(function (p) { return p && !/^(popout|mobile)=/.test(p); });
+    q.push('popout=controls');
+    var w = window.open(location.pathname + '?' + q.join('&'), 'dashControls' + location.pathname.replace(/\W/g, '_'), 'popup=yes,width=560,height=900');
+    if (!w) { toast('The browser blocked the new window. Allow pop-ups for this page and try again.', true); return; }
+    try { w.focus(); } catch (e) { /* fine */ }
+    if (!docked()) setOpen(false);
+  }
+  var pops = document.querySelectorAll('[data-popout]');
+  for (var pi = 0; pi < pops.length; pi++) { if (POPPED) pops[pi].className += ' hidden'; else pops[pi].onclick = popOut; }
   $('ctlOpen').onclick = function () { setOpen(!open); };
   $('ctlClose').onclick = function () { setOpen(false); };
 
