@@ -1,4 +1,5 @@
-/* Show a different plan for a while: click the plan name in the header. Asks for the Controls PIN every time, if one is set. */
+/* Show a different plan on this screen for a while: click the plan name in the header. Only this screen (and page)
+   changes; other screens, Services Live and the analytics keep the scheduled plan. Asks for the Controls PIN, if one is set. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -15,7 +16,7 @@
   function open() {
     close();
     box = document.createElement('div'); box.className = 'pp-back';
-    box.innerHTML = '<div class="pp" role="dialog" aria-label="Show a different plan"><header><span>Show a different plan</span><button type="button" data-close>✕</button></header><div class="pp-body">Loading…</div></div>';
+    box.innerHTML = '<div class="pp" role="dialog" aria-label="Show a different plan"><header><span>Show a different plan on this screen</span><button type="button" data-close>✕</button></header><div class="pp-body">Loading…</div></div>';
     document.body.appendChild(box);
     box.addEventListener('click', function (e) { if (e.target === box || e.target.closest('[data-close]')) close(); });
     var body = box.querySelector('.pp-body');
@@ -26,7 +27,9 @@
       var hours = [1, 2, 4, 8], def = j.defaultHours || 4;
       if (hours.indexOf(def) < 0) hours.push(def);
       var html = '';
-      if (j.manual) html += '<div class="pp-note">Picked by hand until ' + esc(new Date(j.manual.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + '.</div>' +
+      var mine = window.__dashPick ? window.__dashPick() : null, cur = mine ? mine.planId : j.current;
+      html += '<div class="pp-note">Only this screen changes. Other screens, Services Live and the service analytics stay on the scheduled plan.</div>';
+      if (mine) html += '<div class="pp-note">This screen shows a plan picked by hand until ' + esc(new Date(mine.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + '.</div>' +
         '<div class="pp-row"><button type="button" data-clear>Back to the scheduled plan now</button></div>';
       html += '<div class="pp-row"><span>Show the plan I pick for</span><select data-for>' + hours.sort(function (a, b) { return a - b; }).map(function (h) {
         return '<option value="' + h + '"' + (h === def ? ' selected' : '') + '>' + h + ' hour' + (h === 1 ? '' : 's') + '</option>'; }).join('') +
@@ -37,9 +40,9 @@
       j.plans.forEach(function (p) {
         if (p.serviceType !== last) { html += '<div class="pp-st">' + esc(p.serviceType || 'Service type ' + p.stId) + '</div>'; last = p.serviceType; }
         var d = p.sortDate ? new Date(p.sortDate) : null;
-        html += '<button type="button" class="pp-plan' + (String(p.planId) === String(j.current) ? ' cur' : '') + (p.past ? ' past' : '') + '" data-plan="' + esc(p.planId) + '" data-st="' + esc(p.stId) + '">' +
+        html += '<button type="button" class="pp-plan' + (String(p.planId) === String(cur) ? ' cur' : '') + (p.past ? ' past' : '') + '" data-plan="' + esc(p.planId) + '" data-st="' + esc(p.stId) + '">' +
           '<span>' + esc([p.dates, p.series, p.title].filter(Boolean).join(' · ') || 'Plan ' + p.planId) + '</span>' +
-          '<small>' + (String(p.planId) === String(j.current) ? 'showing now' : d ? esc(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '') + '</small></button>';
+          '<small>' + (String(p.planId) === String(cur) ? 'showing now' : String(p.planId) === String(j.current) ? 'scheduled' : d ? esc(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '') + '</small></button>';
       });
       if (!j.plans.length) html += '<div class="muted">No plans found in the watched service types.</div>';
       body.innerHTML = html;
@@ -49,7 +52,7 @@
         if (pin && !pin.value) { msg.textContent = 'Enter the Controls PIN first'; pin.focus(); return; }
         req.pin = pin ? pin.value : '';
         send(req, function (st, r) {
-          if (st === 200) { close(); return; }
+          if (st === 200) { if (window.__dashSetPick) window.__dashSetPick(req.clear ? null : r.pick); close(); return; }
           if (r.needPin && !body.querySelector('[data-pin]')) msg.insertAdjacentHTML('beforebegin', '<div class="pp-row"><span>Controls PIN</span><input type="password" inputmode="numeric" autocomplete="off" placeholder="Controls PIN" data-pin></div>');
           if (r.needPin) { var p2 = body.querySelector('[data-pin]'); p2.value = ''; p2.focus(); }
           msg.textContent = r.error || ('Error ' + st);

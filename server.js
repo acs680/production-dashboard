@@ -558,39 +558,22 @@ function choosePlan(cands, now, holdMs) {
   return (current || next || recent || { c: null }).c;
 }
 
-// ---- A plan picked by hand (click the plan name in a page's header): shown until a set time, then the
-// schedule takes over again. Kept in plan-override.json so it survives a restart.
-const overrideFile = path.join(ROOT, 'plan-override.json');
-let planOverride = null;   // { planId, stId, until, title }
-try { const o = JSON.parse(fs.readFileSync(overrideFile, 'utf8')); if (o && o.until > Date.now()) planOverride = o; } catch { /* none */ }
-let overrideTimer = null;
-function armOverrideTimer() {   // switch back right at the end time, not at the next refresh
-  clearTimeout(overrideTimer); overrideTimer = null;
-  if (!planOverride) return;
-  overrideTimer = setTimeout(() => { if (planOverride && Date.now() >= planOverride.until) refreshPCO().then(refreshLive).catch(() => {}); else armOverrideTimer(); },
-    Math.min(Math.max(0, planOverride.until - Date.now()) + 500, 2 ** 31 - 1));
-}
-function setOverride(o) {
-  planOverride = o;
-  try { if (o) fs.writeFileSync(overrideFile, JSON.stringify(o)); else fs.unlinkSync(overrideFile); } catch { /* fine */ }
-  armOverrideTimer();
-}
-armOverrideTimer();   // one kept from before a restart
-async function findPlan() {
-  if (planOverride && Date.now() >= planOverride.until) {
-    console.log(`Planning Center: "${planOverride.title}" was picked by hand until ${new Date(planOverride.until).toLocaleTimeString()}; back to the schedule`);
-    setOverride(null);
-  }
-  if (planOverride) {
-    try {
-      const j = await pcoGet(`/service_types/${planOverride.stId}/plans/${planOverride.planId}`);
-      return { ...j.data, stId: planOverride.stId, manualUntil: planOverride.until };
-    } catch (e) {
-      console.warn(`Planning Center: the plan picked by hand can't be loaded (${e.message}); back to the schedule`);
-      setOverride(null);
-    }
-  }
-  return findScheduledPlan();
+// ---- A plan picked by hand (click the plan name in a page's header) is for that screen and page only: the
+// page asks for that plan's details (/api/plans/view) and keeps its choice in the browser. The plan the
+// dashboard runs on (Live, alerts, analytics, the Controls) is always the scheduled one.
+// (Older versions switched every screen and kept that in plan-override.json; it's no longer used.)
+try { fs.unlinkSync(path.join(ROOT, 'plan-override.json')); console.log('Planning Center: removed the old all-screens plan override; picked plans are per screen now'); } catch { /* none */ }
+async function findPlan() { return findScheduledPlan(); }
+const viewCache = new Map();   // "stId/planId" -> { at, data }: a picked plan's details, shared by the screens showing it
+async function planView(stId, planId) {
+  const k = stId + '/' + planId, c = viewCache.get(k);
+  if (c && Date.now() - c.at < 60e3) return c.data;
+  const j = await pcoGet(`/service_types/${stId}/plans/${planId}`);
+  if (!(stId in serviceTypeNames)) { try { serviceTypeNames[stId] = (await pcoGet(`/service_types/${stId}`)).data.attributes.name || ''; } catch { serviceTypeNames[stId] = ''; } }
+  const data = await loadPlanData({ ...j.data, stId });
+  viewCache.set(k, { at: Date.now(), data });
+  for (const [key, v] of viewCache) if (Date.now() - v.at > 10 * 60e3) viewCache.delete(key);
+  return data;
 }
 // Plans someone can pick: recent and upcoming plans of every watched service type
 let pickCache = null, pickAt = 0;
@@ -614,10 +597,19 @@ async function pickablePlans() {
 async function handlePlanPick(req, res, url) {
   const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
   if (url.pathname === '/api/plans' && req.method === 'GET') {
-    try { json(200, { plans: await pickablePlans(), current: plan ? String(plan.id) : null, manual: planOverride, needPin: !!(cfg.controls && cfg.controls.pin), defaultHours: Number(pco.manualPlanHours) || 4 }); }
+    try { json(200, { plans: await pickablePlans(), current: plan ? String(plan.id) : null, needPin: !!(cfg.controls && cfg.controls.pin), defaultHours: Number(pco.manualPlanHours) || 4 }); }
     catch (e) { json(502, { error: e.message }); }
     return true;
   }
+  // A picked plan's details, for the screen showing it (read-only, like the list above)
+  if (url.pathname === '/api/plans/view' && req.method === 'GET') {
+    const stId = String(url.searchParams.get('st') || ''), planId = String(url.searchParams.get('plan') || '');
+    const ok = (await pickablePlans().catch(() => [])).some(x => String(x.planId) === planId && String(x.stId) === stId);
+    if (!ok) { json(404, { error: 'That plan isn’t in the watched service types' }); return true; }
+    try { json(200, await planView(stId, planId)); } catch (e) { json(502, { error: e.message }); }
+    return true;
+  }
+  // Picking a plan on a screen checks the Controls PIN (if one is set); the choice itself stays on that screen
   if (url.pathname !== '/api/plans/pick') return false;
   if (req.method !== 'POST' || req.headers['x-dashboard-control'] !== '1') { json(400, { error: 'Bad request' }); return true; }
   let b = ''; for await (const d of req) { b += d; if (b.length > 2000) break; }
@@ -628,18 +620,13 @@ async function handlePlanPick(req, res, url) {
     const ok = crypto.timingSafeEqual(crypto.createHash('sha256').update(String(a.pin || '')).digest(), crypto.createHash('sha256').update(want).digest());
     if (!ok) { await new Promise(r => setTimeout(r, 800)); json(401, { error: a.pin ? 'Wrong PIN' : 'Enter the Controls PIN', needPin: true }); return true; }
   }
-  if (a.clear) { setOverride(null); console.log('Planning Center: back to the scheduled plan'); }
-  else {
-    const p = (await pickablePlans().catch(() => [])).find(x => String(x.planId) === String(a.planId) && String(x.stId) === String(a.stId));
-    if (!p) { json(400, { error: 'That plan isn’t in the watched service types' }); return true; }
-    let until;
-    if (a.until === 'midnight') { const d = new Date(); d.setHours(24, 0, 0, 0); until = d.getTime(); }
-    else until = Date.now() + Math.max(0.25, Math.min(48, Number(a.hours) || Number(pco.manualPlanHours) || 4)) * 3600e3;
-    setOverride({ planId: p.planId, stId: p.stId, until, title: [p.serviceType, p.dates, p.title].filter(Boolean).join(' · ') });
-    console.log(`Planning Center: "${planOverride.title}" picked by hand until ${new Date(until).toLocaleString()}`);
-  }
-  refreshPCO().then(refreshLive);
-  json(200, { ok: true, manual: planOverride });
+  if (a.clear) { json(200, { ok: true }); return true; }
+  const p = (await pickablePlans().catch(() => [])).find(x => String(x.planId) === String(a.planId) && String(x.stId) === String(a.stId));
+  if (!p) { json(400, { error: 'That plan isn’t in the watched service types' }); return true; }
+  let until;
+  if (a.until === 'midnight') { const d = new Date(); d.setHours(24, 0, 0, 0); until = d.getTime(); }
+  else until = Date.now() + Math.max(0.25, Math.min(48, Number(a.hours) || Number(pco.manualPlanHours) || 4)) * 3600e3;
+  json(200, { ok: true, pick: { planId: String(p.planId), stId: String(p.stId), until, title: [p.serviceType, p.dates, p.title].filter(Boolean).join(' · ') } });
   return true;
 }
 
@@ -706,12 +693,9 @@ function sortMembers(list) {
     || String(a.name).localeCompare(String(b.name)));
 }
 
-async function refreshPCO() {
-  try {
-    const prevId = plan && plan.id;
-    plan = await findPlan();
-    if (!plan) { publish('pco', { ok: false, error: 'No upcoming plan found for this service type' }); return; }
-    if (prevId && prevId !== plan.id) { publish('live', { currentItemId: null }); setTimeout(refreshLive, 500); }
+// Everything a page shows about one plan: items, teams, mics, notes and times (the scheduled plan, or one a
+// screen picked to look at)
+async function loadPlanData(plan) {
     const base = `/service_types/${plan.stId}/plans/${plan.id}`;
     // Service type name for the header (looked up once per service type)
     if (!(plan.stId in serviceTypeNames)) {
@@ -757,7 +741,7 @@ async function refreshPCO() {
       return refs.map(r => itemNotes[r.id]).filter(Boolean);
     };
 
-    items = it.data
+    const items = it.data
       .sort((a, b) => a.attributes.sequence - b.attributes.sequence)
       .map(i => ({
         id: i.id,
@@ -838,12 +822,23 @@ async function refreshPCO() {
       .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
     const serviceTimes = planTimes.filter(t => t.type === 'service');
 
-    publish('pco', {
+    return {
       ok: true,
-      plan: { id: plan.id, manualUntil: plan.manualUntil || null, title: plan.attributes.title || '', series: plan.attributes.series_title || '',
+      plan: { id: plan.id, stId: plan.stId, title: plan.attributes.title || '', series: plan.attributes.series_title || '',
               dates: plan.attributes.dates || '', serviceType: serviceTypeNames[plan.stId] || '' },
       serviceTimes, planTimes, items, teams, hideTeam, mics, planNotes,
-    });
+    };
+}
+
+async function refreshPCO() {
+  try {
+    const prevId = plan && plan.id;
+    plan = await findPlan();
+    if (!plan) { publish('pco', { ok: false, error: 'No upcoming plan found for this service type' }); return; }
+    if (prevId && prevId !== plan.id) { publish('live', { currentItemId: null }); setTimeout(refreshLive, 500); }
+    const data = await loadPlanData(plan);
+    items = data.items;
+    publish('pco', data);
   } catch (e) {
     console.warn('Planning Center refresh failed:', e.message);
     publish('pco', { ...(latest.pco || {}), ok: false, error: e.message });

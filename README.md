@@ -87,13 +87,14 @@ has, so it switches on time. While a service is under way, and for `holdHours` a
 service time, it stays on that plan before moving to the next one. With only one service type and no plan
 IDs, the dashboard picks that type's next plan the same way as before.
 
-**Showing a different plan for a while:** click the plan name in any page's header. A list of recent
+**Showing a different plan for a while:** click the plan name in a page's header. A list of recent
 and upcoming plans from the watched service types opens. Pick one, and how long to show it (1 to 8
-hours, or until midnight). Every page switches to it, and the header shows **PICKED BY HAND · until
-…**. When the time is up, the dashboard goes back to the scheduled plan by itself. To go back sooner,
-click the plan name again and choose **Back to the scheduled plan now**. If a Controls PIN is set,
-picking a plan or going back asks for it every time, even on a screen where the Controls are unlocked. The default length is `pco.manualPlanHours` (4), under Settings →
-Planning Center. The choice is kept in `plan-override.json`, so it survives a restart.
+hours, or until midnight). Only **that screen and page** changes: the header shows **THIS SCREEN · until
+…**, and every other TV, Services Live, the Controls, keyword alerts and the service analytics stay on the
+scheduled plan. When the time is up, that screen goes back to the scheduled plan by itself; to go back
+sooner, click the plan name again and choose **Back to the scheduled plan now**. If a Controls PIN is set,
+picking a plan or going back asks for it every time. The default length is `pco.manualPlanHours` (4),
+under Settings → Planning Center. The choice is kept in that browser, so it survives a reload.
 
 To see the exact plan note and item note category names for your service types, run
 `node server.js --list-note-categories`.

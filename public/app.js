@@ -1124,7 +1124,7 @@
     var p = pco && pco.plan;
     var ptxt = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
     // A plan picked by hand (click the plan name): say so, and until when
-    var man = p && p.manualUntil ? '<span class="manual-tag">PICKED BY HAND \u00b7 until ' + new Date(p.manualUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : '';
+    var man = p && p.manualUntil ? '<span class="manual-tag" title="Picked on this screen only; other screens show the scheduled plan">THIS SCREEN \u00b7 until ' + new Date(p.manualUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : '';
     var phtml = esc(ptxt) + man;
     if ($('planTitle').innerHTML !== phtml) $('planTitle').innerHTML = phtml;
     renderPlanTimes();
@@ -1160,7 +1160,41 @@
     try { document.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) { /* very old browser: no controls */ }
   }
   function onPP(d) { pp = d; ppRecv = performance.now(); renderHeader(); emit('dash:pp', d); }
-  function onPCO(d) { pco = d; renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); emit('dash:pco', d); }
+  // A plan picked by hand on this screen (click the plan name): this screen and page only, until a set time.
+  // The Controls (Services Live) always get the scheduled plan.
+  var schedPco = null, pickData = null, pickTimer = null, PICK_KEY = 'planPick.' + VIEW;
+  function loadPick() { try { var p = JSON.parse(localStorage.getItem(PICK_KEY) || 'null'); return p && p.until > Date.now() ? p : null; } catch (e) { return null; } }
+  var pick = loadPick();
+  function drawPlan() { renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); if (typeof renderPlanTimes === 'function') renderPlanTimes(); }
+  function usePick() {
+    if (pick && pick.until <= Date.now()) setPick(null);
+    if (!pick) { pickData = null; if (schedPco) { pco = schedPco; drawPlan(); } return; }
+    var want = pick, x = new XMLHttpRequest();
+    x.open('GET', '/api/plans/view?st=' + encodeURIComponent(want.stId) + '&plan=' + encodeURIComponent(want.planId));
+    x.onload = function () {
+      if (pick !== want) return;
+      var d = null; try { d = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status !== 200 || !d || !d.ok) { if (x.status === 404) setPick(null); return; }   // that plan is gone: back to the schedule
+      d.plan.manualUntil = want.until; pickData = d; pco = d; drawPlan();
+    };
+    x.send();
+  }
+  function setPick(p) {
+    pick = p && p.until > Date.now() ? p : null;
+    try { if (pick) localStorage.setItem(PICK_KEY, JSON.stringify(pick)); else localStorage.removeItem(PICK_KEY); } catch (e) { /* private mode */ }
+    usePick();
+  }
+  window.__dashPick = function () { return pick; };
+  window.__dashSetPick = setPick;
+  // Refresh the picked plan now and then, and go back to the schedule when its time is up
+  setInterval(function () { if (pick) { if (pick.until <= Date.now()) setPick(null); else usePick(); } }, 60e3);
+  setInterval(function () { if (pick && pick.until <= Date.now()) setPick(null); }, 5e3);
+  if (pick) usePick();
+  function onPCO(d) {
+    schedPco = d;
+    if (!pick) { pco = d; drawPlan(); }
+    emit('dash:pco', d);
+  }
   function onLive(d) { live = d; renderItems(); renderAlerts(); emit('dash:live', d); }
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); renderAlerts(); }
