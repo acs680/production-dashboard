@@ -233,6 +233,8 @@ Pages can have a **Controls** button (bottom right) that opens controls in a sid
   or switch every stage screen at once.
 - **Slides**: previous / next, and the current presentation's slides (with pictures) to jump to.
 - **Macros** and **Looks**: one tap to trigger. The current look is highlighted.
+- **Props**: tap a prop to show it; it's highlighted while it's showing, and a second tap takes it off.
+  **Clear all props** takes them all off.
 - **Clear**: slide, media, video input, props, messages, announcements, audio, or everything.
 
 To turn them on:

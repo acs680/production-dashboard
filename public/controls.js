@@ -5,7 +5,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var cfg = null, view = null, pp = null, ppRecv = 0, ctl = null, open = false, pco = null, live = null;
-  var GROUPS = [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['clear', 'Clear']];
+  var GROUPS = [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']];
   var LAYERS = [['slide', 'Slide'], ['media', 'Media'], ['video_input', 'Video input'], ['props', 'Props'], ['messages', 'Messages'], ['announcements', 'Announcements'], ['audio', 'Audio']];
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -100,7 +100,7 @@
   function updateStage() { var n = $('ctlStageNow'), m = pp && pp.stageMessage; if (n) n.innerHTML = m ? 'Showing: <b>' + esc(m) + '</b>' : '<span class="muted">No stage message showing</span>'; }
   // Each group draws on its own: a problem in one shows in its box and never blanks the others
   var PARTS = [['live', updateLive], ['timers', updateTimers], ['stage', updateStage], ['layouts', updateLayouts],
-               ['slides', updateSlides], ['macros', updateMacros], ['looks', updateLooks]];
+               ['slides', updateSlides], ['macros', updateMacros], ['looks', updateLooks], ['props', updateProps]];
   function update() {
     if (!open || !enabled() || !lsGet('pin')) return;
     for (var i = 0; i < PARTS.length; i++) {
@@ -278,6 +278,23 @@
       return '<button type="button" data-id="' + esc(m.id) + '"' + (ctl.currentLook === m.id ? ' class="on"' : '') + '>' + esc(m.name) + '</button>';
     }).join('') + '</div>' : '<div class="muted">No looks in ProPresenter.</div>';
     box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'look', id: b.getAttribute('data-id') }); };
+  }
+
+  // Props: tap to show, tap again (lit while it's showing) to take it off
+  function updateProps() {
+    var box = $('ctlBody-props'); if (!box) return;
+    var list = (ctl && ctl.props) || [];
+    var sig = list.map(function (m) { return m.id + m.name + (m.on ? '+' : ''); }).join('|');
+    if (sig === sigs.props) return;
+    sigs.props = sig;
+    box.innerHTML = list.length ? '<div class="ctl-grid">' + list.map(function (m) {
+      return '<button type="button" data-id="' + esc(m.id) + '"' + (m.on ? ' class="on"' : '') + ' title="' + (m.on ? 'Showing: tap to take it off' : 'Tap to show') + '">' + esc(m.name) + '</button>';
+    }).join('') + '</div><div class="ctl-row"><button type="button" data-clear-props>Clear all props</button></div>' : '<div class="muted">No props in ProPresenter.</div>';
+    box.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-clear-props')) return send({ action: 'props-clear' });
+      send({ action: 'prop', id: b.getAttribute('data-id'), on: !b.classList.contains('on') });
+    };
   }
 
   function toggle(el, cls, on) { if (el) el.classList[on ? 'add' : 'remove'](cls); }

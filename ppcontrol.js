@@ -5,8 +5,8 @@
  * - Actions use ProPresenter's network API (the same connection the clocks use):
  *   timers (start / stop / reset / ±time / set a countdown), stage message, stage layouts (what each
  *   stage screen shows), slides (previous / next /
- *   a slide of the current presentation), macros, looks, and clearing layers.
- * - Lists (macros, looks, the current presentation's slides) are published to the pages as "ppctl".
+ *   a slide of the current presentation), macros, looks, props (on / off), and clearing layers.
+ * - Lists (macros, looks, props, the current presentation's slides) are published to the pages as "ppctl".
  */
 'use strict';
 const crypto = require('crypto');
@@ -24,7 +24,7 @@ const MAX_BODY = 4000;
 
 function createControls(ctx) {
   // ctx: { ppBase, fetchWithTimeout, publish, pin(), log, refresh(), enabled() }
-  const state = { ok: false, error: '', macros: [], looks: [], currentLook: null, presentation: null, slideIndex: null,
+  const state = { ok: false, error: '', macros: [], looks: [], props: [], currentLook: null, presentation: null, slideIndex: null,
                   stageLayouts: [], stageScreens: [] };   // stageScreens: [{ id, name, layout (current layout id) }]
   let lastPresUuid = null, lastListsAt = 0;
 
@@ -53,7 +53,10 @@ function createControls(ctx) {
         if (Array.isArray(sl)) state.stageLayouts = sl.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Layout' })).filter(x => x.id);
         lastListsAt = now;
       }
-      const [idx, look, map] = await Promise.allSettled([pp('GET', '/v1/presentation/slide_index'), pp('GET', '/v1/look/current'), pp('GET', '/v1/stage/layout_map')]);
+      const [idx, look, map, props] = await Promise.allSettled([pp('GET', '/v1/presentation/slide_index'), pp('GET', '/v1/look/current'), pp('GET', '/v1/stage/layout_map'), pp('GET', '/v1/props')]);
+      // Props, and which are showing now: [{ id: { uuid, name, index }, is_active }]
+      if (props.status === 'fulfilled' && Array.isArray(props.value))
+        state.props = props.value.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Prop', on: !!x.is_active })).filter(x => x.id);
       // Which layout each stage screen shows: [{ screen: { uuid, name }, layout: { uuid, name } }]
       if (map.status === 'fulfilled' && Array.isArray(map.value))
         state.stageScreens = map.value.map(x => ({ id: idOf({ id: x.screen }).uuid, name: idOf({ id: x.screen }).name || 'Stage screen', layout: idOf({ id: x.layout }).uuid || null })).filter(x => x.id);
@@ -154,6 +157,17 @@ function createControls(ctx) {
       case 'macro': {
         await pp('GET', `/v1/macro/${id}/trigger`);
         return `Macro: ${(state.macros.find(m => m.id === id) || {}).name || 'triggered'}`;
+      }
+      case 'prop': {
+        const pr = state.props.find(x => x.id === id), on = a.on != null ? !!a.on : !(pr && pr.on);
+        await pp('GET', `/v1/prop/${id}/${on ? 'trigger' : 'clear'}`);
+        if (pr) pr.on = on;
+        return `${pr ? pr.name : 'Prop'}: ${on ? 'showing' : 'off'}`;
+      }
+      case 'props-clear': {
+        await pp('GET', '/v1/clear/layer/props');
+        for (const x of state.props) x.on = false;
+        return 'Cleared all props';
       }
       case 'look': {
         await pp('GET', `/v1/look/${id}/trigger`);
