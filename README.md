@@ -275,6 +275,7 @@ Set them up in Settings → Keyword alerts, or in `config.json`:
   { "name": "Wrap up", "keywords": ["wrap it up", "land the plane"], "sources": ["chat", "prodcom"], "channels": ["All Crew", "Director"], "color": "red" }
 ],
 "keywordChatSeconds": 30,
+"keywordItemSeconds": 60,
 "keywordFlashSeconds": 0
 ```
 - `sources`: any of `"notes"`, `"description"`, `"chat"`, `"prodcom"` (leave it out for notes only). ProdCom lines
@@ -285,6 +286,11 @@ Set them up in Settings → Keyword alerts, or in `config.json`:
   from these channels (chat channel names and ProdCom channel names can be mixed). Leave either out for all.
 - `color`: red, amber, orange, yellow, green, blue, purple or white.
 - `keywordFlashSeconds`: `0` flashes the whole time; otherwise flash that long, then a steady border.
+- `keywordItemSeconds`: how long a note or description alert stays up after its item becomes NOW or NEXT
+  (60 by default). `0` keeps it up for as long as the item is NOW / NEXT. It comes back if the item does.
+- **Dismiss:** the small button under the banner clears that alert on every screen, and on ProPresenter's
+  stage display if the alert put a message or layout there. It can fire again once its item or message
+  has passed and a new one matches.
 - Each page picks which alerts it shows with `"alerts"` in its `views` section: `["*"]` = all (the
   default), `[]` = none, or a list of alert names.
 

@@ -55,6 +55,7 @@ const defaults = {
   keywordAlerts: [],
   keywordFlashSeconds: 0,
   keywordChatSeconds: 30,       // how long an alert set off by a chat message or ProdCom line stays up
+  keywordItemSeconds: 60,       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
   // Crew chat: people post from /chat; pages choose which channels to show
   chat: {
     enabled: false,
@@ -1721,6 +1722,43 @@ function alertHits(a) {
   }
   return null;
 }
+// When each item alert first came up, and which alerts someone dismissed, for every screen (and the stage
+// display) to go by: an item alert ends keywordItemSeconds after it came up, or when dismissed.
+// Keys: the alert's name + "|" + the hit's key; a key is forgotten once that hit is over.
+const alertState = { seen: {}, dismissed: {} };
+let alertStateSig = '';
+const alertKey = (a, h) => a.name + '|' + h.key;
+function alertBlocked(a, h) {
+  const k = alertKey(a, h);
+  if (alertState.dismissed[k]) return true;
+  const secs = Number(cfg.keywordItemSeconds) || 0;
+  return (h.rank === 0 || h.rank === 2) && secs > 0 && alertState.seen[k] && Date.now() - alertState.seen[k] > secs * 1000;
+}
+function alertTrack() {
+  const now = Date.now(), live = new Set();
+  for (const a of keywordAlerts()) {
+    const h = alertHits(a); if (!h) continue;
+    const k = alertKey(a, h); live.add(k);
+    if ((h.rank === 0 || h.rank === 2) && !alertState.seen[k]) alertState.seen[k] = now;
+  }
+  for (const m of [alertState.seen, alertState.dismissed]) for (const k of Object.keys(m)) if (!live.has(k)) delete m[k];
+  const sig = JSON.stringify(alertState);
+  if (sig !== alertStateSig) { alertStateSig = sig; publish('alertState', { ...alertState, itemSeconds: Number(cfg.keywordItemSeconds) || 0 }); }
+}
+setInterval(alertTrack, 1000);
+async function handleAlertDismiss(req, res, url) {
+  if (url.pathname !== '/api/alerts/dismiss') return false;
+  const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  if (req.method !== 'POST' || req.headers['x-dashboard-control'] !== '1') { json(400, { error: 'Bad request' }); return true; }
+  let b = ''; for await (const d of req) { b += d; if (b.length > 20000) break; }
+  let keys = []; try { keys = JSON.parse(b || '{}').keys || []; } catch { /* ignore */ }
+  const now = Date.now();
+  for (const k of (Array.isArray(keys) ? keys : []).slice(0, 50)) if (typeof k === 'string' && k.length < 500) alertState.dismissed[k] = now;
+  console.log(`Alert dismissed: ${keys.map(k => String(k).split('|')[0]).join(', ')}`);
+  alertTrack(); alertStageTick();
+  json(200, { ok: true });
+  return true;
+}
 let stageOwned = null;    // { text } the stage message an alert put up
 let layoutOwned = null;   // { key, layoutId, restore: [{ screen, layout }] } stage layouts an alert switched
 async function ppReq(method, p, body) {
@@ -1770,7 +1808,7 @@ async function alertStageTick() {
     let lead = null;
     for (const a of withStage) {
       const h = alertHits(a);
-      if (h && (!lead || h.rank < lead.h.rank)) lead = { a, h };
+      if (h && !alertBlocked(a, h) && (!lead || h.rank < lead.h.rank)) lead = { a, h };
     }
     // Stage message
     const msgLead = lead && lead.a.stageMessage ? lead : null;
@@ -2142,6 +2180,7 @@ const server = http.createServer(async (req, res) => {
   if (linkHub && await linkHub.handle(req, res, url)) return;
   if (await ppCtl.handle(req, res, url)) return;
   if (await handlePlanPick(req, res, url)) return;
+  if (await handleAlertDismiss(req, res, url)) return;
   if (analytics && analytics.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
@@ -2181,7 +2220,7 @@ const server = http.createServer(async (req, res) => {
       campuses: campusList.map(c => ({ id: c.id, name: c.name })),
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
-      keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30,
+      keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0,
       chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn(),
       intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
       secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));

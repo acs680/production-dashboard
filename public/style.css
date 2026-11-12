@@ -329,6 +329,16 @@ body.idle-cursor, body.idle-cursor * { cursor: none !important; }
 .alert-banner small { font-size: 1.15rem; font-weight: 700; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .alert-banner .al-sep { width: 2px; align-self: stretch; background: rgba(0, 0, 0, 0.35); }
 .alert-banner.next b { font-size: 2rem; }
+/* Dismiss: a small button under the alerts (clears the alert on every screen) */
+.alert-banner { flex-direction: column; gap: 0.35rem; }
+.alert-banner .al-row { display: flex; align-items: center; gap: 1.2rem; min-width: 0; max-width: 100%; }
+.alert-banner.multi .al-row { gap: 0; }
+.alert-banner .al-dismiss { pointer-events: auto; margin: 0 auto 0.1rem; cursor: pointer;
+  font: inherit; font-size: 0.85rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  color: #111; background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(0, 0, 0, 0.3); border-radius: 0.4rem; padding: 0.15rem 0.8rem; }
+.alert-banner .al-dismiss:hover { background: rgba(255, 255, 255, 0.85); }
+.alert-banner.multi .al-dismiss { margin: 0.35rem auto 0.4rem; background: rgba(255, 255, 255, 0.85); }
+
 @keyframes alertFlash { 0% { opacity: 1; } 50% { opacity: 0.15; } }
 @keyframes alertPulse { 50% { opacity: 0.35; } }
 

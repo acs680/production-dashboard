@@ -597,7 +597,8 @@
           }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '', from: 'here', stageMessage: '', stageLayout: '', stageScreen: '' } });
         }, { wide: true }),
         F('keywordChatSeconds', 'Chat & transcript alerts stay up for', 'How long an alert set off by a chat message or transcript line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
-        F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the item is live. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
+        F('keywordItemSeconds', 'Item note alerts stay up for', 'How long an alert set off by the NOW or NEXT item’s notes or description shows, from when that item comes up. 0 = for as long as the item is NOW / NEXT. Any alert can also be cleared with its Dismiss button.', () => textInput('keywordItemSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' })),
+        F('keywordFlashSeconds', 'Flash for', '0 = keep flashing while the alert is up. Otherwise flash this long, then show a steady border.', () => textInput('keywordFlashSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' }))),
     ] },
     { id: 'intercom', title: 'Intercom', intro: 'Talk and listen on comms channels from dashboard pages and phones (/comms). Stations decide who can talk or only listen on each channel. Speech quality, like a phone call.', render: renderIntercom },
     { id: 'chat', title: 'Crew chat', intro: 'People send messages from /chat on a phone, tablet or laptop. The TVs show them. Each page chooses which channels it shows (under Pages).', render: () => [
@@ -1360,7 +1361,7 @@
 
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
-    const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds'], general: ['title', 'logo', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+    const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds', 'keywordItemSeconds'], general: ['title', 'logo', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
                   shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], intercom: ['intercom', 'https.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }

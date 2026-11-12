@@ -899,6 +899,29 @@
   var ALERT_COLORS = { red: '#ff4d4f', amber: '#ffb020', orange: '#ff8a1f', yellow: '#ffd60a', green: '#34d17a',
                        blue: '#4ea1ff', purple: '#c77dff', white: '#ffffff' };
   var alertSig = '', alertSince = 0;
+  // From the server: when each item alert came up and which were dismissed (the same for every screen)
+  var alertState = {}, alertSeenHere = {};
+  function alertKeyOf(x) {
+    var k = x.when === 'chat' ? (x.msg.prodcom ? x.msg.id + (x.where || '') : 'chat' + x.msg.id) : x.when + x.item.id + (x.where || '');
+    return x.a.name + '|' + k;
+  }
+  function alertGone(x) {
+    var k = alertKeyOf(x), st = alertState || {};
+    if (st.dismissed && st.dismissed[k]) return true;
+    if (x.when === 'chat') return false;   // chat and transcript alerts end on their own (keywordChatSeconds)
+    var secs = st.itemSeconds != null ? st.itemSeconds : (cfg.keywordItemSeconds || 0);
+    var since = (st.seen && st.seen[k]) || alertSeenHere[k] || (alertSeenHere[k] = now());
+    return secs > 0 && now() - since > secs * 1000;
+  }
+  function dismissAlerts(keys) {
+    var x = new XMLHttpRequest();
+    x.open('POST', '/api/alerts/dismiss'); x.setRequestHeader('Content-Type', 'application/json'); x.setRequestHeader('X-Dashboard-Control', '1');
+    x.send(JSON.stringify({ keys: keys }));
+    // Hide it here straight away; the server tells every other screen
+    alertState = alertState || {}; alertState.dismissed = alertState.dismissed || {};
+    keys.forEach(function (k) { alertState.dismissed[k] = now(); });
+    renderAlerts();
+  }
   function alertsForPage() {
     var want = lowerList(V().alerts == null ? ['*'] : V().alerts), all = want.indexOf('*') >= 0;
     return (cfg.keywordAlerts || []).filter(function (a) { return all || want.indexOf(key(a.name)) >= 0; });
@@ -967,8 +990,11 @@
       }
       if (!hit) { var m = chatHit(a); if (m) hit = { a: a, when: 'chat', msg: m }; }
       for (k = 0; k < sets.length && !hit; k++) { var p = prodcomHit(a, sets[k].pc, sets[k].lag); if (p) hit = { a: a, when: 'chat', msg: p, where: sets[k].where }; }
-      if (hit) active.push(hit);
+      if (hit && !alertGone(hit)) active.push(hit);
     });
+    // forget local start times of hits that are over, so the alert fires again if the item comes back
+    var liveKeys = {}; active.forEach(function (x) { liveKeys[alertKeyOf(x)] = 1; });
+    for (var lk in alertSeenHere) if (!liveKeys[lk] && !(alertState.seen && alertState.seen[lk])) delete alertSeenHere[lk];
     active.sort(function (x, y) { return (x.when === 'next') - (y.when === 'next'); });   // NOW and chat first, then NEXT
     var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg.id); }).join('|');
     if (sig === alertSig) return;
@@ -991,13 +1017,16 @@
     } else { frame.style.borderImage = ''; frame.style.boxShadow = ''; }
     frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next') + (colors.length > 1 ? ' multi' : '');
-    banner.innerHTML = active.map(function (x) {
+    banner.innerHTML = '<div class="al-row">' + active.map(function (x) {
       var sub = x.when === 'chat'
         ? (x.msg.prodcom ? 'Transcript \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
       return '<span class="al" style="background:' + colorOf(x.a) + '"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
-    }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>');
+    }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>') + '</div>' +
+      '<button type="button" class="al-dismiss" title="Clear this alert on every screen">Dismiss</button>';
+    var keys = active.map(alertKeyOf);
+    banner.querySelector('.al-dismiss').onclick = function () { dismissAlerts(keys); };
   }
   // Chat alerts expire on their own, so check again every second
   setInterval(function () { if (cfg.keywordAlerts && cfg.keywordAlerts.length) renderAlerts(); }, 1000);
@@ -1151,6 +1180,7 @@
       es.addEventListener('pp', function (e) { onPP(JSON.parse(e.data)); });
       es.addEventListener('pco', function (e) { onPCO(JSON.parse(e.data)); });
       es.addEventListener('live', function (e) { onLive(JSON.parse(e.data)); });
+      es.addEventListener('alertState', function (e) { alertState = JSON.parse(e.data) || {}; renderAlerts(); });
       es.addEventListener('shure', function (e) { onShure(JSON.parse(e.data)); });
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
       es.addEventListener('spl', function (e) { onSpl(JSON.parse(e.data)); });
