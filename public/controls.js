@@ -439,6 +439,7 @@
   $('ctlClose').onclick = function () { setOpen(false); };
 
   document.addEventListener('dash:config', function (e) { cfg = e.detail.cfg; view = e.detail.view; render(); });
+  document.addEventListener('dash:layout', function () { if (cfg) render(); });
   document.addEventListener('dash:pp', function (e) { pp = e.detail; ppRecv = Date.now(); });
   document.addEventListener('dash:ppctl', function (e) { ctl = e.detail; update(); });
   document.addEventListener('dash:pco', function (e) { pco = e.detail; update(); });

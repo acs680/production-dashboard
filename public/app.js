@@ -515,7 +515,17 @@
   }
   // Transcript: false, "strip" (along the bottom) or "panel" (big left column). ?transcript=1/0 overrides for one TV.
   // Custom page layout (Settings → Pages → Layout): columns of panels, left to right
-  function customLayout() { var l = V().layout; return l && l.length ? l : null; }
+  function customLayout() { var l = V().layout; return l && l.length ? l : onlyDocked(); }
+  // Automatic layout with nothing on but Comms and/or Controls: they fill the page as panels (instead of the
+  // order of service, which used to be shown when a page had nothing else)
+  function onlyDocked() {
+    var v = V();
+    if (v.showOrder !== false || v.showTeam !== false || (cfg.showMics && v.showMics) || v.transcript === 'panel' || v.chat === 'panel' || pagePlanNotes().length) return null;
+    var ps = [];
+    if (cfg.intercomEnabled && v.commsStation && v.commsMode !== 'background') ps.push('comms');
+    if (cfg.controlsEnabled && v.controls) ps.push('controls');
+    return ps.length ? ps.map(function (p) { return { panels: [p], width: 1, row: 1 }; }) : null;
+  }
   function inLayout(name) {
     var l = customLayout(); if (!l) return false;
     for (var i = 0; i < l.length; i++) if ((l[i].panels || []).indexOf(name) >= 0) return true;
@@ -606,12 +616,18 @@
     var v = V(), mode = txMode(), cmode = chatMode();
     var showOrder = v.showOrder !== false, showTeam = v.showTeam !== false;
     var showNotes = pagePlanNotes().length > 0, showMics = cfg.showMics && v.showMics;
-    if (!showOrder && !showTeam && !showNotes && !showMics && mode !== 'panel' && cmode !== 'panel') showOrder = true;
+    // (a page with everything turned off stays empty; with only Comms / Controls on, onlyDocked() lays them out)
     var sig = [VIEW, mode, cmode, showOrder, showTeam, showNotes, showMics, splVisible(), cfg.prodcomDashboardLines, v.chatLines].join('|');
     if (sig === layoutSig) return;
     layoutSig = sig;
 
     var grid = document.querySelector('.grid');
+    // Coming from a custom (or Comms-only) layout: panels back into the grid, its rows gone, Comms / Controls hidden
+    var olds = grid.querySelectorAll('.col-stack');
+    for (var q = 0; q < olds.length; q++) { while (olds[q].firstChild) grid.appendChild(olds[q].firstChild); olds[q].parentNode.removeChild(olds[q]); }
+    var oldRows = grid.querySelectorAll('.lay-row');
+    for (q = 0; q < oldRows.length; q++) oldRows[q].parentNode.removeChild(oldRows[q]);
+    toggleClass($('commsPanel'), 'hidden', true); toggleClass($('ctlPanel'), 'hidden', true);
     var P = { tx: $('txPanel'), oos: document.querySelector('.panel.oos'), notes: $('camPanel'),
               team: document.querySelector('.panel.team'), mics: $('micPanel'), chat: $('chatPanel') };
     var cols = [], stacked = showNotes && showTeam;
@@ -649,6 +665,7 @@
     toggleClass($('splRow'), 'hidden', !splVisible());
     toggleClass(document.body, 'with-spl', splVisible());
     document.documentElement.style.setProperty('--tx-lines', v.transcriptLines || cfg.prodcomDashboardLines || 4);
+    try { document.dispatchEvent(new CustomEvent('dash:layout')); } catch (e) { /* old browser */ }
   }
 
   function safeColor(c) { return /^#[0-9a-fA-F]{3,8}$/.test(c || '') ? c : null; }
