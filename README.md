@@ -232,7 +232,7 @@ Pages can have a **Controls** button (bottom right) that opens controls in a sid
 - **Stage layouts**: change what each stage screen shows (the layout showing now is highlighted),
   or switch every stage screen at once.
 - **Slides**: previous / next, and the current presentation's slides (with pictures) to jump to.
-- **Macros** and **Looks**: one tap to trigger. The current look is highlighted.
+- **Macros** and **Looks**: one tap to trigger. The live look is named above the buttons and highlighted, even when it was picked in ProPresenter itself (if it was changed there after picking, none is highlighted).
 - **Props**: tap a prop to show it; it's highlighted while it's showing, and a second tap takes it off.
   **Clear all props** takes them all off.
 - **Stage message presets**: one-tap stage messages (e.g. "Wrap up", "2 minutes"), set under Settings →

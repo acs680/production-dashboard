@@ -280,10 +280,12 @@
   function updateLooks() {
     var box = $('ctlBody-looks'); if (!box) return;
     var list = (ctl && ctl.looks) || [];
-    var sig = list.map(function (m) { return m.id + m.name; }).join('|') + '#' + (ctl && ctl.currentLook);
+    var sig = list.map(function (m) { return m.id + m.name; }).join('|') + '#' + (ctl && ctl.currentLook) + (ctl && ctl.lookModified ? '*' : '');
     if (sig === sigs.looks) return;
     sigs.looks = sig;
-    box.innerHTML = list.length ? '<div class="ctl-grid">' + list.map(function (m) {
+    var cur = list.filter(function (m) { return m.id === ctl.currentLook; })[0];
+    box.innerHTML = list.length ? '<div class="ctl-now">' + (cur ? 'Live look: <b>' + esc(cur.name) + '</b>' : ctl.lookModified ? '<span class="muted">Live look: changed in ProPresenter (matches no saved look)</span>' : '<span class="muted">Live look: unknown</span>') + '</div>' +
+      '<div class="ctl-grid">' + list.map(function (m) {
       return '<button type="button" data-id="' + esc(m.id) + '"' + (ctl.currentLook === m.id ? ' class="on"' : '') + '>' + esc(m.name) + '</button>';
     }).join('') + '</div>' : '<div class="muted">No looks in ProPresenter.</div>';
     box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'look', id: b.getAttribute('data-id') }); };

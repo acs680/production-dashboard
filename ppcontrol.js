@@ -52,7 +52,7 @@ function createControls(ctx) {
       if (now - lastListsAt > 30e3) {
         const [m, l] = await Promise.allSettled([pp('GET', '/v1/macros'), pp('GET', '/v1/looks')]);
         if (m.status === 'fulfilled' && Array.isArray(m.value)) state.macros = m.value.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Macro', color: colorOf(x.color) })).filter(x => x.id);
-        if (l.status === 'fulfilled' && Array.isArray(l.value)) state.looks = l.value.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Look' })).filter(x => x.id);
+        if (l.status === 'fulfilled' && Array.isArray(l.value)) state.looks = l.value.map((x, i) => ({ id: idOf(x).uuid, name: idOf(x).name || 'Look', index: idOf(x).index != null ? Number(idOf(x).index) : i })).filter(x => x.id);
         const sl = await pp('GET', '/v1/stage/layouts').catch(() => null);
         if (Array.isArray(sl)) state.stageLayouts = sl.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Layout' })).filter(x => x.id);
         lastListsAt = now;
@@ -65,7 +65,15 @@ function createControls(ctx) {
       // Which layout each stage screen shows: [{ screen: { uuid, name }, layout: { uuid, name } }]
       if (map.status === 'fulfilled' && Array.isArray(map.value))
         state.stageScreens = map.value.map(x => ({ id: idOf({ id: x.screen }).uuid, name: idOf({ id: x.screen }).name || 'Stage screen', layout: idOf({ id: x.layout }).uuid || null })).filter(x => x.id);
-      if (look.status === 'fulfilled' && look.value) state.currentLook = idOf(look.value).uuid || null;
+      // The live look has its own ID, never one of the saved looks'. Its index says which saved look it matches;
+      // an index past the end means it was changed after picking (so no saved look is highlighted).
+      if (look.status === 'fulfilled' && look.value) {
+        const lv = idOf(look.value), n = Number(lv.index);
+        const byIndex = Number.isInteger(n) ? state.looks.find(x => x.index === n) : null;
+        const byName = lv.name ? state.looks.filter(x => x.name === lv.name) : [];
+        state.currentLook = (byIndex || (byName.length === 1 ? byName[0] : null) || {}).id || null;
+        state.lookModified = !!(Number.isInteger(n) && state.looks.length && n >= state.looks.length && !byName.length);
+      }
       const pi = idx.status === 'fulfilled' && idx.value && idx.value.presentation_index;
       state.slideIndex = pi ? pi.index : null;
       const uuid = pi && pi.presentation_id ? pi.presentation_id.uuid : null;
