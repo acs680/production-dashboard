@@ -907,19 +907,22 @@
   }
   function alertGone(x) {
     var k = alertKeyOf(x), st = alertState || {};
-    if (st.dismissed && st.dismissed[k]) return true;
+    var d = st.dismissed && st.dismissed[k];
+    if (d && (d.all || (d.pages && d.pages.indexOf(PAGE()) >= 0))) return true;
     if (x.when === 'chat') return false;   // chat and transcript alerts end on their own (keywordChatSeconds)
     var secs = st.itemSeconds != null ? st.itemSeconds : (cfg.keywordItemSeconds || 0);
     var since = (st.seen && st.seen[k]) || alertSeenHere[k] || (alertSeenHere[k] = now());
     return secs > 0 && now() - since > secs * 1000;
   }
+  // This screen's page, by its settings name (aliases like /production count as the page they stand for)
+  function PAGE() { var n = (cfg.aliases && cfg.aliases[VIEW]) || VIEW; return cfg.views && cfg.views[n] ? n : 'worship'; }
   function dismissAlerts(keys) {
     var x = new XMLHttpRequest();
     x.open('POST', '/api/alerts/dismiss'); x.setRequestHeader('Content-Type', 'application/json'); x.setRequestHeader('X-Dashboard-Control', '1');
-    x.send(JSON.stringify({ keys: keys }));
-    // Hide it here straight away; the server tells every other screen
+    x.send(JSON.stringify({ keys: keys, page: PAGE() }));
+    // Hide it here straight away; the server tells the other screens showing this page (or every page)
     alertState = alertState || {}; alertState.dismissed = alertState.dismissed || {};
-    keys.forEach(function (k) { alertState.dismissed[k] = now(); });
+    keys.forEach(function (k) { var d = alertState.dismissed[k] || (alertState.dismissed[k] = { all: false, pages: [] }); if (d.pages.indexOf(PAGE()) < 0) d.pages.push(PAGE()); });
     renderAlerts();
   }
   function alertsForPage() {
@@ -1024,7 +1027,7 @@
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
       return '<span class="al" style="background:' + colorOf(x.a) + '"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
     }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>') + '</div>' +
-      '<button type="button" class="al-dismiss" title="Clear this alert on every screen">Dismiss</button>';
+      '<button type="button" class="al-dismiss" title="' + (V().alertDismissAll ? 'Clear this alert on every page' : 'Clear this alert on this page') + '">Dismiss' + (V().alertDismissAll ? ' for everyone' : '') + '</button>';
     var keys = active.map(alertKeyOf);
     banner.querySelector('.al-dismiss').onclick = function () { dismissAlerts(keys); };
   }

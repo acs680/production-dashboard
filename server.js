@@ -1297,6 +1297,7 @@ const VIEW_BASE = {
   // row (1-3, default 1) puts the column in a second or third row; layoutRows gives each row's relative height.
   layout: [], layoutRows: [1, 1, 1],
   mobile: false,   // on screens narrower than 900 px: one column that scrolls like a web page
+  alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
   orderScroll: 'bounce', teamScroll: 'bounce', notesScroll: 'bounce',   // the team and plan notes boxes too        // when Services Live isn't running: "bounce" (down and back), "loop" (continuous), "manual" (by hand)
@@ -1322,7 +1323,7 @@ const VIEW_DEFAULTS = {
   video: { title: 'Video', itemNoteCategories: (cfg.video && cfg.video.itemNoteCategories) || ['Cameras'],
            teams: (cfg.video && cfg.video.teams) || ['Video'], teamTitle: 'Video Team',
            planNoteCategories: (cfg.video && cfg.video.planNoteCategories) || ['Cameras'], planNotesTitle: 'Camera Notes' },
-  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel' },
+  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true },
 };
 const VIEW_ALIASES = { production: 'producer' };
 const VIEWS = {};
@@ -1340,6 +1341,7 @@ const VIEWS = {};
     v.chatCompose = v.chatCompose === true;
     v.controls = v.controls === true;
     v.mobile = v.mobile === true;
+    v.alertDismissAll = v.alertDismissAll === true;
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];
@@ -1725,12 +1727,14 @@ function alertHits(a) {
 // When each item alert first came up, and which alerts someone dismissed, for every screen (and the stage
 // display) to go by: an item alert ends keywordItemSeconds after it came up, or when dismissed.
 // Keys: the alert's name + "|" + the hit's key; a key is forgotten once that hit is over.
+// dismissed[key] = { all, pages: [...] }: Dismiss clears an alert only on the page it was clicked on, unless
+// that page has alertDismissAll (the producer's, by default): then on every page and the stage display.
 const alertState = { seen: {}, dismissed: {} };
 let alertStateSig = '';
 const alertKey = (a, h) => a.name + '|' + h.key;
 function alertBlocked(a, h) {
   const k = alertKey(a, h);
-  if (alertState.dismissed[k]) return true;
+  if (alertState.dismissed[k] && alertState.dismissed[k].all) return true;
   const secs = Number(cfg.keywordItemSeconds) || 0;
   return (h.rank === 0 || h.rank === 2) && secs > 0 && alertState.seen[k] && Date.now() - alertState.seen[k] > secs * 1000;
 }
@@ -1751,10 +1755,16 @@ async function handleAlertDismiss(req, res, url) {
   const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
   if (req.method !== 'POST' || req.headers['x-dashboard-control'] !== '1') { json(400, { error: 'Bad request' }); return true; }
   let b = ''; for await (const d of req) { b += d; if (b.length > 20000) break; }
-  let keys = []; try { keys = JSON.parse(b || '{}').keys || []; } catch { /* ignore */ }
-  const now = Date.now();
-  for (const k of (Array.isArray(keys) ? keys : []).slice(0, 50)) if (typeof k === 'string' && k.length < 500) alertState.dismissed[k] = now;
-  console.log(`Alert dismissed: ${keys.map(k => String(k).split('|')[0]).join(', ')}`);
+  let body = {}; try { body = JSON.parse(b || '{}'); } catch { /* ignore */ }
+  const keys = Array.isArray(body.keys) ? body.keys : [];
+  const name = String(body.page || '').toLowerCase(), page = VIEWS[VIEW_ALIASES[name] || name] ? (VIEW_ALIASES[name] || name) : 'worship';
+  const all = !!VIEWS[page].alertDismissAll;
+  for (const k of keys.slice(0, 50)) {
+    if (typeof k !== 'string' || k.length > 500) continue;
+    const d = alertState.dismissed[k] || (alertState.dismissed[k] = { all: false, pages: [] });
+    if (all) d.all = true; else if (!d.pages.includes(page)) d.pages.push(page);
+  }
+  console.log(`Alert dismissed ${all ? 'on every page' : 'on the ' + page + ' page'} (${(VIEWS[page].title || page)}): ${keys.map(k => String(k).split('|')[0]).join(', ')}`);
   alertTrack(); alertStageTick();
   json(200, { ok: true });
   return true;

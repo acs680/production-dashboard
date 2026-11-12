@@ -288,9 +288,11 @@ Set them up in Settings → Keyword alerts, or in `config.json`:
 - `keywordFlashSeconds`: `0` flashes the whole time; otherwise flash that long, then a steady border.
 - `keywordItemSeconds`: how long a note or description alert stays up after its item becomes NOW or NEXT
   (60 by default). `0` keeps it up for as long as the item is NOW / NEXT. It comes back if the item does.
-- **Dismiss:** the small button under the banner clears that alert on every screen, and on ProPresenter's
-  stage display if the alert put a message or layout there. It can fire again once its item or message
-  has passed and a new one matches.
+- **Dismiss:** the small button under the banner clears that alert on the screens showing that page only;
+  other pages keep it until it ends on its own. A page with **Dismiss clears it on every page** turned on
+  (Settings → Pages; the Producer page has it on) shows **Dismiss for everyone**, which clears it on every
+  page and on ProPresenter's stage display if the alert put a message or layout there. The alert can fire
+  again once its item or message has passed and a new one matches.
 - Each page picks which alerts it shows with `"alerts"` in its `views` section: `["*"]` = all (the
   default), `[]` = none, or a list of alert names.
 
