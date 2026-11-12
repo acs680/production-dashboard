@@ -42,6 +42,16 @@ function createAnalytics(ctx) {
   const splOut = s => Object.fromEntries(Object.entries(s || {}).map(([id, v]) => [id, { avg: eToDb(v.n ? v.e / v.n : 0), max: r1(v.max), peak: r1(v.peak), seconds: v.n }]));
 
   function file() { return svc && path.join(dir, svc.file); }
+  // The service being recorded, with its open item and raw level sums, so a restart (e.g. after saving
+  // settings) carries on with the same service and the same item instead of starting new ones
+  const resumeFile = path.join(dir, '.recording.json');
+  function saveResume() {
+    try {
+      if (!svc) { fs.rmSync(resumeFile, { force: true }); return; }
+      fs.writeFileSync(resumeFile + '.tmp', JSON.stringify({ svc, seg, lastItemId, savedAt: Date.now() }));
+      fs.renameSync(resumeFile + '.tmp', resumeFile);
+    } catch (e) { ctx.log('Analytics: could not save the recording state: ' + e.message); }
+  }
   function save() {
     if (!svc) return;
     try {
@@ -50,6 +60,7 @@ function createAnalytics(ctx) {
                     spl: splOut(svc.splRaw), splRaw: undefined, inputs: ctx.splInputs().map(i => ({ id: i.id, name: i.name, calibrated: i.calibration !== 0 })) };
       fs.writeFileSync(file() + '.tmp', JSON.stringify(out, null, 1)); fs.renameSync(file() + '.tmp', file());
     } catch (e) { ctx.log('Analytics: could not save: ' + e.message); }
+    saveResume();
   }
   function closeSeg(at) {
     if (!seg) return;
@@ -63,8 +74,20 @@ function createAnalytics(ctx) {
     svc.end = svc.lastLive || at;
     save();
     ctx.log(`Analytics: recorded "${svc.title}" (${svc.segments.length} item${svc.segments.length === 1 ? '' : 's'})`);
-    svc = null;
+    svc = null; seg = null;
+    saveResume();
   }
+
+  // After a restart: pick the recording back up if it was going a moment ago; if it stopped long ago, finish it
+  try {
+    const r = JSON.parse(fs.readFileSync(resumeFile, 'utf8'));
+    if (r && r.svc && r.svc.file && /^[\w-]+\.json$/.test(r.svc.file)) {
+      svc = r.svc; seg = r.seg || null; lastItemId = r.lastItemId || null;
+      const at = Number(r.savedAt) || Date.now();
+      if (Date.now() - Math.max(at, svc.lastLive || 0) > IDLE_END_MS) { closeSeg(at); endService(at); }
+      else ctx.log(`Analytics: carrying on recording "${svc.title}"${seg ? ` (item "${seg.title}")` : ''}`);
+    }
+  } catch { /* nothing was being recorded */ }
 
   // Called with the Live item whenever it's known (every few seconds)
   function live(itemId) {
@@ -98,7 +121,8 @@ function createAnalytics(ctx) {
   }
   setInterval(() => { if (svc) sampleSpl(seg ? [svc.splRaw, seg.splRaw] : [svc.splRaw]); }, 1000);
   setInterval(save, 30e3);
-  process.on('exit', () => { if (svc) { if (seg) seg.end = Date.now(); save(); } });
+  // On the way out (a restart), save without ending the open item: the next start carries on with it
+  process.on('exit', () => { if (svc) save(); });
 
   // ---- HTTP: /analytics (page), /api/analytics (list), /api/analytics/<file>(.csv)
   function list() {

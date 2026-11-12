@@ -543,6 +543,9 @@ The dashboard records each service by itself while Planning Center Services Live
 A service starts when Live goes to its first item and ends when Live has been stopped for 20 minutes
 or a different plan comes up, so 9:00 and 11:00 services are recorded separately. Each campus records
 its own. Records are kept in the `analytics/` folder (one file per service; delete old ones any time).
+Restarting the dashboard during a service (e.g. **Save & apply** in Settings) doesn't split it: the
+recording, including the item that's running, carries on where it left off (kept in
+`analytics/.recording.json` while a service is being recorded).
 
 ## 4b. Shure wireless battery and signal (QLXD / SLXD)
 The dashboard can show RF signal bars, battery bars, and battery runtime next to each mic assignment.
