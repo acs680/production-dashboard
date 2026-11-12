@@ -569,3 +569,7 @@ html.mobile .timer { padding: 0.6rem 0.8rem 0.7rem; }
 html.mobile .timer .label { font-size: 0.85rem; }
 html.mobile .timer .value, html.mobile body.with-spl .timer .value { font-size: 2.6rem; }
 html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; }
+
+/* Services Live: End of Service, after the last item */
+.ctl-item.ctl-end { margin-top: 0.3rem; font-style: italic; color: var(--muted); border-style: dashed; }
+.ctl-item.ctl-end.on { font-style: normal; border-style: solid; }

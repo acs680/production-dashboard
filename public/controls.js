@@ -144,10 +144,14 @@
             return i.type === 'header' ? '<div class="ctl-item-h">' + esc(i.title) + '</div>'
               : '<button type="button" class="ctl-item" data-item="' + esc(i.id) + '"><span class="ctl-item-t">' + esc(i.title) + '</span>' +
                 notesOf(i).map(function (n) { return '<span class="ctl-item-note"><b>' + esc(n.category) + '</b> ' + esc(n.content).replace(/\n/g, '<br>') + '</span>'; }).join('') + '</button>';
-          }).join('') + '</div>';
+          }).join('') + '<button type="button" class="ctl-item ctl-end" data-live="live-end" title="Ends the service in Services Live, like Next on the last item">End of Service</button></div>';
       box.onclick = function (e) {
         var b = e.target.closest('button'); if (!b) return;
         var act = b.getAttribute('data-live');
+        // Ending the service records its end time in Planning Center, so ask first (also for Next on the last item)
+        var endQ = 'End the service in Planning Center Services Live? This records the service’s end time.';
+        if (act === 'live-end') { if (live && live.ended) return; if (!confirm(endQ)) return; }
+        if (act === 'live-next' && isLastItem() && !confirm(endQ)) return;
         if (act === 'take') {
           if (live && live.controller && !live.mine && !confirm(live.controller.name + ' is controlling Live. Take control from them?')) return;
           return send({ action: 'live-control', take: true });
@@ -165,11 +169,17 @@
     if (who && who.getAttribute('data-sig') !== html) { who.setAttribute('data-sig', html); who.innerHTML = html; }
     var btns = box.querySelectorAll('.ctl-item'), nextSet = false, seen = false;
     for (var i = 0; i < btns.length; i++) {
-      var id = btns[i].getAttribute('data-item'), cls = 'ctl-item';
-      if (id === String(cur)) { cls += ' on'; seen = true; }
+      var id = btns[i].getAttribute('data-item'), end = btns[i].getAttribute('data-live') === 'live-end', cls = 'ctl-item' + (end ? ' ctl-end' : '');
+      if (end ? live && live.ended : id === String(cur)) { cls += ' on'; seen = true; }
       else if (seen && !nextSet) { cls += ' next'; nextSet = true; }
       if (btns[i].className !== cls) btns[i].className = cls;
     }
+  }
+
+  // Is the live item the plan's last one (so Next ends the service)?
+  function isLastItem() {
+    var its = ((pco && pco.items) || []).filter(function (i) { return i.type !== 'header'; });
+    return !!(its.length && live && live.currentItemId && String(its[its.length - 1].id) === String(live.currentItemId));
   }
 
   // ---- timers: every ProPresenter timer, with live values

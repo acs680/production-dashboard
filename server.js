@@ -861,6 +861,7 @@ async function pcoWhoAmI() {
 }
 const personName = p => { const a = (p && p.attributes) || {}; return a.full_name || [a.first_name, a.last_name].filter(Boolean).join(' ') || a.name || 'someone'; };
 
+let liveLastItem = null, liveEnded = { planId: null, ended: false };
 async function refreshLive() {
   if (!plan) return;
   try {
@@ -878,7 +879,13 @@ async function refreshLive() {
     const cp = cref && (j.included || []).find(x => x.type === 'Person' && x.id === cref.id);
     const me = controlsOn() ? await pcoWhoAmI().catch(() => null) : null;
     if (analytics) analytics.live(currentItemId);   // how long each item runs, and the sound level during it
-    publish('live', { currentItemId, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
+    // End of Service: Live went from the plan's last item to no item (Next on the last item, here or in Live)
+    const lastId = (() => { const l = items.filter(x => x.type !== 'header'); return l.length ? String(l[l.length - 1].id) : null; })();
+    if (currentItemId) liveEnded = { planId: plan.id, ended: false };
+    else if (liveLastItem && lastId && String(liveLastItem) === lastId) liveEnded = { planId: plan.id, ended: true };
+    if (liveEnded.planId !== plan.id) liveEnded = { planId: plan.id, ended: false };
+    liveLastItem = currentItemId;
+    publish('live', { currentItemId, ended: !currentItemId && liveEnded.ended, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
                       me: me ? me.name : null, mine: !!(me && cref && me.id === cref.id) });
   } catch (e) {
     publish('live', { currentItemId: null, error: e.message });
@@ -926,6 +933,21 @@ async function liveControl(a) {
       await step(cur < 0 || cur < target ? 1 : -1);
     }
     msg = `Live: ${list[target].title}`;
+  } else if (a.action === 'live-end') {
+    // End of Service: step forward past the last item (as Next on the last item does in Live)
+    const list = items.filter(x => x.type !== 'header');
+    if (!list.length) throw new Error('The plan has no items');
+    const lastId = String(list[list.length - 1].id);
+    let seenLast = false;
+    for (let n = 0; n < 80; n++) {
+      const nowId = (await liveNow()).itemId;
+      if (!nowId && seenLast) break;
+      if (nowId && String(nowId) === lastId) seenLast = true;
+      await step(1);
+      if (seenLast) { liveLastItem = lastId; break; }
+    }
+    if (!seenLast) throw new Error('Couldn’t reach the end of the plan in Live');
+    msg = 'Live: End of Service';
   } else throw new Error('Unknown Live action');
   setTimeout(refreshLive, 150);
   return msg;

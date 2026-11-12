@@ -226,6 +226,9 @@ Pages can have a **Controls** button (bottom right) that opens controls in a sid
   controlling Live; **Take control** (it asks first if someone else has it) and **Release control**.
   Optionally (per page, **Item notes in Services Live**), each item shows its Planning Center notes
   under it, for all note categories or only the ones you pick.
+  **End of Service** is the last row, as in Live: tapping it (or Next on the last item) asks first, then
+  ends the service in Live, which records its end time. It's highlighted once the service has ended, whether
+  that happened here or in Live itself. Previous item from there goes back to the last item.
 
 - **Timers**: start, stop, reset, −1 / +1 minute, and set a countdown's length (type `25` or `25:00`).
 - **Stage message**: type a message and show it on the stage display, or clear it.
