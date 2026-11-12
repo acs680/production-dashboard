@@ -153,7 +153,7 @@ uses its default.
 | `transcriptChannels`, `transcriptLines` | Which ProdCom channels (`[]` = all) and how many lines. |
 | `timers` | ProPresenter timers to show, by name, in this order. `[]` = all. |
 | `showVideoCountdown`, `showServiceCountdown` | The Video Remaining and "Service in" clocks. Setting `"showServiceCountdown": false` at the top of `config.json` turns the built-in service clock off on every page. |
-| `showStageMessage`, `showPlanTimes` | The stage message banner and the plan times in the header (call times, rehearsals, services: finished ones drop off, NOW and NEXT always show, and later ones that don't fit fold into "+N more", which lists them on hover). |
+| `showStageMessage`, `showPlanTimes` | The stage message banner and the plan times in the header (call times, rehearsals, services: finished ones drop off and NOW and NEXT always show. Service times always show too: later call times and rehearsals that don't fit fold into "+N more", which lists them on hover, and if the services still don't fit one by one they share one chip, e.g. "Services Sun 9:00 · 10:30 AM · 12:00 PM"). |
 
 Example: a Sound page with its own SPL boxes, only the Audio and Stage ProdCom channels, and just the
 Sermon timer:

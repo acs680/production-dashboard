@@ -1079,8 +1079,9 @@
 
   // Plan times in the header: rehearsals, services, other. Past = dimmed, happening now = NOW, next = NEXT
   var ptSig = '';
-  // Header times (call, rehearsal, services): finished ones drop off; NOW and NEXT always show, then later ones as
-  // far as they fit, and the rest fold into "+N more" (hover for the list), so nothing runs off the right
+  // Header times (call, rehearsal, services): finished ones drop off; NOW and NEXT always show. Service times
+  // always show too: other later times fold into "+N more" (hover for the list) first, and if the services still
+  // don't fit one by one they share one chip ("Services 9:00 · 10:30 · 12:00 PM"). Nothing runs off the right.
   function renderPlanTimes() {
     var el = $('planTimes');
     var list = (V().showPlanTimes && pco && pco.planTimes) || [];
@@ -1092,31 +1093,58 @@
     list = list.filter(function (t, k) { return state[k] !== 'past'; });
     state = state.filter(function (x) { return x !== 'past'; });
     for (i = 0; i < list.length; i++) if (state[i] === 'future') { nextIdx = i; break; }
+    var hm = function (d) { var hh = d.getHours() % 12 || 12; return hh + ':' + pad(d.getMinutes()); };
+    var ap = function (d) { return d.getHours() >= 12 ? 'PM' : 'AM'; };
+    var dayOf = function (d) { return d.toDateString() === today ? '' : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' '; };
     var chips = list.map(function (t, idx) {
-      var d = new Date(Date.parse(t.startsAt));
-      var hh = d.getHours() % 12 || 12, time = hh + ':' + pad(d.getMinutes()) + ' ' + (d.getHours() >= 12 ? 'PM' : 'AM');
-      var day = d.toDateString() === today ? '' : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ';
+      var d = new Date(Date.parse(t.startsAt)), time = hm(d) + ' ' + ap(d), day = dayOf(d);
       var label = t.name || (t.type === 'rehearsal' ? 'Rehearsal' : t.type === 'service' ? 'Service' : 'Other');
       var st = state[idx] === 'now' ? 'now' : idx === nextIdx ? 'next' : 'future';
       var tag = st === 'now' ? '<span class="pt-tag">NOW</span>' : st === 'next' ? '<span class="pt-tag">NEXT</span>' : '';
-      return { key: st === 'now' || st === 'next', text: label + ' ' + day + time,
+      return { key: st === 'now' || st === 'next', svc: t.type === 'service', d: d, text: label + ' ' + day + time,
                html: '<span class="pt ' + esc(t.type) + ' ' + st + '" title="' + esc(label + ' \u00b7 ' + day + time) + '">' + tag + '<span class="pt-label">' + esc(label) + '</span>' +
                      '<span class="pt-time">' + esc(day + time) + '</span></span>' };
     });
-    var sig = chips.map(function (c) { return c.html; }).join('') + '|' + el.clientWidth;
+    // The room the header gives this row: the left part of the header (.brand is at most 48% of it)
+    var top = el.closest('.top');
+    var avail = top ? Math.floor(top.clientWidth * 0.48) : el.clientWidth;
+    var sig = chips.map(function (c) { return c.html; }).join('') + '|' + avail;
     if (sig === ptSig) return;
     ptSig = sig;
-    // Drop later times from the end until the row fits (NOW / NEXT stay; long names shorten with "…" instead)
-    var hide = 0, later = chips.filter(function (c) { return !c.key; }).length;
+    // Later times other than services fold first (latest first); then later services share one chip
+    var others = []; chips.forEach(function (c, k) { if (!c.key && !c.svc) others.push(k); });
+    var laterSvc = []; chips.forEach(function (c, k) { if (!c.key && c.svc) laterSvc.push(k); });
+    var hidden = {}, combine = false;
     var draw = function () {
-      var shown = chips.slice(0, chips.length - hide), rest = chips.slice(chips.length - hide);
-      el.innerHTML = shown.map(function (c) { return c.html; }).join('') +
-        (hide ? '<span class="pt more" title="' + esc(rest.map(function (c) { return c.text; }).join('\n')) + '">+' + hide + ' more</span>' : '');
+      var out = [], rest = [], combinedDone = false;
+      chips.forEach(function (c, k) {
+        if (hidden[k]) { rest.push(c.text); return; }
+        if (combine && laterSvc.indexOf(k) >= 0) {
+          if (combinedDone) return;
+          combinedDone = true;
+          var ds = laterSvc.map(function (q) { return chips[q].d; }), sameDay = ds.every(function (x) { return x.toDateString() === ds[0].toDateString(); });
+          // AM / PM only where it changes: "9:00 · 10:30 AM · 12:00 PM"
+          var times = ds.map(function (x, q) {
+            var nx = ds[q + 1], same = nx && nx.toDateString() === x.toDateString();
+            var dayHere = !sameDay && (q === 0 || ds[q - 1].toDateString() !== x.toDateString()) ? dayOf(x) : '';   // the day where it changes
+            return dayHere + hm(x) + (same && ap(nx) === ap(x) ? '' : ' ' + ap(x));
+          }).join(' \u00b7 ');
+          out.push('<span class="pt service future combined" title="' + esc(laterSvc.map(function (q) { return chips[q].text; }).join('\n')) + '"><span class="pt-label">' + (ds.length > 1 ? 'Services' : 'Service') + '</span>' +
+                   '<span class="pt-time">' + esc((sameDay ? dayOf(ds[0]) : '') + times) + '</span></span>');
+          return;
+        }
+        out.push(c.html);
+      });
+      el.innerHTML = out.join('') + (rest.length ? '<span class="pt more" title="' + esc(rest.join('\n')) + '">+' + rest.length + ' more</span>' : '');
     };
-    toggleClass(el, 'pt-fit', true);   // measure at full size: later times fold away before NOW / NEXT shorten
+    var fits = function () { return el.scrollWidth <= avail + 1; };
+    toggleClass(el, 'pt-fit', true);   // measure at full size, in the room the header gives
+    el.style.width = avail + 'px';
     draw();
-    while (hide < later && el.scrollWidth > el.clientWidth + 1) { hide++; draw(); }
-    toggleClass(el, 'pt-fit', false);
+    for (var h = others.length - 1; h >= 0 && !fits(); h--) { hidden[others[h]] = true; draw(); }
+    if (!fits() && laterSvc.length > 1) { combine = true; draw(); }
+    el.style.width = '';
+    toggleClass(el, 'pt-fit', false);   // NOW / NEXT (and the services chip) may now shorten with "…" if still needed
   }
   window.addEventListener('resize', function () { ptSig = ''; renderPlanTimes(); });
   setInterval(renderPlanTimes, 15000);   // keep NOW / NEXT current as the morning goes on
