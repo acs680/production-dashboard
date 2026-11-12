@@ -1124,7 +1124,7 @@
     var p = pco && pco.plan;
     var ptxt = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
     // A plan picked by hand (click the plan name): say so, and until when
-    var man = p && p.manualUntil ? '<span class="manual-tag" title="Picked on this screen only; other screens show the scheduled plan">THIS SCREEN \u00b7 until ' + new Date(p.manualUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : '';
+    var man = p && p.manualUntil ? (p.manualScope === 'all' ? '<span class="manual-tag all" title="Picked for every screen; Services Live and the analytics stay on the scheduled plan">PLAN OVERRIDE - EVERY SCREEN - until ' : '<span class="manual-tag" title="Picked on this screen only; other screens show the scheduled plan">PLAN OVERRIDE - THIS SCREEN - until ') + new Date(p.manualUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '</span>' : '';
     var phtml = esc(ptxt) + man;
     if ($('planTitle').innerHTML !== phtml) $('planTitle').innerHTML = phtml;
     renderPlanTimes();
@@ -1166,33 +1166,45 @@
   function loadPick() { try { var p = JSON.parse(localStorage.getItem(PICK_KEY) || 'null'); return p && p.until > Date.now() ? p : null; } catch (e) { return null; } }
   var pick = loadPick();
   function drawPlan() { renderHeader(); renderItems(); renderTeams(); renderMics(); renderAlerts(); if (typeof renderPlanTimes === 'function') renderPlanTimes(); }
+  // Every screen: a plan the producer picked for all screens (from the server); this screen's own pick comes first
+  var allPick = null;
+  function effPick() {
+    if (pick && pick.until > Date.now()) return { p: pick, scope: 'screen' };
+    if (allPick && allPick.until > Date.now()) return { p: allPick, scope: 'all' };
+    return null;
+  }
   function usePick() {
-    if (pick && pick.until <= Date.now()) setPick(null);
-    if (!pick) { pickData = null; if (schedPco) { pco = schedPco; drawPlan(); } return; }
-    var want = pick, x = new XMLHttpRequest();
+    if (pick && pick.until <= Date.now()) { pick = null; try { localStorage.removeItem(PICK_KEY); } catch (e) {} }
+    var e = effPick();
+    if (!e) { pickData = null; if (schedPco) { pco = schedPco; drawPlan(); } return; }
+    var want = e.p, x = new XMLHttpRequest();
     x.open('GET', '/api/plans/view?st=' + encodeURIComponent(want.stId) + '&plan=' + encodeURIComponent(want.planId));
     x.onload = function () {
-      if (pick !== want) return;
-      var d = null; try { d = JSON.parse(x.responseText); } catch (e) {}
-      if (x.status !== 200 || !d || !d.ok) { if (x.status === 404) setPick(null); return; }   // that plan is gone: back to the schedule
-      d.plan.manualUntil = want.until; pickData = d; pco = d; drawPlan();
+      var now = effPick(); if (!now || now.p !== want) return;
+      var d = null; try { d = JSON.parse(x.responseText); } catch (er) {}
+      if (x.status !== 200 || !d || !d.ok) { if (x.status === 404 && e.scope === 'screen') setPick(null); return; }   // that plan is gone: back to the schedule
+      d.plan.manualUntil = want.until; d.plan.manualScope = e.scope; pickData = d; pco = d; drawPlan();
     };
     x.send();
   }
+  function onPlanOverride(d) { allPick = d && d.planId ? d : null; usePick(); }
   function setPick(p) {
     pick = p && p.until > Date.now() ? p : null;
     try { if (pick) localStorage.setItem(PICK_KEY, JSON.stringify(pick)); else localStorage.removeItem(PICK_KEY); } catch (e) { /* private mode */ }
     usePick();
   }
   window.__dashPick = function () { return pick; };
+  window.__dashAllPick = function () { return allPick; };
+  window.__dashPage = function () { return (cfg.aliases && cfg.aliases[VIEW]) || VIEW; };
   window.__dashSetPick = setPick;
   // Refresh the picked plan now and then, and go back to the schedule when its time is up
-  setInterval(function () { if (pick) { if (pick.until <= Date.now()) setPick(null); else usePick(); } }, 60e3);
-  setInterval(function () { if (pick && pick.until <= Date.now()) setPick(null); }, 5e3);
+  setInterval(function () { if (effPick()) usePick(); }, 60e3);
+  var pickWas = null;
+  setInterval(function () { var e = effPick(), k = e ? e.scope + e.p.planId + e.p.until : ''; if (k !== pickWas) { pickWas = k; usePick(); } }, 5e3);
   if (pick) usePick();
   function onPCO(d) {
     schedPco = d;
-    if (!pick) { pco = d; drawPlan(); }
+    if (!effPick()) { pco = d; drawPlan(); }
     emit('dash:pco', d);
   }
   function onLive(d) { live = d; renderItems(); renderAlerts(); emit('dash:live', d); }
@@ -1217,6 +1229,7 @@
       es.addEventListener('pp', function (e) { onPP(JSON.parse(e.data)); });
       es.addEventListener('pco', function (e) { onPCO(JSON.parse(e.data)); });
       es.addEventListener('live', function (e) { onLive(JSON.parse(e.data)); });
+      es.addEventListener('planOverride', function (e) { onPlanOverride(JSON.parse(e.data)); });
       es.addEventListener('alertState', function (e) { alertState = JSON.parse(e.data) || {}; renderAlerts(); });
       es.addEventListener('shure', function (e) { onShure(JSON.parse(e.data)); });
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });

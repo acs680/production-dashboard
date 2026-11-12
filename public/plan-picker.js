@@ -11,6 +11,7 @@
     x.open('POST', '/api/plans/pick'); x.setRequestHeader('Content-Type', 'application/json'); x.setRequestHeader('X-Dashboard-Control', '1');
     x.onload = function () { var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} done(x.status, j); };
     x.onerror = function () { done(0, { error: 'Can’t reach the dashboard server' }); };
+    body.page = window.__dashPage ? window.__dashPage() : '';
     x.send(JSON.stringify(body));
   }
   function open() {
@@ -20,7 +21,8 @@
     document.body.appendChild(box);
     box.addEventListener('click', function (e) { if (e.target === box || e.target.closest('[data-close]')) close(); });
     var body = box.querySelector('.pp-body');
-    var x = new XMLHttpRequest(); x.open('GET', '/api/plans');
+    var page = window.__dashPage ? window.__dashPage() : '';
+    var x = new XMLHttpRequest(); x.open('GET', '/api/plans?page=' + encodeURIComponent(page));
     x.onload = function () {
       var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
       if (x.status !== 200) { body.innerHTML = '<div class="pp-msg">' + esc(j.error || 'Planning Center isn’t connected') + '</div>'; return; }
@@ -28,7 +30,12 @@
       if (hours.indexOf(def) < 0) hours.push(def);
       var html = '';
       var mine = window.__dashPick ? window.__dashPick() : null, cur = mine ? mine.planId : j.current;
-      html += '<div class="pp-note">Only this screen changes. Other screens, Services Live and the service analytics stay on the scheduled plan.</div>';
+      var all = j.all && j.all.until > Date.now() ? j.all : null;
+      if (!mine && all) cur = all.planId;
+      if (j.canAll) html += '<div class="pp-row"><span>Show it on</span><select data-scope><option value="screen">this screen only</option><option value="all">every screen</option></select></div>';
+      html += '<div class="pp-note">' + (j.canAll ? 'This screen only, or every screen that hasn’t picked its own plan.' : 'Only this screen changes.') + ' Services Live, the Controls and the service analytics always stay on the scheduled plan.</div>';
+      if (all) html += '<div class="pp-note">Every screen shows “' + esc(all.title) + '” until ' + esc(new Date(all.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + (all.by ? ' (picked on the ' + esc(all.by) + ' page)' : '') + '.</div>' +
+        (j.canAll ? '<div class="pp-row"><button type="button" data-clear-all>Back to the scheduled plan on every screen</button></div>' : '');
       if (mine) html += '<div class="pp-note">This screen shows a plan picked by hand until ' + esc(new Date(mine.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + '.</div>' +
         '<div class="pp-row"><button type="button" data-clear>Back to the scheduled plan now</button></div>';
       html += '<div class="pp-row"><span>Show the plan I pick for</span><select data-for>' + hours.sort(function (a, b) { return a - b; }).map(function (h) {
@@ -52,7 +59,8 @@
         if (pin && !pin.value) { msg.textContent = 'Enter the Controls PIN first'; pin.focus(); return; }
         req.pin = pin ? pin.value : '';
         send(req, function (st, r) {
-          if (st === 200) { if (window.__dashSetPick) window.__dashSetPick(req.clear ? null : r.pick); close(); return; }
+          // Every screen: the server tells all screens (this one too), and this screen's own pick is put aside so it shows here too
+          if (st === 200) { if (window.__dashSetPick && !(req.clear && req.scope === 'all')) window.__dashSetPick(req.clear || req.scope === 'all' ? null : r.pick); close(); return; }
           if (r.needPin && !body.querySelector('[data-pin]')) msg.insertAdjacentHTML('beforebegin', '<div class="pp-row"><span>Controls PIN</span><input type="password" inputmode="numeric" autocomplete="off" placeholder="Controls PIN" data-pin></div>');
           if (r.needPin) { var p2 = body.querySelector('[data-pin]'); p2.value = ''; p2.focus(); }
           msg.textContent = r.error || ('Error ' + st);
@@ -60,9 +68,13 @@
       };
       body.addEventListener('click', function (e) {
         if (e.target.closest('[data-clear]')) return go({ clear: true });
+        if (e.target.closest('[data-clear-all]')) return go({ clear: true, scope: 'all' });
         var b = e.target.closest('[data-plan]'); if (!b) return;
         var f = body.querySelector('[data-for]').value;
-        go(f === 'midnight' ? { planId: b.getAttribute('data-plan'), stId: b.getAttribute('data-st'), until: 'midnight' } : { planId: b.getAttribute('data-plan'), stId: b.getAttribute('data-st'), hours: Number(f) });
+        var sc = body.querySelector('[data-scope]'), scope = sc ? sc.value : 'screen';
+        var req = f === 'midnight' ? { planId: b.getAttribute('data-plan'), stId: b.getAttribute('data-st'), until: 'midnight' } : { planId: b.getAttribute('data-plan'), stId: b.getAttribute('data-st'), hours: Number(f) };
+        req.scope = scope;
+        go(req);
       });
     };
     x.send();

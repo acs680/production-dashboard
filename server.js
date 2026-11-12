@@ -564,6 +564,21 @@ function choosePlan(cands, now, holdMs) {
 // (Older versions switched every screen and kept that in plan-override.json; it's no longer used.)
 try { fs.unlinkSync(path.join(ROOT, 'plan-override.json')); console.log('Planning Center: removed the old all-screens plan override; picked plans are per screen now'); } catch { /* none */ }
 async function findPlan() { return findScheduledPlan(); }
+// Every screen: a page with planPickAll (the Producer's, by default) can show a picked plan on every screen
+// that hasn't picked its own. Still only what the screens show: Live, alerts, the Controls and analytics
+// stay on the scheduled plan. Kept in plan-override-all.json so it survives a restart.
+const allPickFile = path.join(ROOT, 'plan-override-all.json');
+let allPick = null, allPickTimer = null;   // { planId, stId, until, title, by }
+try { const o = JSON.parse(fs.readFileSync(allPickFile, 'utf8')); if (o && o.until > Date.now()) allPick = o; } catch { /* none */ }
+function setAllPick(o) {
+  allPick = o && o.until > Date.now() ? o : null;
+  try { if (allPick) fs.writeFileSync(allPickFile, JSON.stringify(allPick)); else fs.unlinkSync(allPickFile); } catch { /* fine */ }
+  clearTimeout(allPickTimer);
+  if (allPick) allPickTimer = setTimeout(() => { console.log('Planning Center: the every-screen plan override ended; back to the schedule'); setAllPick(null); },
+    Math.min(allPick.until - Date.now() + 200, 2 ** 31 - 1));
+  publish('planOverride', allPick || { none: true });
+}
+setTimeout(() => setAllPick(allPick), 0);
 const viewCache = new Map();   // "stId/planId" -> { at, data }: a picked plan's details, shared by the screens showing it
 async function planView(stId, planId) {
   const k = stId + '/' + planId, c = viewCache.get(k);
@@ -597,7 +612,9 @@ async function pickablePlans() {
 async function handlePlanPick(req, res, url) {
   const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
   if (url.pathname === '/api/plans' && req.method === 'GET') {
-    try { json(200, { plans: await pickablePlans(), current: plan ? String(plan.id) : null, needPin: !!(cfg.controls && cfg.controls.pin), defaultHours: Number(pco.manualPlanHours) || 4 }); }
+    const pg = String(url.searchParams.get('page') || '').toLowerCase(), pv = VIEWS[VIEW_ALIASES[pg] || pg];
+    try { json(200, { plans: await pickablePlans(), current: plan ? String(plan.id) : null, all: allPick, canAll: !!(pv && pv.planPickAll),
+                      needPin: !!(cfg.controls && cfg.controls.pin), defaultHours: Number(pco.manualPlanHours) || 4 }); }
     catch (e) { json(502, { error: e.message }); }
     return true;
   }
@@ -620,13 +637,25 @@ async function handlePlanPick(req, res, url) {
     const ok = crypto.timingSafeEqual(crypto.createHash('sha256').update(String(a.pin || '')).digest(), crypto.createHash('sha256').update(want).digest());
     if (!ok) { await new Promise(r => setTimeout(r, 800)); json(401, { error: a.pin ? 'Wrong PIN' : 'Enter the Controls PIN', needPin: true }); return true; }
   }
-  if (a.clear) { json(200, { ok: true }); return true; }
+  // Every screen: only from a page allowed to (Settings → Pages → "Plan override on every screen")
+  const pg = String(a.page || '').toLowerCase(), pageName = VIEW_ALIASES[pg] || pg, pv = VIEWS[pageName];
+  const everyScreen = a.scope === 'all';
+  if (everyScreen && !(pv && pv.planPickAll)) { json(403, { error: 'This page can’t change the plan on every screen' }); return true; }
+  if (a.clear) {
+    if (everyScreen) { setAllPick(null); console.log(`Planning Center: every screen back to the scheduled plan (from the ${(pv && pv.title) || pageName} page)`); }
+    json(200, { ok: true }); return true;
+  }
   const p = (await pickablePlans().catch(() => [])).find(x => String(x.planId) === String(a.planId) && String(x.stId) === String(a.stId));
   if (!p) { json(400, { error: 'That plan isn’t in the watched service types' }); return true; }
   let until;
   if (a.until === 'midnight') { const d = new Date(); d.setHours(24, 0, 0, 0); until = d.getTime(); }
   else until = Date.now() + Math.max(0.25, Math.min(48, Number(a.hours) || Number(pco.manualPlanHours) || 4)) * 3600e3;
-  json(200, { ok: true, pick: { planId: String(p.planId), stId: String(p.stId), until, title: [p.serviceType, p.dates, p.title].filter(Boolean).join(' · ') } });
+  const pick = { planId: String(p.planId), stId: String(p.stId), until, title: [p.serviceType, p.dates, p.title].filter(Boolean).join(' · ') };
+  if (everyScreen) {
+    setAllPick({ ...pick, by: (pv && pv.title) || pageName });
+    console.log(`Planning Center: every screen shows "${pick.title}" until ${new Date(until).toLocaleString()} (from the ${(pv && pv.title) || pageName} page; Live and analytics stay on the scheduled plan)`);
+  }
+  json(200, { ok: true, scope: everyScreen ? 'all' : 'screen', pick });
   return true;
 }
 
@@ -1314,6 +1343,7 @@ const VIEW_BASE = {
   // row (1-3, default 1) puts the column in a second or third row; layoutRows gives each row's relative height.
   layout: [], layoutRows: [1, 1, 1],
   mobile: false,   // on screens narrower than 900 px: one column that scrolls like a web page
+  planPickAll: false,   // this page's plan picker can also show a plan on every screen (not only this one)
   alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
@@ -1340,7 +1370,7 @@ const VIEW_DEFAULTS = {
   video: { title: 'Video', itemNoteCategories: (cfg.video && cfg.video.itemNoteCategories) || ['Cameras'],
            teams: (cfg.video && cfg.video.teams) || ['Video'], teamTitle: 'Video Team',
            planNoteCategories: (cfg.video && cfg.video.planNoteCategories) || ['Cameras'], planNotesTitle: 'Camera Notes' },
-  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true },
+  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true, planPickAll: true },
 };
 const VIEW_ALIASES = { production: 'producer' };
 const VIEWS = {};
@@ -1359,6 +1389,7 @@ const VIEWS = {};
     v.controls = v.controls === true;
     v.mobile = v.mobile === true;
     v.alertDismissAll = v.alertDismissAll === true;
+    v.planPickAll = v.planPickAll === true;
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];
