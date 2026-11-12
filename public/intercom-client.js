@@ -262,10 +262,17 @@
       return p;
     }
     connect();
-    // Start audio now if this was opened with a tap; a page that listens in the background (opts.deferAudio)
-    // waits for the first click instead, since Safari keeps an engine made before any click silent
-    if (!opts.deferAudio) audio().catch(function (e) { status('Can’t play audio here: ' + (e && e.message || e), true); });
-    return { leave: leave, startAudio: unlockAudio, audioRunning: function () { return !!(ctx && ctx.state === 'running'); } };
+    // Start audio now (a tap opened it, or the browser allows sound without one). If sound is blocked, a page
+    // listening in the background drops that engine (resetAudio) so its first click makes a fresh one: Safari
+    // keeps an engine made before any click silent
+    audio().catch(function (e) { status('Can’t play audio here: ' + (e && e.message || e), true); });
+    // If the browser wouldn't start sound without a click, drop that engine so the click makes a fresh one (Safari)
+    function resetAudio() {
+      if (!ctx || ctx.state === 'running') return;
+      try { ctx.close(); } catch (e) { /* fine */ }
+      ctx = null; audioReady = null; player = null;
+    }
+    return { leave: leave, startAudio: unlockAudio, resetAudio: resetAudio, audioRunning: function () { return !!(ctx && ctx.state === 'running'); } };
   }
   window.Intercom = { mount: mount };
 })();

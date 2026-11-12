@@ -512,9 +512,16 @@ pick a station and **Listen in the background**. The page joins by itself, liste
 talk), with nothing on screen, at the volume you set. In the station grid, turn off **Phone page** for
 stations like this so they aren't offered on /comms. Browsers play sound only after one click or tap
 on the page, so the page shows "Click anywhere to turn on comms audio" until then. On a TV with no
-mouse, let the browser play sound by itself: Chrome, start it with `--autoplay-policy=no-user-gesture-required`
-(e.g. in a kiosk shortcut); Safari on a Mac, Safari → Settings for This Website → Auto-Play →
-Allow All Auto-Play.
+mouse, let the browser play sound by itself (set it up once, with a mouse plugged in); the page then
+starts listening on its own after every reload and restart:
+- **Safari (Mac):** open the page, then Safari → Settings for This Website → Auto-Play → **Allow All
+  Auto-Play** (or Safari → Settings → Websites → Auto-Play, and set the dashboard's address to it).
+- **Chrome / Chromium (Mac, Windows, Raspberry Pi):** start it with
+  `--autoplay-policy=no-user-gesture-required`, e.g. on a Pi:
+  `chromium-browser --kiosk --autoplay-policy=no-user-gesture-required http://dashboard.local:8080/greenroom`
+- **Firefox:** click the icon left of the address → Autoplay → **Allow Audio and Video**.
+- A key press counts as a click too, so a keyboard, or a remote that sends key presses, works without
+  any setting.
 
 Each channel has a **TALK** button (tap to latch on, tap again for off; or hold to talk only while
 pressed), **Listening / Muted**, and a volume slider. The channel shows who is talking on it. Use

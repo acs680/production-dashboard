@@ -36,7 +36,7 @@
       return note('Comms: enter the intercom PIN to listen', function () { var p = window.prompt('Intercom PIN'); if (p) { lsSet('pin', p); note(''); startBackground(); } });
     }
     var box = document.createElement('div'); box.className = 'hidden'; box.id = 'icBackground'; document.body.appendChild(box);
-    bg = window.Intercom.mount(box, { station: view.commsStation, name: view.title || view.commsStation, pin: lsGet('pin'), listenOnly: true, deferAudio: true,
+    bg = window.Intercom.mount(box, { station: view.commsStation, name: view.title || view.commsStation, pin: lsGet('pin'), listenOnly: true,
       volume: (Number(view.commsVolume) || 100) / 100,
       onError: function (msg) { bg = null; box.remove(); if (/PIN/.test(msg)) { lsSet('pin', ''); startBackground(); } else note('Comms: ' + msg, function () { note(''); startBackground(); }); } });
     // Browsers only play sound after someone clicks or taps the page once. Safari counts click, touchend and
@@ -53,8 +53,10 @@
       if (bg.audioRunning()) { note(''); EVENTS.forEach(function (ev) { document.removeEventListener(ev, unlock, true); }); }
       else note('Click anywhere to turn on comms audio', unlock);
     };
+    // A TV whose browser allows sound by itself (see the README) starts straight away; otherwise wait for a click
+    var firstCheck = function () { if (bg && !bg.audioRunning() && bg.resetAudio) bg.resetAudio(); check(); };
     EVENTS.forEach(function (ev) { document.addEventListener(ev, unlock, true); });
-    setTimeout(check, 1500);
+    setTimeout(firstCheck, 1500);
   }
   // Docked: the page's layout has a Comms column, so the intercom lives there (no button, always open)
   var dockIc = null;
