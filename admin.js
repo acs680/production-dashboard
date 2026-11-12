@@ -178,6 +178,8 @@ module.exports = function createAdmin(ctx) {
     };
     checkBoxes(get(c, ['spl', 'boxes']), 'spl.boxes');
     // ProPresenter controls: a page can only turn them on once there's a Controls PIN
+    const sp = get(c, ['controls', 'stagePresets']);
+    if (sp != null && (!Array.isArray(sp) || sp.some(t => typeof t !== 'string' || t.length > 300))) errs.push({ path: 'controls.stagePresets', message: 'each preset must be text of up to 300 characters' });
     const cpin = get(c, ['controls', 'pin']);
     if (cpin && String(cpin).length < 4) errs.push({ path: 'controls.pin', message: 'use at least 4 characters' });
     if (!isCampus) for (const [name, v] of Object.entries(c.views || {}))

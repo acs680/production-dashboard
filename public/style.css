@@ -438,6 +438,22 @@ body.ctl-drawer-open .page-btns { display: none; }
 .ctl-drawer button.big, .ctl-docked button.big { flex: 1; font-size: 1.3rem; padding: 0.8rem; }
 .ctl-drawer button.on, .ctl-docked button.on { background: var(--live-bg); border-color: var(--live); color: var(--live); font-weight: 700; }
 .ctl-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.ctl-sub { color: var(--muted); font-size: 0.85em; font-weight: 700; margin-top: 0.3rem; }
+.ctl-presets { margin-bottom: 0.4rem; }
+.ctl-presets button { min-height: 2.4rem; }
+.ctl-msg { border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.55rem 0.65rem; display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.45rem; }
+.ctl-msg.on { border-color: var(--live); box-shadow: inset 3px 0 0 var(--live); }
+.ctl-msg-head { display: flex; flex-direction: column; gap: 0.1rem; }
+.ctl-msg-tpl { color: var(--muted); font-size: 0.85em; }
+.ctl-msg-tok { display: grid; grid-template-columns: minmax(5rem, 30%) 1fr; gap: 0.5rem; align-items: center; font-size: 0.9em; color: var(--muted); }
+.ctl-msg-tok input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 0.4rem; padding: 0.35rem 0.5rem; min-width: 0; }
+.ctl-msg-on { display: none; color: var(--live); font-weight: 700; font-size: 0.85em; margin-left: auto; }
+.ctl-msg.on .ctl-msg-on { display: inline; }
+.ctl-groups button { border-left: 4px solid var(--line); min-height: 2.6rem; }
+.ctl-np-time { display: block; color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; margin-top: 0.1rem; }
+.ctl-tracks { display: flex; flex-direction: column; gap: 0.25rem; max-height: 16rem; overflow-y: auto; }
+.ctl-tracks button { display: flex; justify-content: space-between; gap: 0.6rem; text-align: left; }
+.ctl-tracks button small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ctl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.45rem; }
 .ctl-grid button { text-align: left; min-height: 3rem; }
 .ctl-drawer input, .ctl-docked input, .ctl-drawer textarea, .ctl-docked textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.5rem 0.6rem; }

@@ -439,7 +439,12 @@
         F('propresenter.showVideoCountdown', 'Video Remaining clock', 'Time left on the video that’s playing.', () => toggle('propresenter.showVideoCountdown')),
         F('propresenter.showStageMessage', 'Stage message banner', 'Show ProPresenter’s stage message across the top.', () => toggle('propresenter.showStageMessage'))),
       card('Controls', 'Pages can have a Controls button that opens controls for ProPresenter (timers, stage message, stage layouts, slides, macros, looks and clearing layers) and Planning Center Services Live (previous / next item, take control). Turn it on per page under Pages. Every screen asks for this PIN once before the controls work; with no PIN, the controls are off everywhere.',
-        F('controls.pin', 'Controls PIN', 'At least 4 characters. Share it only with people who should run ProPresenter and Services Live from a dashboard page. Changing it locks every screen until the new PIN is entered.', () => secret('controls.pin'))),
+        F('controls.pin', 'Controls PIN', 'At least 4 characters. Share it only with people who should run ProPresenter and Services Live from a dashboard page. Changing it locks every screen until the new PIN is entered.', () => secret('controls.pin')),
+        F('controls.stagePresets', 'Stage message presets', 'One-tap stage messages in the Controls’ Stage message box, e.g. “Wrap up”, “2 minutes”, “Stretch”. The one showing is highlighted.', () => {
+          const list = (get('controls.stagePresets') || []).map(t => ({ text: String(t) }));
+          return rows(list, [{ key: 'text', label: 'Message', placeholder: 'e.g. Wrap up' }],
+            (l, rr) => { set('controls.stagePresets', l.map(r => r.text)); if (rr) render(); }, { addLabel: '+ Add preset', newRow: { text: '' } });
+        })),
     ] },
     { id: 'pco', title: 'Planning Center', intro: 'Order of service, teams, notes and service times come from Planning Center Services.', render: () => [
       card('Sign-in', 'Create a Personal Access Token at api.planningcenteronline.com/oauth/applications.',
@@ -1097,7 +1102,7 @@
       card('Controls', data.secretsSet['controls.pin'] || get('controls.pin') ? 'A Controls button on this page opens the controls. Best on a screen with a mouse or touch, like the producer’s computer or an iPad.' : 'Set a Controls PIN under ProPresenter first.',
         F(viewPath('controls'), 'Controls button', null, () => toggle(viewPath('controls'))),
         F(viewPath('controlGroups'), 'Controls shown', null, () => tags(viewPath('controlGroups'), { mode: 'allIfEmpty', allLabel: 'All', ordered: false,
-          suggest: [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
+          suggest: [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['messages', 'Messages'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
         F(viewPath('controlLiveNotes'), 'Item notes in Services Live', 'Show each item’s Planning Center notes under it in the Services Live controls.', () => toggle(viewPath('controlLiveNotes')), { showIf: () => !!v.controls }),
         F(viewPath('controlLiveNoteCategories'), 'Note categories', null, () => tags(viewPath('controlLiveNoteCategories'), { mode: 'allIfEmpty', allLabel: 'All categories', ordered: false, suggest: opts.itemNoteCategories }), { showIf: () => !!v.controls && !!v.controlLiveNotes }),
         F(viewPath('controlMacros'), 'Macros shown', 'Leave on All, or pick the macros this page’s team needs.', () => tags(viewPath('controlMacros'), { mode: 'allIfEmpty', allLabel: 'All', suggest: opts.macros, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.controls })),

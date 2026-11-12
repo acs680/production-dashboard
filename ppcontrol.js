@@ -5,7 +5,8 @@
  * - Actions use ProPresenter's network API (the same connection the clocks use):
  *   timers (start / stop / reset / ±time / set a countdown), stage message, stage layouts (what each
  *   stage screen shows), slides (previous / next /
- *   a slide of the current presentation), macros, looks, props (on / off), and clearing layers.
+ *   a slide or group of the current presentation), macros, looks, props (on / off), messages, audio
+ *   (playlist, play / pause, next / previous), video and media transport, and clearing layers.
  * - Lists (macros, looks, props, the current presentation's slides) are published to the pages as "ppctl".
  */
 'use strict';
@@ -25,6 +26,9 @@ const MAX_BODY = 4000;
 function createControls(ctx) {
   // ctx: { ppBase, fetchWithTimeout, publish, pin(), log, refresh(), enabled() }
   const state = { ok: false, error: '', macros: [], looks: [], props: [], currentLook: null, presentation: null, slideIndex: null,
+                  messages: [],                                // [{ id, name, template, tokens: [{ name, text }], on }]
+                  audio: null,                                 // { playlist: { id, name }, items: [{ id, name, artist, duration }], current: { name, artist, duration, playing, time }, itemId }
+                  media: null,                                 // what's playing on the presentation layer: { name, duration, playing, time }
                   stageLayouts: [], stageScreens: [] };   // stageScreens: [{ id, name, layout (current layout id) }]
   let lastPresUuid = null, lastListsAt = 0;
 
@@ -54,6 +58,7 @@ function createControls(ctx) {
         lastListsAt = now;
       }
       const [idx, look, map, props] = await Promise.allSettled([pp('GET', '/v1/presentation/slide_index'), pp('GET', '/v1/look/current'), pp('GET', '/v1/stage/layout_map'), pp('GET', '/v1/props')]);
+      await pollMore();
       // Props, and which are showing now: [{ id: { uuid, name, index }, is_active }]
       if (props.status === 'fulfilled' && Array.isArray(props.value))
         state.props = props.value.map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Prop', on: !!x.is_active })).filter(x => x.id);
@@ -84,6 +89,36 @@ function createControls(ctx) {
     } catch (e) { state.ok = false; state.error = e.message; }
     ctx.publish('ppctl', state);
   }
+  // Messages (ProPresenter's saved audience messages), the audio playlist and what's playing on each layer
+  let audioListId = null;
+  async function pollMore() {
+    const [msgs, aAct, aFoc, aCur, aTime, vCur, vTime] = await Promise.allSettled([
+      pp('GET', '/v1/messages'), pp('GET', '/v1/audio/playlist/active'), pp('GET', '/v1/audio/playlist/focused'),
+      pp('GET', '/v1/transport/audio/current'), pp('GET', '/v1/transport/audio/time'),
+      pp('GET', '/v1/transport/presentation/current'), pp('GET', '/v1/transport/presentation/time')]);
+    if (msgs.status === 'fulfilled' && Array.isArray(msgs.value))
+      state.messages = msgs.value.map(m => ({ id: idOf(m).uuid, name: idOf(m).name || 'Message', template: String(m.message || ''), on: !!m.is_active,
+        // only text tokens can be typed in; timer and clock tokens keep what's set up in ProPresenter
+        tokens: (Array.isArray(m.tokens) ? m.tokens : []).filter(t => t && t.name && t.text !== undefined)
+          .map(t => ({ name: t.name, text: typeof t.text === 'object' && t.text ? String(t.text.text || '') : String(t.text || '') })) })).filter(m => m.id);
+    const val = r => (r.status === 'fulfilled' ? r.value : null);
+    const cur = (c, t) => c && (c.name || c.uuid) ? { name: c.name || '', artist: c.artist || '', duration: Number(c.duration) || 0, playing: !!c.is_playing, time: Number(val(t)) || 0 } : null;
+    // The audio playlist that's playing, else the one picked in ProPresenter
+    const act = val(aAct), foc = val(aFoc), pick = (act && act.playlist && act.playlist.uuid) ? act : (foc && foc.playlist && foc.playlist.uuid ? foc : (foc && foc.uuid ? { playlist: foc } : null));
+    const plId = pick && pick.playlist ? pick.playlist.uuid : null;
+    let items = state.audio ? state.audio.items : [];
+    if (plId && plId !== audioListId) {
+      const pl = await pp('GET', `/v1/audio/playlist/${plId}`).catch(() => null);
+      const one = Array.isArray(pl) ? pl[0] : pl;
+      items = ((one && one.items) || []).map(x => ({ id: idOf(x).uuid, name: idOf(x).name || 'Track', artist: x.artist || '', duration: Number(x.duration) || 0 })).filter(x => x.id);
+      audioListId = plId;
+    }
+    if (!plId) { items = []; audioListId = null; }
+    state.audio = plId || cur(val(aCur), aTime) ? { playlist: plId ? { id: plId, name: pick.playlist.name || 'Audio playlist' } : null, items,
+      itemId: act && act.item ? act.item.uuid : null, current: cur(val(aCur), aTime) } : null;
+    state.media = cur(val(vCur), vTime);
+  }
+
   setInterval(poll, 1500);
   poll();
 
@@ -163,6 +198,38 @@ function createControls(ctx) {
         await pp('GET', `/v1/prop/${id}/${on ? 'trigger' : 'clear'}`);
         if (pr) pr.on = on;
         return `${pr ? pr.name : 'Prop'}: ${on ? 'showing' : 'off'}`;
+      }
+      case 'message': {
+        const m = state.messages.find(x => x.id === id);
+        if (a.op === 'hide') { await pp('GET', `/v1/message/${id}/clear`); if (m) m.on = false; return `${m ? m.name : 'Message'}: hidden`; }
+        // Text tokens typed on the page; anything not typed keeps its last value in ProPresenter
+        const typed = a.tokens && typeof a.tokens === 'object' ? a.tokens : {};
+        const body = ((m && m.tokens) || []).filter(t => typed[t.name] != null).map(t => ({ name: t.name, text: { text: String(typed[t.name]).slice(0, 300) } }));
+        await pp('POST', `/v1/message/${id}/trigger`, body);
+        if (m) { m.on = true; for (const t of m.tokens) if (typed[t.name] != null) t.text = String(typed[t.name]); }
+        return `${m ? m.name : 'Message'}: showing`;
+      }
+      case 'audio': {
+        const ops = { play: '/v1/transport/audio/play', pause: '/v1/transport/audio/pause', next: '/v1/trigger/audio/next', previous: '/v1/trigger/audio/previous' };
+        if (a.op === 'track') {
+          const pl = state.audio && state.audio.playlist; if (!pl || !id) throw new Error('No audio playlist');
+          await pp('GET', `/v1/audio/playlist/${pl.id}/${id}/trigger`);
+          return `Playing ${(state.audio.items.find(x => x.id === id) || {}).name || 'track'}`;
+        }
+        if (!ops[a.op]) throw new Error('Unknown audio action');
+        await pp('GET', ops[a.op]);
+        return { play: 'Audio playing', pause: 'Audio paused', next: 'Next track', previous: 'Previous track' }[a.op];
+      }
+      case 'media': {
+        const layer = a.layer === 'announcement' ? 'announcement' : 'presentation';
+        if (a.op === 'play' || a.op === 'pause') { await pp('GET', `/v1/transport/${layer}/${a.op}`); return a.op === 'play' ? 'Playing' : 'Paused'; }
+        if (a.op === 'back' || a.op === 'forward') {
+          const n = Math.max(1, Math.min(600, Math.round(Number(a.seconds) || 10)));
+          await pp('GET', `/v1/transport/${layer}/skip_${a.op === 'back' ? 'backward' : 'forward'}/${n}`);
+          return `${a.op === 'back' ? 'Back' : 'Ahead'} ${n} s`;
+        }
+        if (a.op === 'end') { await pp('GET', `/v1/transport/${layer}/go_to_end`); return 'Jumped to the end'; }
+        throw new Error('Unknown media action');
       }
       case 'props-clear': {
         await pp('GET', '/v1/clear/layer/props');

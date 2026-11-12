@@ -123,7 +123,7 @@ const defaults = {
     productionLines: 60,   // how many lines the production page keeps on screen
   },
   // ProPresenter controls on pages that turn them on (Pages → Controls). Every action needs this PIN.
-  controls: { pin: '' },
+  controls: { pin: '', stagePresets: [] },   // stagePresets: one-tap stage messages in the Controls, e.g. "Wrap up"
   // Built-in intercom (talk / listen in the browser, /comms on phones). Stations say who may talk where.
   intercom: {
     enabled: false,
@@ -2231,7 +2231,7 @@ const server = http.createServer(async (req, res) => {
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0,
-      chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn(),
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
       intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
       secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));
   }

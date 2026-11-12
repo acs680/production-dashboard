@@ -235,6 +235,17 @@ Pages can have a **Controls** button (bottom right) that opens controls in a sid
 - **Macros** and **Looks**: one tap to trigger. The current look is highlighted.
 - **Props**: tap a prop to show it; it's highlighted while it's showing, and a second tap takes it off.
   **Clear all props** takes them all off.
+- **Stage message presets**: one-tap stage messages (e.g. "Wrap up", "2 minutes"), set under Settings →
+  ProPresenter → Controls → Stage message presets. The one showing is highlighted.
+- **Messages**: ProPresenter's saved audience messages (made in ProPresenter's Messages window). Each one has a
+  box for each of its text fields (e.g. {Child} in "Parent of {Child}"); type, then **Show** (or Enter).
+  **Hide** takes it off. Timer and clock fields keep what's set up in ProPresenter.
+- **Groups**: each section of the current song (Verse 1, Chorus, Bridge...) in order, in its color; a tap
+  goes to that section's first slide. The section showing now is highlighted.
+- **Video & media**: what's playing on the presentation layer with its time left, ⏪ 10 s, play / pause,
+  10 s ⏩ and jump to the end.
+- **Audio**: what's playing in ProPresenter's audio playlist, previous / play-pause / next, and the playlist's
+  tracks to tap (the one playing is highlighted).
 - **Clear**: slide, media, video input, props, messages, announcements, audio, or everything.
 
 To turn them on:

@@ -5,7 +5,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var cfg = null, view = null, pp = null, ppRecv = 0, ctl = null, open = false, pco = null, live = null;
-  var GROUPS = [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']];
+  var GROUPS = [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['messages', 'Messages'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']];
   var LAYERS = [['slide', 'Slide'], ['media', 'Media'], ['video_input', 'Video input'], ['props', 'Props'], ['messages', 'Messages'], ['announcements', 'Announcements'], ['audio', 'Audio']];
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -80,8 +80,12 @@
     body.innerHTML = html;
     $('ctlLock').onclick = function () { lsSet('pin', ''); render(); };
     if (wants('stage')) {
-      $('ctlBody-stage').innerHTML = '<div class="ctl-now" id="ctlStageNow"></div><textarea id="ctlStageText" rows="2" maxlength="500" placeholder="Message for the stage display"></textarea>' +
+      var presets = (cfg && cfg.controlStagePresets) || [];
+      $('ctlBody-stage').innerHTML = '<div class="ctl-now" id="ctlStageNow"></div>' +
+        (presets.length ? '<div class="ctl-grid ctl-presets" id="ctlStagePresets">' + presets.map(function (t, i) { return '<button type="button" data-preset="' + i + '" title="Show this on the stage display">' + esc(t) + '</button>'; }).join('') + '</div>' : '') +
+        '<textarea id="ctlStageText" rows="2" maxlength="500" placeholder="Message for the stage display"></textarea>' +
         '<div class="ctl-row"><button type="button" class="primary" id="ctlStageShow">Show</button><button type="button" id="ctlStageClear">Clear</button></div>';
+      if ($('ctlStagePresets')) $('ctlStagePresets').onclick = function (e) { var b = e.target.closest('[data-preset]'); if (b) send({ action: 'stage', text: presets[Number(b.getAttribute('data-preset'))] }); };
       $('ctlStageShow').onclick = function () { var t = $('ctlStageText').value; if (t.replace(/\s/g, '')) send({ action: 'stage', text: t }); };
       $('ctlStageClear').onclick = function () { send({ action: 'stage', text: '' }); };
     }
@@ -97,10 +101,15 @@
     }
     update();
   }
-  function updateStage() { var n = $('ctlStageNow'), m = pp && pp.stageMessage; if (n) n.innerHTML = m ? 'Showing: <b>' + esc(m) + '</b>' : '<span class="muted">No stage message showing</span>'; }
+  function updateStage() {
+    var n = $('ctlStageNow'), m = pp && pp.stageMessage; if (n) n.innerHTML = m ? 'Showing: <b>' + esc(m) + '</b>' : '<span class="muted">No stage message showing</span>';
+    var ps = document.querySelectorAll('#ctlStagePresets [data-preset]');   // light the preset that's showing
+    for (var i = 0; i < ps.length; i++) ps[i].className = m && ps[i].textContent === String(m).trim() ? 'on' : '';
+  }
   // Each group draws on its own: a problem in one shows in its box and never blanks the others
   var PARTS = [['live', updateLive], ['timers', updateTimers], ['stage', updateStage], ['layouts', updateLayouts],
-               ['slides', updateSlides], ['macros', updateMacros], ['looks', updateLooks], ['props', updateProps]];
+               ['slides', updateSlides], ['macros', updateMacros], ['looks', updateLooks], ['props', updateProps],
+               ['messages', updateMessages], ['groups', updateGroups], ['media', updateMedia], ['audio', updateAudio]];
   function update() {
     if (!open || !enabled() || !lsGet('pin')) return;
     for (var i = 0; i < PARTS.length; i++) {
@@ -278,6 +287,104 @@
       return '<button type="button" data-id="' + esc(m.id) + '"' + (ctl.currentLook === m.id ? ' class="on"' : '') + '>' + esc(m.name) + '</button>';
     }).join('') + '</div>' : '<div class="muted">No looks in ProPresenter.</div>';
     box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'look', id: b.getAttribute('data-id') }); };
+  }
+
+  // Messages: ProPresenter's saved (audience) messages. Type into each text field, then Show; Hide takes it off.
+  function updateMessages() {
+    var box = $('ctlBody-messages'); if (!box) return;
+    var list = (ctl && ctl.messages) || [];
+    var sig = list.map(function (m) { return m.id + m.name + m.template + m.tokens.map(function (t) { return t.name; }).join(','); }).join('|');
+    if (sig !== sigs.messages) {
+      sigs.messages = sig;
+      box.innerHTML = list.length ? list.map(function (m) {
+        return '<div class="ctl-msg" data-id="' + esc(m.id) + '"><div class="ctl-msg-head"><b>' + esc(m.name) + '</b><span class="ctl-msg-tpl">' + esc(m.template) + '</span></div>' +
+          m.tokens.map(function (t) { return '<label class="ctl-msg-tok"><span>' + esc(t.name) + '</span><input type="text" maxlength="300" data-token="' + esc(t.name) + '" value="' + esc(t.text) + '"></label>'; }).join('') +
+          '<div class="ctl-row"><button type="button" class="primary" data-op="show">Show</button><button type="button" data-op="hide">Hide</button><span class="ctl-msg-on">● Showing</span></div></div>';
+      }).join('') : '<div class="muted">No messages in ProPresenter. Make them in ProPresenter’s Messages window (Show → Messages).</div>';
+      box.onclick = function (e) {
+        var b = e.target.closest('[data-op]'); if (!b) return;
+        var card = b.closest('.ctl-msg'), tokens = {}, ins = card.querySelectorAll('[data-token]');
+        for (var i = 0; i < ins.length; i++) tokens[ins[i].getAttribute('data-token')] = ins[i].value;
+        send({ action: 'message', id: card.getAttribute('data-id'), op: b.getAttribute('data-op'), tokens: tokens });
+      };
+      box.onkeydown = function (e) { if (e.key === 'Enter' && e.target.getAttribute('data-token') != null) { var s = e.target.closest('.ctl-msg').querySelector('[data-op="show"]'); if (s) s.click(); } };
+    }
+    var cards = box.querySelectorAll('.ctl-msg');
+    for (var c = 0; c < cards.length; c++) {
+      var m = list.filter(function (x) { return x.id === cards[c].getAttribute('data-id'); })[0];
+      cards[c].className = 'ctl-msg' + (m && m.on ? ' on' : '');
+    }
+  }
+
+  // Groups: each section of the current presentation (Verse 1, Chorus...), in order; a tap goes to its first slide
+  function updateGroups() {
+    var box = $('ctlBody-groups'); if (!box) return;
+    var p = ctl && ctl.presentation, idx = ctl ? ctl.slideIndex : null, groups = [];
+    if (p) p.slides.forEach(function (s, i) {
+      var prev = p.slides[i - 1];
+      if (!prev || prev.group !== s.group) groups.push({ name: s.group || 'Slides', color: s.color, first: s.index, last: s.index });
+      else groups[groups.length - 1].last = s.index;
+    });
+    var sig = (p ? p.id + ':' + groups.map(function (g) { return g.name + g.first; }).join('|') : '-');
+    if (sig !== sigs.groups) {
+      sigs.groups = sig;
+      box.innerHTML = !p ? '<div class="muted">No presentation is showing.</div>' : '<div class="ctl-grid ctl-groups">' + groups.map(function (g) {
+        return '<button type="button" data-index="' + g.first + '" data-last="' + g.last + '"' + (g.color ? ' style="border-left-color:' + g.color + '"' : '') + '>' + esc(g.name) + '</button>';
+      }).join('') + '</div>';
+      box.onclick = function (e) { var b = e.target.closest('[data-index]'); if (b) send({ action: 'slide', index: Number(b.getAttribute('data-index')) }); };
+    }
+    var bs = box.querySelectorAll('[data-index]');
+    for (var i = 0; i < bs.length; i++) bs[i].className = idx != null && idx >= Number(bs[i].getAttribute('data-index')) && idx <= Number(bs[i].getAttribute('data-last')) ? 'on' : '';
+  }
+
+  // What's playing: "name · 1:23 / 4:56 (3:33 left)"
+  function nowPlaying(c, none) {
+    if (!c) return '<span class="muted">' + none + '</span>';
+    var left = c.duration ? Math.max(0, Math.round(c.duration - c.time)) : null;
+    return '<b>' + esc(c.name || 'Untitled') + '</b>' + (c.artist && c.artist !== 'unknown' ? ' · ' + esc(c.artist) : '') +
+      '<span class="ctl-np-time">' + fmt(Math.round(c.time)) + (c.duration ? ' / ' + fmt(Math.round(c.duration)) + ' · ' + fmt(left) + ' left' : '') + (c.playing ? '' : ' · paused') + '</span>';
+  }
+  function updateMedia() {
+    var box = $('ctlBody-media'); if (!box) return;
+    if (!sigs.media) {
+      sigs.media = 1;
+      box.innerHTML = '<div class="ctl-now" id="ctlMediaNow"></div><div class="ctl-row">' +
+        '<button type="button" data-op="back">⏪ 10 s</button><button type="button" class="primary big" data-op="toggle" id="ctlMediaPlay">Play</button>' +
+        '<button type="button" data-op="forward">10 s ⏩</button><button type="button" data-op="end" title="Jump to the end of the video">⏭ End</button></div>';
+      box.onclick = function (e) {
+        var b = e.target.closest('[data-op]'); if (!b) return;
+        var op = b.getAttribute('data-op'), c = ctl && ctl.media;
+        if (op === 'end' && !confirm('Jump to the end of the video?')) return;
+        send({ action: 'media', op: op === 'toggle' ? (c && c.playing ? 'pause' : 'play') : op, seconds: 10 });
+      };
+    }
+    var c = ctl && ctl.media;
+    $('ctlMediaNow').innerHTML = nowPlaying(c, 'No video or media playing');
+    $('ctlMediaPlay').textContent = c && c.playing ? '❚❚ Pause' : '▶ Play';
+  }
+  function updateAudio() {
+    var box = $('ctlBody-audio'); if (!box) return;
+    var a = ctl && ctl.audio, items = (a && a.items) || [];
+    var sig = (a && a.playlist ? a.playlist.id : '-') + '#' + items.map(function (x) { return x.id; }).join('|');
+    if (sig !== sigs.audio) {
+      sigs.audio = sig;
+      box.innerHTML = '<div class="ctl-now" id="ctlAudioNow"></div><div class="ctl-row">' +
+        '<button type="button" data-op="previous">⏮ Previous</button><button type="button" class="primary big" data-op="toggle" id="ctlAudioPlay">Play</button><button type="button" data-op="next">Next ⏭</button></div>' +
+        (items.length ? '<div class="ctl-sub">' + esc(a.playlist.name) + '</div><div class="ctl-tracks">' + items.map(function (x) {
+          return '<button type="button" data-track="' + esc(x.id) + '"><span>' + esc(x.name) + (x.artist && x.artist !== 'unknown' ? ' <small>' + esc(x.artist) + '</small>' : '') + '</span><small>' + (x.duration ? fmt(Math.round(x.duration)) : '') + '</small></button>';
+        }).join('') + '</div>' : '<div class="muted">No audio playlist picked in ProPresenter.</div>');
+      box.onclick = function (e) {
+        var t = e.target.closest('[data-track]'); if (t) return send({ action: 'audio', op: 'track', id: t.getAttribute('data-track') });
+        var b = e.target.closest('[data-op]'); if (!b) return;
+        var op = b.getAttribute('data-op'), c = ctl && ctl.audio && ctl.audio.current;
+        send({ action: 'audio', op: op === 'toggle' ? (c && c.playing ? 'pause' : 'play') : op });
+      };
+    }
+    var cur = a && a.current;
+    $('ctlAudioNow').innerHTML = nowPlaying(cur, 'No audio playing');
+    $('ctlAudioPlay').textContent = cur && cur.playing ? '❚❚ Pause' : '▶ Play';
+    var ts = box.querySelectorAll('[data-track]');
+    for (var i = 0; i < ts.length; i++) ts[i].className = a && a.itemId === ts[i].getAttribute('data-track') ? 'on' : '';
   }
 
   // Props: tap to show, tap again (lit while it's showing) to take it off
