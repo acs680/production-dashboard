@@ -248,10 +248,24 @@
       if (mic) mic.stream.getTracks().forEach(function (tr) { tr.stop(); });
       if (ctx) ctx.close();
     }
-    // Start audio on this first tap (browsers need one before they play sound), then connect
+    // Called from a click / tap / key press: make (or wake) the audio engine inside that gesture, and play a
+    // moment of silence, which is what Safari needs before it lets a page make sound
+    function unlockAudio() {
+      var p = audio();
+      try {
+        if (ctx) {
+          var buf = ctx.createBuffer(1, 1, ctx.sampleRate), src = ctx.createBufferSource();
+          src.buffer = buf; src.connect(ctx.destination); src.start(0);
+          if (ctx.state !== 'running') { var r = ctx.resume(); if (r && r.then) return r.then(function () { return p; }); }
+        }
+      } catch (e) { /* try again on the next tap */ }
+      return p;
+    }
     connect();
-    audio().catch(function (e) { status('Can’t play audio here: ' + (e && e.message || e), true); });
-    return { leave: leave, startAudio: audio, audioRunning: function () { return !!(ctx && ctx.state === 'running'); } };
+    // Start audio now if this was opened with a tap; a page that listens in the background (opts.deferAudio)
+    // waits for the first click instead, since Safari keeps an engine made before any click silent
+    if (!opts.deferAudio) audio().catch(function (e) { status('Can’t play audio here: ' + (e && e.message || e), true); });
+    return { leave: leave, startAudio: unlockAudio, audioRunning: function () { return !!(ctx && ctx.state === 'running'); } };
   }
   window.Intercom = { mount: mount };
 })();
