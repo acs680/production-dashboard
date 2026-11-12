@@ -1079,35 +1079,46 @@
 
   // Plan times in the header: rehearsals, services, other. Past = dimmed, happening now = NOW, next = NEXT
   var ptSig = '';
+  // Header times (call, rehearsal, services): finished ones drop off; NOW and NEXT always show, then later ones as
+  // far as they fit, and the rest fold into "+N more" (hover for the list), so nothing runs off the right
   function renderPlanTimes() {
     var el = $('planTimes');
     var list = (V().showPlanTimes && pco && pco.planTimes) || [];
-    if (!list.length) { if (ptSig !== '') { ptSig = ''; el.innerHTML = ''; } return; }
     var n = now(), today = new Date(n).toDateString(), nextIdx = -1, i;
     var state = list.map(function (t) {
       var s = Date.parse(t.startsAt), e = t.endsAt ? Date.parse(t.endsAt) : s + 60 * 60e3;
       return n >= e ? 'past' : n >= s ? 'now' : 'future';
     });
-    // Busy day: keep only the most recent finished time so the upcoming ones always fit
-    if (list.length > 5) {
-      var lastPast = state.lastIndexOf('past');
-      var keep = list.map(function (t, k) { return state[k] !== 'past' || k === lastPast; });
-      list = list.filter(function (t, k) { return keep[k]; });
-      state = state.filter(function (x, k) { return keep[k]; });
-    }
+    list = list.filter(function (t, k) { return state[k] !== 'past'; });
+    state = state.filter(function (x) { return x !== 'past'; });
     for (i = 0; i < list.length; i++) if (state[i] === 'future') { nextIdx = i; break; }
-    var html = list.map(function (t, idx) {
+    var chips = list.map(function (t, idx) {
       var d = new Date(Date.parse(t.startsAt));
       var hh = d.getHours() % 12 || 12, time = hh + ':' + pad(d.getMinutes()) + ' ' + (d.getHours() >= 12 ? 'PM' : 'AM');
       var day = d.toDateString() === today ? '' : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ';
       var label = t.name || (t.type === 'rehearsal' ? 'Rehearsal' : t.type === 'service' ? 'Service' : 'Other');
-      var st = state[idx] === 'now' ? 'now' : idx === nextIdx ? 'next' : state[idx];
+      var st = state[idx] === 'now' ? 'now' : idx === nextIdx ? 'next' : 'future';
       var tag = st === 'now' ? '<span class="pt-tag">NOW</span>' : st === 'next' ? '<span class="pt-tag">NEXT</span>' : '';
-      return '<span class="pt ' + esc(t.type) + ' ' + st + '">' + tag + '<span class="pt-label">' + esc(label) + '</span>' +
-             '<span class="pt-time">' + esc(day + time) + '</span></span>';
-    }).join('');
-    if (html !== ptSig) { ptSig = html; el.innerHTML = html; }
+      return { key: st === 'now' || st === 'next', text: label + ' ' + day + time,
+               html: '<span class="pt ' + esc(t.type) + ' ' + st + '" title="' + esc(label + ' \u00b7 ' + day + time) + '">' + tag + '<span class="pt-label">' + esc(label) + '</span>' +
+                     '<span class="pt-time">' + esc(day + time) + '</span></span>' };
+    });
+    var sig = chips.map(function (c) { return c.html; }).join('') + '|' + el.clientWidth;
+    if (sig === ptSig) return;
+    ptSig = sig;
+    // Drop later times from the end until the row fits (NOW / NEXT stay; long names shorten with "…" instead)
+    var hide = 0, later = chips.filter(function (c) { return !c.key; }).length;
+    var draw = function () {
+      var shown = chips.slice(0, chips.length - hide), rest = chips.slice(chips.length - hide);
+      el.innerHTML = shown.map(function (c) { return c.html; }).join('') +
+        (hide ? '<span class="pt more" title="' + esc(rest.map(function (c) { return c.text; }).join('\n')) + '">+' + hide + ' more</span>' : '');
+    };
+    toggleClass(el, 'pt-fit', true);   // measure at full size: later times fold away before NOW / NEXT shorten
+    draw();
+    while (hide < later && el.scrollWidth > el.clientWidth + 1) { hide++; draw(); }
+    toggleClass(el, 'pt-fit', false);
   }
+  window.addEventListener('resize', function () { ptSig = ''; renderPlanTimes(); });
   setInterval(renderPlanTimes, 15000);   // keep NOW / NEXT current as the morning goes on
 
   function renderHeader() {

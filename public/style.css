@@ -266,6 +266,13 @@ body {
 
 /* Plan times in the header */
 .plan-times { display: flex; gap: 0.5rem; margin-top: 0.45rem; flex-wrap: nowrap; overflow: hidden; }
+.plan-times .pt { flex: none; }
+.plan-times .pt.now, .plan-times .pt.next { flex: 0 1 auto; min-width: 0; }
+.plan-times .pt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.plan-times .pt-time, .plan-times .pt-tag { flex: none; white-space: nowrap; }
+.plan-times.pt-fit .pt { flex: none !important; }
+.plan-times .pt.now, .plan-times .pt.next { min-width: 6rem; }
+.plan-times .pt.more { flex: none; color: var(--muted); font-weight: 700; cursor: default; }
 .plan-times:empty { display: none; }
 .pt {
   flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 0.45rem; white-space: nowrap;
