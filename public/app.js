@@ -761,7 +761,7 @@
     var els = wrap.querySelectorAll('.spl-box');
     for (var i = 0; i < boxes.length && i < els.length; i++) {
       var b = boxes[i], el = els[i];
-      var cls = 'spl-box ' + b.state;
+      var cls = 'spl-box ' + b.state + (b.type === 'dose' ? ' dose' : '');
       if (el.className !== cls) el.className = cls;
       el.querySelector('.v').textContent = b.db == null ? '--' : b.db.toFixed(1);
       // Before calibration readings are dBFS (0 = digital full scale), so use a -80..0 scale
@@ -778,17 +778,20 @@
         var hm = function (t) { var d = new Date(t), hh = d.getHours() % 12 || 12; return hh + ':' + pad(d.getMinutes()) + (d.getHours() >= 12 ? ' PM' : ' AM'); };
         var el2 = Math.max(0, Math.min(now(), b.end) - b.start), hrs = Math.floor(el2 / 3600e3), mins = Math.floor(el2 % 3600e3 / 60e3);
         note = !b.running && now() >= b.end ? 'ended ' + hm(b.end) : (hrs ? hrs + 'h ' : '') + mins + 'm of ' + b.hours + 'h';
-        if (b.first && b.first - b.start > 120e3) note += ' (from ' + hm(b.first) + ')';   // the meter started late
+        var late = b.first && b.first - b.start > 120e3;   // the meter started late: say so (a ✱ here, the time in the tooltip)
+        if (late) note += ' \u2731';
+        el.title = 'Since ' + b.since + ', for ' + b.hours + ' h' + (late ? '. Readings from ' + hm(b.first) + ' (the meter started late)' : '');
         var foot = el.querySelector('.spl-foot-l'),
-            ft = uncal(b) ? 'Set calibration for the dose' : b.dose != null ? 'Dose ' + Math.round(b.dose) + '% (' + String(b.standard).toUpperCase() + ')' : b.limit ? 'Limit ' + b.limit : 'Since ' + b.since;
+            ft = uncal(b) ? 'Calibrate for the dose' : b.dose != null ? 'Dose ' + Math.round(b.dose) + '% ' + String(b.standard).toUpperCase() : b.limit ? 'Limit ' + b.limit : 'Since ' + b.since;
         if (foot && foot.textContent !== ft) foot.textContent = ft;
         // Where the day is heading, and the average that would use up exactly the allowance
         var sn = el.querySelector('.spl-note');
         if (!sn) { sn = document.createElement('div'); sn.className = 'spl-note'; el.appendChild(sn); }
+        // one line each, so they wrap instead of being cut off
         var parts = [];
-        if (b.pace != null) parts.push('<span class="' + (b.pace >= 100 ? 'pace-over' : b.pace >= 80 ? 'pace-near' : '') + '">On pace for ' + b.pace + '% by ' + hm(b.end) + '</span>');
-        if (b.safe != null && !uncal(b)) parts.push('Safe average for ' + b.hours + ' h: ' + b.safe.toFixed(1) + ' dB(' + (b.code.charAt(1) || 'A') + ')');
-        var sh = parts.join(' \u00b7 ');
+        if (b.pace != null) parts.push('<div class="' + (b.pace >= 100 ? 'pace-over' : b.pace >= 80 ? 'pace-near' : '') + '">Pace ' + b.pace + '% by ' + hm(b.end) + '</div>');
+        if (b.safe != null && !uncal(b)) parts.push('<div>Safe avg (' + b.hours + ' h) ' + b.safe.toFixed(1) + '</div>');
+        var sh = parts.join('');
         if (sn.innerHTML !== sh) sn.innerHTML = sh;
       }
       var fn = el.querySelector('.fillnote');
