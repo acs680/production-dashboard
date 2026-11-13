@@ -296,12 +296,14 @@ Alerts can also be set off by a **ProPresenter timer** or by a **cue** the produ
   elapsed timer at or past it, while the timer runs; it stays up until the timer is stopped or reset (or is
   dismissed). In the stage message, `{item}` is the timer's name and `{text}` its time, e.g. "2:00 left".
 - **Cue** (like a theatre cue light): the alert gets a button in the Controls → **Cues** (on pages with
-  Controls). Tapping it puts the alert up on every page that shows it; tapping again takes it down. On
+  Controls). Tapping it shows the alert on every page that shows it; tapping again clears it. On
   those pages the banner's button reads **Acknowledge**; the producer's cue button lists the pages, with a
   ✓ by each one that acknowledged. Each cue's **Fire** setting is **One step** (tap on, tap off) or **Two
-  steps**: the first tap is **STANDBY** (the banner flashes; pages acknowledge), the second is **GO** (a
-  solid banner, which clears itself after `cueGoSeconds`, 10 by default, or with a third tap). In
-  `config.json`: `"cueMode": "standby"` for two steps.
+  steps**: the first tap is **STANDBY** (the banner flashes; pages acknowledge), the second is **GO** (a flashing
+  banner, which clears itself after `cueGoSeconds`, 10 by default, or with a third tap). Each step has
+  its own color (Standby color / GO color, e.g. orange then green). A one-step cue clears itself after
+  `cueOnSeconds` (0, the default, = until it's tapped off). In `config.json`: `"cueMode": "standby",
+  "standbyColor": "orange", "goColor": "green"` for two steps.
 
 In `config.json`: `"trigger": "timer", "timer": "Sermon", "timerAt": "2:00"` or `"trigger": "cue"` (no
 trigger = keywords).

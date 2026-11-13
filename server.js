@@ -56,7 +56,8 @@ const defaults = {
   keywordFlashSeconds: 0,
   keywordChatSeconds: 30,       // how long an alert set off by a chat message or ProdCom line stays up
   keywordItemSeconds: 60,
-  cueGoSeconds: 10,             // a two-step cue's GO shows this long, then clears       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
+  cueGoSeconds: 10,             // a two-step cue's GO shows this long, then clears
+  cueOnSeconds: 0,              // a one-step cue shows this long, then clears (0 = until it's tapped off)       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
   // Crew chat: people post from /chat; pages choose which channels to show
   chat: {
     enabled: false,
@@ -1723,6 +1724,7 @@ function keywordAlerts() {
     // cue: "go" = one tap puts it up, the next takes it down; "standby" = standby first (flashing, crew acknowledge),
     // then GO (solid, clears itself after cueGoSeconds), like a theatre cue light
     cueMode: a.cueMode === 'standby' ? 'standby' : 'go',
+    standbyColor: String(a.standbyColor || '').trim(), goColor: String(a.goColor || '').trim(),   // two-step cue: a color for each step
     keywords: nameList(a.keywords).map(k => String(k).trim()).filter(Boolean),
     when: ['now', 'next', 'both'].includes(a.when) ? a.when : 'both',
     color: String(a.color || 'red'),
@@ -1832,7 +1834,8 @@ function cueAction(a) {
   const to = steps.includes(a.to) ? a.to : steps[(steps.indexOf(now) + 1) % steps.length];
   if (to === 'off') delete cues[al.name];
   else cues[al.name] = { at: Date.now(), by, phase: to,
-                         until: to === 'go' ? Date.now() + (Number(cfg.cueGoSeconds) || 10) * 1000 : 0 };
+                         until: to === 'go' ? Date.now() + (Number(cfg.cueGoSeconds) || 10) * 1000
+                              : to === 'on' && Number(cfg.cueOnSeconds) > 0 ? Date.now() + Number(cfg.cueOnSeconds) * 1000 : 0 };
   console.log(`Cue "${al.name}": ${to.toUpperCase()} (${by})`);
   alertTrack(); alertStageTick();
   return `${al.name}: ${to === 'off' ? 'cleared' : to === 'on' ? 'on' : to.toUpperCase()}`;

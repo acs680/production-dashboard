@@ -1061,21 +1061,21 @@
     // NOW and chat alerts flash fast; NEXT alone pulses gently
     var urgentOnes = active.filter(function (x) { return x.when !== 'next'; }), hasNow = urgentOnes.length > 0;
     var lead = hasNow ? urgentOnes[0] : active[0];
-    var colorOf = function (a) { return ALERT_COLORS[String(a.color).toLowerCase()] || safeColor(a.color) || ALERT_COLORS.red; };
-    var color = colorOf(lead.a);
+    var colorOf = function (a, phase) {   // a two-step cue's STANDBY and GO can each have their own color
+      var c = phase === 'standby' && a.standbyColor ? a.standbyColor : phase === 'go' && a.goColor ? a.goColor : a.color;
+      return ALERT_COLORS[String(c).toLowerCase()] || safeColor(c) || ALERT_COLORS.red; };
+    var color = colorOf(lead.a, lead.phase);
     document.documentElement.style.setProperty('--alert', color);
     // Several alerts with different colors: the border is split between them (left to right), and each
     // alert in the banner sits on its own color
     var colors = [color];
-    active.forEach(function (x) { var c = colorOf(x.a); if (colors.indexOf(c) < 0) colors.push(c); });
+    active.forEach(function (x) { var c = colorOf(x.a, x.phase); if (colors.indexOf(c) < 0) colors.push(c); });
     if (colors.length > 1) {
       var stops = colors.map(function (c, i) { return c + ' ' + (i * 100 / colors.length) + '% ' + ((i + 1) * 100 / colors.length) + '%'; }).join(', ');
       frame.style.borderImage = 'linear-gradient(90deg, ' + stops + ') 1';
       frame.style.boxShadow = 'inset 3rem 0 3rem -1.5rem ' + colors[0] + ', inset -3rem 0 3rem -1.5rem ' + colors[colors.length - 1];
     } else { frame.style.borderImage = ''; frame.style.boxShadow = ''; }
-    // A cue's GO is solid (no flashing); its STANDBY flashes like other alerts
-    var allGo = active.every(function (x) { return x.when === 'cue' && x.phase === 'go'; });
-    frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next') + (allGo ? ' steady' : '');
+    frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next') + (colors.length > 1 ? ' multi' : '');
     banner.innerHTML = '<div class="al-row">' + active.map(function (x) {
       var sub = x.when === 'timer' || x.when === 'cue' ? x.sub : x.when === 'chat'
@@ -1083,7 +1083,7 @@
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
       var big = x.when === 'cue' && x.phase === 'standby' ? 'Standby: ' + x.a.name : x.when === 'cue' && x.phase === 'go' ? 'GO: ' + x.a.name : x.a.name;
-      return '<span class="al' + (x.phase ? ' cue-' + x.phase : '') + '" style="background:' + colorOf(x.a) + '"><b>' + esc(big) + '</b><small>' + esc(sub) + '</small></span>';
+      return '<span class="al' + (x.phase ? ' cue-' + x.phase : '') + '" style="background:' + colorOf(x.a, x.phase) + '"><b>' + esc(big) + '</b><small>' + esc(sub) + '</small></span>';
     }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>') + '</div>' +
       // Cues are answered, like a cue light: "Acknowledge" lets the producer see this page has it
       (active.every(function (x) { return x.when === 'cue' && x.phase !== 'go'; })

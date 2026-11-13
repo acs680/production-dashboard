@@ -304,6 +304,8 @@
   // Cues (alerts set to "Cue"): like theatre cue lights. Tap to put it up on the pages that show it, tap again to
   // take it down; each page's Acknowledge shows here as a ✓.
   var alertSt = null;
+  var LAMP = { red: '#ff4d4f', amber: '#ffb020', orange: '#ff8a1f', yellow: '#ffd60a', green: '#34d17a', blue: '#4ea1ff', purple: '#c77dff', white: '#ffffff' };   // the banner's colors (app.js ALERT_COLORS)
+  function lampColor(c) { c = String(c || '').toLowerCase(); return LAMP[c] || (/^#[0-9a-f]{3,8}$/.test(c) ? c : LAMP.red); }
   function cueList() { return ((cfg && cfg.keywordAlerts) || []).filter(function (a) { return a.trigger === 'cue'; }); }
   function cuePages(name) {   // the pages that show this cue (their "Alerts on this page" includes it)
     var out = [], vs = (cfg && cfg.views) || {};
@@ -317,7 +319,7 @@
     if (sig !== sigs.cues) {
       sigs.cues = sig;
       box.innerHTML = list.length ? '<div class="ctl-cues">' + list.map(function (c) {
-        return '<div class="ctl-cue" data-cue="' + esc(c.name) + '"><button type="button" class="ctl-cue-btn" data-name="' + esc(c.name) + '"><span class="ctl-cue-lamp" style="background:' + esc(c.color) + '"></span><b>' + esc(c.name) + '</b><span class="ctl-cue-state"></span></button><div class="ctl-cue-pages"></div></div>';
+        return '<div class="ctl-cue" data-cue="' + esc(c.name) + '"><button type="button" class="ctl-cue-btn" data-name="' + esc(c.name) + '"><span class="ctl-cue-lamp" style="background:' + lampColor(c.cueMode === 'standby' ? c.standbyColor || c.color : c.color) + '"></span><b>' + esc(c.name) + '</b><span class="ctl-cue-state"></span></button><div class="ctl-cue-pages"></div></div>';
       }).join('') + '</div>' : '<div class="muted">No cues yet. Add an alert with the trigger “Cue” under Settings → Alerts.</div>';
       box.onclick = function (e) { var b = e.target.closest('[data-name]'); if (b) send({ action: 'cue', name: b.getAttribute('data-name') }); };   // each tap moves it on a step
     }
@@ -328,7 +330,9 @@
       var btn = cards[i].querySelector('.ctl-cue-btn');
       var two = (list.filter(function (c) { return c.name === name; })[0] || {}).cueMode === 'standby', ph = on && on.phase;
       btn.className = 'ctl-cue-btn' + (on ? ' on' : '') + (ph ? ' ' + ph : '');
-      btn.querySelector('.ctl-cue-state').textContent = !on ? (two ? 'tap for STANDBY' : 'tap to put up')
+      var cc = list.filter(function (c) { return c.name === name; })[0] || {};   // the lamp shows the step's color
+      btn.querySelector('.ctl-cue-lamp').style.background = lampColor((ph === 'go' && cc.goColor) || (cc.cueMode === 'standby' && ph !== 'go' && cc.standbyColor) || cc.color);
+      btn.querySelector('.ctl-cue-state').textContent = !on ? (two ? 'tap for STANDBY' : 'tap to show')
         : ph === 'standby' ? 'STANDBY · tap for GO' : ph === 'go' ? 'GO · tap to clear' : 'ON · tap to clear';
       cards[i].querySelector('.ctl-cue-pages').innerHTML = cuePages(name).map(function (p) {
         var ok = on && (d && d.all || acked.indexOf(p.id) >= 0);

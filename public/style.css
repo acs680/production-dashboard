@@ -596,8 +596,6 @@ html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; 
 
 /* Two-step cues: STANDBY flashes (amber edge), GO is solid */
 .ctl-cue-btn.standby { border-color: var(--warn) !important; color: var(--warn) !important; background: rgba(255, 176, 32, 0.12) !important; }
-.ctl-cue-btn.go .ctl-cue-lamp { animation: none; }
-.alert-frame.steady { animation: none; }
 
 /* Urgent chat: an urgent message / the Alert button flashes the chat box until clicked or timed out */
 .panel.chat.alerting { animation: chatAlert 0.8s steps(1, end) infinite; border-color: var(--danger, #ff4d4f); }
