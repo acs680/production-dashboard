@@ -330,13 +330,13 @@
       const cells = cols.map(c => {
         if (c.type === 'checks') {
           const val = Array.isArray(r[c.key]) ? r[c.key] : [];
-          return h('span', { class: 'checks' }, c.options.map(([v, l]) => h('label', null,
-            h('input', { type: 'checkbox', checked: val.includes(v), onchange: e => {
+          return h('span', { class: 'chips' }, c.options.map(([v, l]) => h('button', { type: 'button', class: 'chip' + (val.includes(v) ? ' on' : ''), 'aria-pressed': val.includes(v) ? 'true' : 'false',
+            onclick: () => {
               const now = (Array.isArray(r[c.key]) ? r[c.key] : []).filter(x => x !== v);
-              if (e.target.checked) now.push(v);
+              if (!val.includes(v)) now.push(v);
               r[c.key] = c.options.map(o => o[0]).filter(x => now.includes(x));
               onChange(list, true);
-            } }), ' ' + l)));
+            } }, (val.includes(v) ? '✓ ' : '') + l)));
         }
         // 'pick': one name from a list the dashboard found (ProPresenter timers, stage layouts...); 'multi': tick any
         // number (none = all). A saved name that isn't found any more stays, marked. With nothing found (e.g.
@@ -358,14 +358,14 @@
             oninput: e => { r[c.key] = e.target.value; onChange(list, false); } });
           const all = [...found, ...cur.filter(x => !lower.includes(x.toLowerCase()))];
           const on = new Set(cur.map(x => x.toLowerCase()));
-          return h('span', { class: 'checks multi' }, all.map(v => h('label', null,
-            h('input', { type: 'checkbox', checked: on.has(v.toLowerCase()), onchange: e => {
-              const now = String(r[c.key] ?? '').split(',').map(x => x.trim()).filter(Boolean).filter(x => x.toLowerCase() !== v.toLowerCase());
-              if (e.target.checked) now.push(v);
-              r[c.key] = all.filter(x => now.some(y => y.toLowerCase() === x.toLowerCase())).join(', ');
-              onChange(list, true);
-            } }), ' ' + v + (lower.includes(v.toLowerCase()) ? '' : ' (not found)'))),
-            h('span', { class: 'multi-hint' }, cur.length ? '' : '(none ticked = all)'));
+          const setTo = picked => { r[c.key] = all.filter(x => picked.has(x.toLowerCase())).join(', '); onChange(list, true); };
+          // Chips: a picked name is filled in (with a ✓); "All" is lit when nothing is picked, and clears the picks
+          return h('span', { class: 'chips' },
+            h('button', { type: 'button', class: 'chip all' + (on.size ? '' : ' on'), 'aria-pressed': on.size ? 'false' : 'true', onclick: () => setTo(new Set()) }, 'All'),
+            all.map(v => h('button', { type: 'button', class: 'chip' + (on.has(v.toLowerCase()) ? ' on' : '') + (lower.includes(v.toLowerCase()) ? '' : ' missing'),
+              'aria-pressed': on.has(v.toLowerCase()) ? 'true' : 'false', title: lower.includes(v.toLowerCase()) ? '' : 'Not found any more',
+              onclick: () => { const n = new Set(on); if (n.has(v.toLowerCase())) n.delete(v.toLowerCase()); else n.add(v.toLowerCase()); setTo(n); } },
+              (on.has(v.toLowerCase()) ? '✓ ' : '') + v + (lower.includes(v.toLowerCase()) ? '' : ' (not found)'))));
         }
         if (c.type === 'select') return h('select', { onchange: e => { r[c.key] = c.options[e.target.selectedIndex][0]; onChange(list, true); } },
           c.options.map(([v, l]) => h('option', { selected: String(v) === String(r[c.key]) ? true : null }, l)));
