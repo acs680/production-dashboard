@@ -64,7 +64,7 @@ const defaults = {
     channels: [{ name: 'All Crew', color: 'blue' }],
     positions: [],               // positions people can pick (e.g. "Producer", "FOH")
     keepHours: 12,               // messages older than this are cleared
-    callSeconds: 15,             // an urgent message (or the Call button) flashes the chat box this long, like a call light
+    alertSeconds: 15,            // an urgent message (or the Alert button) flashes the chat box this long
   },        // 0 = keep flashing the whole time; otherwise flash this long, then a steady border
   propresenter: {
     host: '127.0.0.1',
@@ -1716,7 +1716,8 @@ function keywordAlerts() {
     name: String(a.name || '').trim(),
     // what sets it off: keywords (notes, descriptions, chat, transcript), a ProPresenter timer reaching a time, or a cue
     // button the producer presses (like a theatre cue light)
-    trigger: ['keyword', 'timer', 'cue'].includes(a.trigger) ? a.trigger : 'keyword',
+    // ("chat": an urgent chat message, or the Alert button, on the alert's channels)
+    trigger: ['keyword', 'timer', 'cue', 'chat'].includes(a.trigger) ? a.trigger : 'keyword',
     timer: String(a.timer || '').trim(),
     timerAt: clockSecs(a.timerAt) ?? 0,     // countdown: at or below this; elapsed timer: at or above
     // cue: "go" = one tap puts it up, the next takes it down; "standby" = standby first (flashing, crew acknowledge),
@@ -1736,7 +1737,7 @@ function keywordAlerts() {
     stageMessage: String(a.stageMessage || '').trim().slice(0, 300),
     // optional: switch the stage display to this layout (by name) while the alert is on; stageScreen '' = every stage screen
     stageLayout: String(a.stageLayout || '').trim(), stageScreen: String(a.stageScreen || '').trim(),
-  })).filter(a => a.name && (a.trigger === 'cue' || (a.trigger === 'timer' ? !!a.timer : a.keywords.length)));
+  })).filter(a => a.name && (a.trigger === 'cue' || a.trigger === 'chat' || (a.trigger === 'timer' ? !!a.timer : a.keywords.length)));
 }
 
 // ---------------------------------------------------------------- alerts -> ProPresenter stage message
@@ -1763,6 +1764,15 @@ function alertHits(a) {
     const ph = c.phase === 'standby' ? 'STANDBY' : c.phase === 'go' ? 'GO' : '';
     return { rank: 0, item: ph, text: `from ${c.by}`, key: 'cue' + c.at, kind: 'cue', phase: c.phase,
              sub: ph ? `from ${c.by}` : `Cue · from ${c.by}` };   // (the banner already says STANDBY / GO in big)
+  }
+  // An urgent chat message (or the Alert button) on the alert's channels, for keywordChatSeconds
+  if (a.trigger === 'chat') {
+    const since = Date.now() - (Number(cfg.keywordChatSeconds) || 30) * 1000, ch = a.channels.map(akey), msgs = (latest.chat && latest.chat.messages) || [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i]; if (m.at < since) break;
+      if (m.urgent && (!ch.length || ch.includes(akey(m.channel)))) return { rank: 1, item: m.name, text: m.text, key: 'chat' + m.id };
+    }
+    return null;
   }
   const has = t => { t = String(t || '').toLowerCase(); return !!t && a.keywords.some(k => k && t.includes(String(k).toLowerCase())); };
   const cats = a.categories.map(akey), chans = a.channels.map(akey);
@@ -2331,7 +2341,7 @@ const server = http.createServer(async (req, res) => {
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0,
-      chatEnabled: !!(cfg.chat && cfg.chat.enabled), chatCallSeconds: Number(cfg.chat && cfg.chat.callSeconds) || 15, controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled), chatAlertSeconds: Number(cfg.chat && cfg.chat.alertSeconds) || 15, controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
       intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
       secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));
   }

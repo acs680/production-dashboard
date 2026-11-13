@@ -149,7 +149,7 @@ module.exports = function createAdmin(ctx) {
         errs.push({ path: p.join('.'), message: `must be a ${int ? 'whole ' : ''}number from ${lo} to ${hi}` });
     };
     if (!c || typeof c !== 'object' || Array.isArray(c)) return [{ path: '', message: 'Settings are not in the expected format' }];
-    num(['port'], 1, 65535); num(['keywordFlashSeconds'], 0, 3600); num(['chat', 'keepHours'], 1, 168, false); num(['chat', 'callSeconds'], 3, 600); num(['keywordChatSeconds'], 5, 3600); num(['keywordItemSeconds'], 0, 3600); num(['cueGoSeconds'], 1, 600);
+    num(['port'], 1, 65535); num(['keywordFlashSeconds'], 0, 3600); num(['chat', 'keepHours'], 1, 168, false); num(['chat', 'alertSeconds'], 3, 600); num(['keywordChatSeconds'], 5, 3600); num(['keywordItemSeconds'], 0, 3600); num(['cueGoSeconds'], 1, 600);
     if (get(c, ['chat', 'channels']) != null && !Array.isArray(get(c, ['chat', 'channels']))) errs.push({ path: 'chat.channels', message: 'must be a list' });
     if (c.keywordAlerts != null && !Array.isArray(c.keywordAlerts)) errs.push({ path: 'keywordAlerts', message: 'must be a list' });
     num(['propresenter', 'port'], 1, 65535); num(['propresenter', 'pollMs'], 100, 10000); num(['propresenter', 'warnSeconds'], 0, 3600);

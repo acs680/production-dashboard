@@ -304,7 +304,11 @@ Alerts can also be set off by a **ProPresenter timer** or by a **cue** the produ
   `config.json`: `"cueMode": "standby"` for two steps.
 
 In `config.json`: `"trigger": "timer", "timer": "Sermon", "timerAt": "2:00"` or `"trigger": "cue"` (no
-trigger = keywords). Set them up in Settings → Alerts, or in `config.json`:
+trigger = keywords).
+- **Chat:** an urgent chat message, or the **Alert** button beside Send, on the alert's channels (`"trigger":
+  "chat", "channels": ["Production"]`; none listed = all). Up for `keywordChatSeconds`, like other chat alerts.
+
+Set them up in Settings → Alerts, or in `config.json`:
 ```json
 "keywordAlerts": [
   { "name": "Baptism", "keywords": ["baptism", "baptize"], "sources": ["notes", "description"], "when": "both", "color": "blue" },
@@ -376,11 +380,12 @@ name, position and the chat PIN; that computer remembers them (shared with /chat
 The channel picker only offers that page's channels. `?chat=1` / `?chat=0` on a
 TV's address overrides it for that TV. Messages are kept in `chat-history.json`, so they survive restarts.
 
-**Urgent messages are calls**, like a comms call light: an urgent message flashes the chat box, with
-**CALL · name**, on every page that shows that channel, for `chat.callSeconds` (15 by default) or until
-someone clicks the chat box to answer. On pages where people can send, the red **Call** button beside
-Send makes a call in one tap (with the typed message, if any, else "📞 Call"), e.g. a station calling
-the producer. The sender's own screen doesn't flash.
+**Urgent messages flash the chat box**: an urgent message flashes the chat box, with **ALERT · name**,
+on every page that shows that channel, for `chat.alertSeconds` (15 by default) or until someone clicks
+the chat box. On pages where people can send, the red **Alert** button beside Send sends an urgent
+message in one tap (the typed message, if any, else "Alert"), e.g. a station getting the producer's
+attention. The sender's own screen doesn't flash. For a full alert (banner and colored border) on any
+page, chat box or not, add an alert with the trigger **Chat** under Settings → Alerts.
 
 ## 4a-4. Campuses (optional)
 

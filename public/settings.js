@@ -185,7 +185,7 @@
       for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels']) if (k in v) v[k] = nonEmpty(v[k]);
     // keep each alert that has a name and what its trigger needs (keywords; a timer; nothing more for a cue)
     c.keywordAlerts = (c.keywordAlerts || []).filter(a => a.name && a.name.trim() &&
-      (a.trigger === 'cue' || (a.trigger === 'timer' ? !!String(a.timer || '').trim() : (a.keywords || []).length)));
+      (a.trigger === 'cue' || a.trigger === 'chat' || (a.trigger === 'timer' ? !!String(a.timer || '').trim() : (a.keywords || []).length)));
     if (c.intercom) {
       const named = l => (Array.isArray(l) ? l : []).filter(x => x && String(x.name || '').trim()).map(x => ({ ...x, name: String(x.name).trim() }));
       c.intercom.channels = named(c.intercom.channels); c.intercom.groups = named(c.intercom.groups); c.intercom.stations = named(c.intercom.stations);
@@ -578,7 +578,7 @@
     ] },
     { id: 'alerts', title: 'Alerts', intro: 'Flash a colored border and a banner on the pages that show an alert. An alert is set off by keywords (in the notes or description of the item that is NOW or NEXT in Services Live, a chat message, or the comms transcript), by a ProPresenter timer reaching a time, or by a cue button the producer presses in the Controls (like a theatre cue light; the pages answer with Acknowledge).', render: () => [
       card('Alerts', 'Each page chooses which alerts it shows (under Pages). Note and description alerts appear while a Services Live session is running; chat and transcript alerts appear any time.',
-        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Trigger: Keywords (below), Timer (a ProPresenter timer reaching the time in At: a countdown at or below it, an elapsed timer at or past it; up until the timer is stopped or reset), or Cue (a button in the producer’s Controls → Cues that puts it up and takes it down; pages answer with Acknowledge, shown to the producer as a ✓). Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed. Stage message / layout (optional): while the alert is on, ProPresenter’s stage display shows this message and/or switches to this stage layout (on one stage screen, or all); both go back when the alert ends. In the message, {alert} is the alert’s name, {item} the item that set it off, {text} the chat or transcript line.', () => {
+        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Trigger: Keywords (below), Timer (a ProPresenter timer reaching the time in At: a countdown at or below it, an elapsed timer at or past it; up until the timer is stopped or reset), Cue (a button in the producer’s Controls → Cues that puts it up and takes it down; pages answer with Acknowledge, shown to the producer as a ✓), or Chat (an urgent chat message, or the Alert button beside Send, on the channels you list; blank = all; up as long as chat alerts stay up). Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed. Stage message / layout (optional): while the alert is on, ProPresenter’s stage display shows this message and/or switches to this stage layout (on one stage screen, or all); both go back when the alert ends. In the message, {alert} is the alert’s name, {item} the item that set it off, {text} the chat or transcript line.', () => {
           const SRC = [['notes', 'Notes'], ['description', 'Description'], ['chat', 'Chat'], ['prodcom', 'Transcript']];
           const list = tagsUi.alertRows || (tagsUi.alertRows = (get('keywordAlerts') || []).map(a => ({
             name: a.name || '', trigger: a.trigger || 'keyword', cueMode: a.cueMode || 'go', timer: a.timer || '', timerAt: a.timerAt == null ? '' : String(a.timerAt), keywords: (a.keywords || []).join(', '),
@@ -587,11 +587,11 @@
             channels: [...new Set([...(a.channels || []), ...(a.chatChannels || [])])].join(', '), from: a.from || 'here',
             stageMessage: a.stageMessage || '', stageLayout: a.stageLayout || '', stageScreen: a.stageScreen || '' })));
           const hubName = campusMode() ? ((work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'Main campus') : '';
-          const feed = r => (!r.trigger || r.trigger === 'keyword') && (r.sources.includes('chat') || r.sources.includes('prodcom'));
+          const feed = r => r.trigger === 'chat' || ((!r.trigger || r.trigger === 'keyword') && (r.sources.includes('chat') || r.sources.includes('prodcom')));
           const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
           return rows(list, [
             { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. Baptism' },
-            { key: 'trigger', label: 'Trigger', type: 'select', width: '0.9fr', options: [['keyword', 'Keywords'], ['timer', 'Timer'], ['cue', 'Cue (button)']] },
+            { key: 'trigger', label: 'Trigger', type: 'select', width: '0.9fr', options: [['keyword', 'Keywords'], ['timer', 'Timer'], ['cue', 'Cue (button)'], ['chat', 'Chat (urgent message)']] },
             { key: 'cueMode', label: 'Fire', type: 'select', width: '1.2fr', options: [['go', 'One step (tap on, tap off)'], ['standby', 'Two steps (standby, then GO)']], enabled: r => r.trigger === 'cue' },
             { key: 'timer', label: 'Timer', width: '1fr', placeholder: 'e.g. Sermon', suggest: opts.timers, enabled: r => r.trigger === 'timer' },
             { key: 'timerAt', label: 'At (m:ss)', width: '0.6fr', placeholder: '2:00', enabled: r => r.trigger === 'timer' },
@@ -630,7 +630,7 @@
         F('chat.pin', 'Chat PIN', 'People enter this once on /chat before they can post. Recommended: without it, anyone on the church wifi can post to the screens.',
           () => h('div', { class: 'ctl' }, textInput('chat.pin', { placeholder: 'No PIN' }),
             !get('chat.pin') ? h('div', { class: 'empty-hint' }, 'No PIN set: anyone on the network can post.') : null), { showIf: () => get('chat.enabled') }),
-        F('chat.callSeconds', 'Urgent messages flash the chat box for', 'Like a call light: an urgent message, or the Call button beside Send, flashes the chat box (with who’s calling) on the pages that show that channel, until this time is up or someone clicks the box to answer.', () => textInput('chat.callSeconds', { type: 'number', min: 3, max: 600, unit: 'seconds' }), { showIf: () => get('chat.enabled') }),
+        F('chat.alertSeconds', 'Urgent messages flash the chat box for', 'An urgent message, or the red Alert button beside Send, flashes the chat box (with who sent it) on the pages that show that channel, until this time is up or someone clicks the box. For a full alert (banner and border) on any page, add an alert with the trigger “Chat” under Alerts.', () => textInput('chat.alertSeconds', { type: 'number', min: 3, max: 600, unit: 'seconds' }), { showIf: () => get('chat.enabled') }),
         F('chat.keepHours', 'Clear messages after', null, () => textInput('chat.keepHours', { type: 'number', min: 1, max: 168, unit: 'hours' }), { showIf: () => get('chat.enabled') }),
         F(null, 'Clear chat now', 'Removes every message from every screen.', () => {
           const b = h('button', { type: 'button', class: 'btn small danger', onclick: async () => {

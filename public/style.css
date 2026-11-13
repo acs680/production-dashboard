@@ -599,9 +599,9 @@ html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; 
 .ctl-cue-btn.go .ctl-cue-lamp { animation: none; }
 .alert-frame.steady { animation: none; }
 
-/* Chat call light: an urgent message / Call flashes the chat box until answered (click) or timed out */
-.panel.chat.calling { animation: chatCall 0.8s steps(1, end) infinite; border-color: var(--danger, #ff4d4f); }
-@keyframes chatCall { 0% { box-shadow: 0 0 0 3px var(--danger, #ff4d4f), 0 0 2.5rem rgba(255, 77, 79, 0.55); } 50% { box-shadow: none; } }
-.panel.chat.calling { cursor: pointer; }
-.chat-call { margin-left: auto; background: var(--danger, #ff4d4f); color: #fff; font-weight: 900; letter-spacing: 0.06em; border-radius: 0.35rem; padding: 0.1rem 0.6rem; font-size: 0.95em; }
-.cc-call { background: var(--danger, #ff4d4f) !important; color: #fff !important; border-color: transparent !important; font-weight: 800; }
+/* Urgent chat: an urgent message / the Alert button flashes the chat box until clicked or timed out */
+.panel.chat.alerting { animation: chatAlert 0.8s steps(1, end) infinite; border-color: var(--danger, #ff4d4f); }
+@keyframes chatAlert { 0% { box-shadow: 0 0 0 3px var(--danger, #ff4d4f), 0 0 2.5rem rgba(255, 77, 79, 0.55); } 50% { box-shadow: none; } }
+.panel.chat.alerting { cursor: pointer; }
+.chat-alert { margin-left: auto; background: var(--danger, #ff4d4f); color: #fff; font-weight: 900; letter-spacing: 0.06em; border-radius: 0.35rem; padding: 0.1rem 0.6rem; font-size: 0.95em; }
+.cc-alert { background: var(--danger, #ff4d4f) !important; color: #fff !important; border-color: transparent !important; font-weight: 800; }

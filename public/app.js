@@ -810,35 +810,35 @@
     var h2 = $('chatTitle');
     var ttl = oneChannel ? V().chatChannels[0] + ' Chat' : 'Chat';
     if (h2.textContent !== ttl) h2.textContent = ttl;
-    renderCall(list);
+    renderUrgent(list);
     if (html === chatSig) return;
     chatSig = html;
     $('chatList').innerHTML = html;
     $('chatWrap').scrollTop = $('chatWrap').scrollHeight;   // newest at the bottom
   }
   setInterval(function () { chatSig = ''; if (chat) renderChat(); }, 10000);   // let the "new" glow fade
-  // Call light: an urgent message (or the Call button) on a channel this page shows flashes the chat box for
-  // chatCallSeconds, with who's calling, until it times out or someone clicks the chat box to answer
-  var callsAnswered = {};
-  try { callsAnswered = JSON.parse(sessionStorage.getItem('chat.answered') || '{}') || {}; } catch (e) { /* fine */ }
-  function renderCall(list) {
-    var secs = (cfg.chatCallSeconds || 15) * 1000, n = now(), calls = [];
-    (list || []).forEach(function (m) { if (m.urgent && n - m.at < secs && !callsAnswered[m.id]) calls.push(m); });
-    var on = calls.length > 0, el = $('chatCall');
-    toggleClass($('chatPanel'), 'calling', on);
+  // Urgent messages: an urgent message (or the Alert button) on a channel this page shows flashes the chat box
+  // for chatAlertSeconds, with who sent it, until it times out or someone clicks the chat box to clear it
+  var urgentSeen = {};
+  try { urgentSeen = JSON.parse(sessionStorage.getItem('chat.seen') || '{}') || {}; } catch (e) { /* fine */ }
+  function renderUrgent(list) {
+    var secs = (cfg.chatAlertSeconds || 15) * 1000, n = now(), urg = [];
+    (list || []).forEach(function (m) { if (m.urgent && n - m.at < secs && !urgentSeen[m.id]) urg.push(m); });
+    var on = urg.length > 0, el = $('chatAlert');
+    toggleClass($('chatPanel'), 'alerting', on);
     toggleClass(el, 'hidden', !on);
-    var txt = on ? 'CALL \u00b7 ' + calls[calls.length - 1].name + (calls.length > 1 ? ' +' + (calls.length - 1) : '') : '';
+    var txt = on ? 'ALERT \u00b7 ' + urg[urg.length - 1].name + (urg.length > 1 ? ' +' + (urg.length - 1) : '') : '';
     if (el.textContent !== txt) el.textContent = txt;
-    $('chatPanel').__calls = calls;
+    $('chatPanel').__urgent = urg;
   }
   setInterval(function () { if (chat && chatMode()) { var want = lowerList(V().chatChannels == null ? ['*'] : V().chatChannels), all = want.indexOf('*') >= 0;
-    renderCall((chat.messages || []).filter(function (m) { return all || want.indexOf(key(m.channel)) >= 0; })); } }, 1000);
+    renderUrgent((chat.messages || []).filter(function (m) { return all || want.indexOf(key(m.channel)) >= 0; })); } }, 1000);
   $('chatPanel').addEventListener('click', function (e) {
-    var calls = $('chatPanel').__calls || [];
-    if (!calls.length || e.target.closest('form')) return;   // typing a reply doesn't answer it
-    calls.forEach(function (m) { callsAnswered[m.id] = 1; });
-    try { sessionStorage.setItem('chat.answered', JSON.stringify(callsAnswered)); } catch (er) { /* fine */ }
-    renderCall([]);
+    var urg = $('chatPanel').__urgent || [];
+    if (!urg.length || e.target.closest('form')) return;   // typing a reply doesn't clear it
+    urg.forEach(function (m) { urgentSeen[m.id] = 1; });
+    try { sessionStorage.setItem('chat.seen', JSON.stringify(urgentSeen)); } catch (er) { /* fine */ }
+    renderUrgent([]);
   });
 
   // ------------------------------------------------------------ sending chat from this page
@@ -917,17 +917,17 @@
       chatPost('check-pin', { pin: pin }, function (st, j) { if (st !== 200) return showErr(j.error || 'Wrong PIN'); lsSet('pin', pin); finish(); });
     } else finish();
   });
-  // Send (Enter), or Call: an urgent message that flashes the chat box on the pages showing the channel
-  function sendChat(call) {
+  // Send (Enter), or Alert: an urgent message that flashes the chat box on the pages showing the channel
+  function sendChat(urgent) {
     var text = $('ccText').value.replace(/^\s+|\s+$/g, '');
-    if (!text && call) text = '\ud83d\udcde Call';
+    if (!text && urgent) text = 'Alert';
     if (!text) return;
     var me = lsGet('me', {}) || {}, ch = $('ccChannel').value || (pageChannels()[0] || {}).name;
     var err = $('ccErr');
-    $('ccSend').disabled = true; $('ccCall').disabled = true;
-    chatPost('send', { channel: ch, name: me.name, position: me.position, text: text, urgent: call || $('ccUrgent').checked, pin: lsGet('pin', '') }, function (st, j) {
-      $('ccSend').disabled = false; $('ccCall').disabled = false;
-      if (st === 200 && j.message) { callsAnswered[j.message.id] = 1; }   // your own call doesn't flash your own screen
+    $('ccSend').disabled = true; $('ccAlert').disabled = true;
+    chatPost('send', { channel: ch, name: me.name, position: me.position, text: text, urgent: urgent || $('ccUrgent').checked, pin: lsGet('pin', '') }, function (st, j) {
+      $('ccSend').disabled = false; $('ccAlert').disabled = false;
+      if (st === 200 && j.message) { urgentSeen[j.message.id] = 1; }   // your own urgent message doesn't flash your own screen
       if (st === 401) { lsSet('pin', ''); openWho(); $('cwErr').textContent = 'The chat PIN has changed. Enter the new one.'; toggleClass($('cwErr'), 'hidden', false); return; }
       if (st !== 200) { err.textContent = j.error || 'Could not send'; toggleClass(err, 'hidden', false); return; }
       toggleClass(err, 'hidden', true);
@@ -936,7 +936,7 @@
     });
   }
   $('chatCompose').addEventListener('submit', function (e) { e.preventDefault(); sendChat(false); });
-  $('ccCall').addEventListener('click', function () { sendChat(true); });
+  $('ccAlert').addEventListener('click', function () { sendChat(true); });
 
   // ------------------------------------------------------------ keyword alerts
   // Flash a colored border with the alert's name at the top when an alert's keyword is in:
@@ -992,13 +992,14 @@
   }
   // The newest matching chat message from the last keywordChatSeconds
   function chatHit(a) {
-    if (!looksIn(a, 'chat') || !chat || !chat.messages) return null;
+    var urgentOnly = a.trigger === 'chat';   // Chat trigger: any urgent message; otherwise keywords
+    if ((!urgentOnly && !looksIn(a, 'chat')) || !chat || !chat.messages) return null;
     var since = now() - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.channels || a.chatChannels);
     for (var i = chat.messages.length - 1; i >= 0; i--) {
       var m = chat.messages[i];
       if (m.at < since) break;
       if (chans.length && chans.indexOf(key(m.channel)) < 0) continue;
-      if (hasKeyword(m.text, a)) return m;
+      if (urgentOnly ? m.urgent : hasKeyword(m.text, a)) return m;
     }
     return null;
   }
@@ -1035,6 +1036,8 @@
         if (on) { var th = { a: a, when: on.kind, key: on.key, sub: on.sub, phase: on.phase }; if (!alertGone(th)) active.push(th); }
         return;
       }
+      // Chat trigger: an urgent message (or the Alert button) on the alert's channels
+      if (a.trigger === 'chat') { var um = chatHit(a); if (um) { var ch = { a: a, when: 'chat', msg: um }; if (!alertGone(ch)) active.push(ch); } return; }
       var sets = alertSets(a), hit = null, k;
       for (k = 0; k < sets.length && !hit; k++) {
         var S = sets[k], items = S.items, ci = -1, ni = -1, i;
