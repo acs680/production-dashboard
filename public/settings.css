@@ -184,3 +184,5 @@ input.bad { border-color: var(--bad); }
 .rcard-l { color: var(--muted); font-size: 0.8em; font-weight: 600; }
 .rcard-f .checks { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
 .rcard .acts { display: flex; flex-direction: column; gap: 0.2rem; }
+.checks.multi { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
+.multi-hint { color: var(--muted); font-size: 0.85em; }

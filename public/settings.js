@@ -338,6 +338,35 @@
               onChange(list, true);
             } }), ' ' + l)));
         }
+        // 'pick': one name from a list the dashboard found (ProPresenter timers, stage layouts...); 'multi': tick any
+        // number (none = all). A saved name that isn't found any more stays, marked. With nothing found (e.g.
+        // ProPresenter off), they fall back to a text box so it can still be typed.
+        if (c.type === 'pick' || c.type === 'multi') {
+          const found = [...new Set((typeof c.options === 'function' ? c.options(r) : c.options || []).map(String).filter(Boolean))];
+          const lower = found.map(x => x.toLowerCase());
+          if (c.type === 'pick') {
+            const cur = String(r[c.key] ?? '').trim();
+            if (!found.length) return h('input', { type: 'text', value: cur, placeholder: c.offline || c.placeholder || '', 'aria-label': c.label,
+              oninput: e => { r[c.key] = e.target.value; onChange(list, false); } });
+            const items = [['', c.blank || '—'], ...found.map(x => [x, x])];
+            if (cur && !lower.includes(cur.toLowerCase())) items.push([cur, cur + ' (not found)']);
+            return h('select', { 'aria-label': c.label, onchange: e => { r[c.key] = e.target.value; onChange(list, true); } },
+              items.map(([v, l]) => h('option', { value: v, selected: v.toLowerCase() === cur.toLowerCase() ? true : null }, l)));
+          }
+          const cur = String(r[c.key] ?? '').split(',').map(x => x.trim()).filter(Boolean);
+          if (!found.length && !cur.length) return h('input', { type: 'text', value: '', placeholder: c.offline || 'All', 'aria-label': c.label,
+            oninput: e => { r[c.key] = e.target.value; onChange(list, false); } });
+          const all = [...found, ...cur.filter(x => !lower.includes(x.toLowerCase()))];
+          const on = new Set(cur.map(x => x.toLowerCase()));
+          return h('span', { class: 'checks multi' }, all.map(v => h('label', null,
+            h('input', { type: 'checkbox', checked: on.has(v.toLowerCase()), onchange: e => {
+              const now = String(r[c.key] ?? '').split(',').map(x => x.trim()).filter(Boolean).filter(x => x.toLowerCase() !== v.toLowerCase());
+              if (e.target.checked) now.push(v);
+              r[c.key] = all.filter(x => now.some(y => y.toLowerCase() === x.toLowerCase())).join(', ');
+              onChange(list, true);
+            } }), ' ' + v + (lower.includes(v.toLowerCase()) ? '' : ' (not found)'))),
+            h('span', { class: 'multi-hint' }, cur.length ? '' : '(none ticked = all)'));
+        }
         if (c.type === 'select') return h('select', { onchange: e => { r[c.key] = c.options[e.target.selectedIndex][0]; onChange(list, true); } },
           c.options.map(([v, l]) => h('option', { selected: String(v) === String(r[c.key]) ? true : null }, l)));
         const disabled = c.enabled && !c.enabled(r);
@@ -355,7 +384,7 @@
       // don't apply to this row (enabled() is false) are left out instead of greyed
       if (o.cards) {
         const fields = cols.map((c, k) => (c.enabled && !c.enabled(r) ? null
-          : h('label', { class: 'rcard-f' + (c.span ? ' span' + c.span : '') }, h('span', { class: 'rcard-l' }, c.label), cells[k]))).filter(Boolean);
+          : h('div', { class: 'rcard-f' + (c.span ? ' span' + c.span : '') }, h('span', { class: 'rcard-l' }, c.label), cells[k]))).filter(Boolean);   // (a div: a label around the checkboxes' own labels would tick the first one)
         box.append(h('div', { class: 'rcard' }, h('div', { class: 'rcard-fields' }, fields), acts));
         return;
       }
@@ -593,20 +622,22 @@
             { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. Baptism' },
             { key: 'trigger', label: 'Trigger', type: 'select', width: '0.9fr', options: [['keyword', 'Keywords'], ['timer', 'Timer'], ['cue', 'Cue (button)'], ['chat', 'Chat (urgent message)']] },
             { key: 'cueMode', label: 'Fire', type: 'select', width: '1.2fr', options: [['go', 'One step (tap on, tap off)'], ['standby', 'Two steps (standby, then GO)']], enabled: r => r.trigger === 'cue' },
-            { key: 'timer', label: 'Timer', width: '1fr', placeholder: 'e.g. Sermon', suggest: opts.timers, enabled: r => r.trigger === 'timer' },
+            { key: 'timer', label: 'Timer', type: 'pick', width: '1fr', blank: '— pick a timer —', options: () => opts.timers || [], offline: 'Timer name (ProPresenter isn’t connected)', enabled: r => r.trigger === 'timer' },
             { key: 'timerAt', label: 'At (m:ss)', width: '0.6fr', placeholder: '2:00', enabled: r => r.trigger === 'timer' },
             { key: 'keywords', label: 'Keywords', width: '1.4fr', placeholder: 'baptism, baptize', enabled: r => !r.trigger || r.trigger === 'keyword' },
             { key: 'sources', label: 'Look in', type: 'checks', width: '1.5fr', span: 2, options: SRC, enabled: r => !r.trigger || r.trigger === 'keyword' },
             { key: 'when', label: 'When (notes / description)', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']], enabled: r => !r.trigger || r.trigger === 'keyword' },
             { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: [['red', 'Red'], ['amber', 'Amber'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['white', 'White']] },
-            { key: 'categories', label: 'Note categories', width: '1fr', placeholder: 'All', suggest: opts.itemNoteCategories, enabled: r => (!r.trigger || r.trigger === 'keyword') && r.sources.includes('notes') },
-            { key: 'channels', label: 'Chat / transcript channels', width: '1fr', placeholder: 'All', enabled: feed,
-              suggest: [...(get('chat.channels') || []).map(c => c.name), ...(opts.prodcomChannels || [])] },
+            { key: 'categories', label: 'Note categories', type: 'multi', span: 2, width: '1fr', options: () => opts.itemNoteCategories || [], offline: 'All (Planning Center isn’t connected: type names, separated by commas)', enabled: r => (!r.trigger || r.trigger === 'keyword') && r.sources.includes('notes') },
+            { key: 'channels', label: 'Chat / transcript channels', type: 'multi', span: 2, width: '1fr', enabled: feed,
+              options: r => [...(r.trigger === 'chat' || (r.sources || []).includes('chat') ? (get('chat.channels') || []).map(c => c && c.name) : []),
+                             ...(r.trigger !== 'chat' && (r.sources || []).includes('prodcom') ? [...(opts.prodcomChannels || []), ...(get('comms.channels') || []).map(c => c && c.name)] : [])].filter(Boolean),
+              offline: 'All (type names, separated by commas)' },
             ...(campusMode() ? [{ key: 'from', label: 'Campus (notes, description, transcript)', type: 'select', width: '1.1fr',
               options: [['here', 'Each campus’s own'], ['main', `${hubName}’s (delayed at the others)`], ['both', 'Both']] }] : []),
             { key: 'stageMessage', label: 'Stage message (optional)', width: '1.3fr', placeholder: 'e.g. {alert}: {item}' },
-            { key: 'stageLayout', label: 'Stage layout (optional)', width: '1fr', placeholder: 'No change', suggest: opts.stageLayouts },
-            { key: 'stageScreen', label: 'Stage screen', width: '0.9fr', placeholder: 'All', suggest: opts.stageScreens, enabled: r => !!String(r.stageLayout || '').trim() },
+            { key: 'stageLayout', label: 'Stage layout (optional)', type: 'pick', width: '1fr', blank: 'No change', options: () => opts.stageLayouts || [], offline: 'Layout name (ProPresenter isn’t connected)' },
+            { key: 'stageScreen', label: 'Stage screen', type: 'pick', width: '0.9fr', blank: 'All stage screens', options: () => opts.stageScreens || [], offline: 'All (or type a screen name)', enabled: r => !!String(r.stageLayout || '').trim() },
           ], (l, rr) => {
             set('keywordAlerts', l.map(r => ({ name: r.name, ...(r.trigger && r.trigger !== 'keyword' ? { trigger: r.trigger } : {}), ...(r.trigger === 'timer' ? { timer: String(r.timer || '').trim(), timerAt: String(r.timerAt || '0').trim() } : {}), ...(r.trigger === 'cue' && r.cueMode === 'standby' ? { cueMode: 'standby' } : {}), keywords: split(r.keywords), sources: r.sources.length ? r.sources : ['notes'], when: r.when, color: r.color,
                                               categories: split(r.categories), channels: split(r.channels), ...(r.from && r.from !== 'here' ? { from: r.from } : {}),
