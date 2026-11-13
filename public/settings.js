@@ -183,7 +183,9 @@
     }
     for (const v of Object.values(c.views || {}))
       for (const k of ['itemNoteCategories', 'teams', 'planNoteCategories', 'transcriptChannels', 'timers', 'alerts', 'chatChannels']) if (k in v) v[k] = nonEmpty(v[k]);
-    c.keywordAlerts = (c.keywordAlerts || []).filter(a => a.name && a.name.trim() && (a.keywords || []).length);
+    // keep each alert that has a name and what its trigger needs (keywords; a timer; nothing more for a cue)
+    c.keywordAlerts = (c.keywordAlerts || []).filter(a => a.name && a.name.trim() &&
+      (a.trigger === 'cue' || (a.trigger === 'timer' ? !!String(a.timer || '').trim() : (a.keywords || []).length)));
     if (c.intercom) {
       const named = l => (Array.isArray(l) ? l : []).filter(x => x && String(x.name || '').trim()).map(x => ({ ...x, name: String(x.name).trim() }));
       c.intercom.channels = named(c.intercom.channels); c.intercom.groups = named(c.intercom.groups); c.intercom.stations = named(c.intercom.stations);
