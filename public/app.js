@@ -919,14 +919,14 @@
   // From the server: when each item alert came up and which were dismissed (the same for every screen)
   var alertState = {}, alertSeenHere = {};
   function alertKeyOf(x) {
-    var k = x.when === 'chat' ? (x.msg.prodcom ? x.msg.id + (x.where || '') : 'chat' + x.msg.id) : x.when + x.item.id + (x.where || '');
+    var k = x.when === 'timer' || x.when === 'cue' ? x.key : x.when === 'chat' ? (x.msg.prodcom ? x.msg.id + (x.where || '') : 'chat' + x.msg.id) : x.when + x.item.id + (x.where || '');
     return x.a.name + '|' + k;
   }
   function alertGone(x) {
     var k = alertKeyOf(x), st = alertState || {};
     var d = st.dismissed && st.dismissed[k];
     if (d && (d.all || (d.pages && d.pages.indexOf(PAGE()) >= 0))) return true;
-    if (x.when === 'chat') return false;   // chat and transcript alerts end on their own (keywordChatSeconds)
+    if (x.when === 'chat' || x.when === 'timer' || x.when === 'cue') return false;   // these end on their own (time limit / timer reset / cue off)
     var secs = st.itemSeconds != null ? st.itemSeconds : (cfg.keywordItemSeconds || 0);
     var since = (st.seen && st.seen[k]) || alertSeenHere[k] || (alertSeenHere[k] = now());
     return secs > 0 && now() - since > secs * 1000;
@@ -1000,6 +1000,12 @@
   function renderAlerts() {
     var frame = $('alertFrame'), banner = $('alertBanner'), active = [];
     alertsForPage().forEach(function (a) {
+      // Timer and cue alerts: the server says which are up (the same for every screen)
+      if (a.trigger === 'timer' || a.trigger === 'cue') {
+        var on = ((alertState && alertState.active) || []).filter(function (x) { return x.name === a.name; })[0];
+        if (on) { var th = { a: a, when: on.kind, key: on.key, sub: on.sub }; if (!alertGone(th)) active.push(th); }
+        return;
+      }
       var sets = alertSets(a), hit = null, k;
       for (k = 0; k < sets.length && !hit; k++) {
         var S = sets[k], items = S.items, ci = -1, ni = -1, i;
@@ -1016,7 +1022,7 @@
     var liveKeys = {}; active.forEach(function (x) { liveKeys[alertKeyOf(x)] = 1; });
     for (var lk in alertSeenHere) if (!liveKeys[lk] && !(alertState.seen && alertState.seen[lk])) delete alertSeenHere[lk];
     active.sort(function (x, y) { return (x.when === 'next') - (y.when === 'next'); });   // NOW and chat first, then NEXT
-    var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg.id); }).join('|');
+    var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg ? x.msg.id : x.key + x.sub); }).join('|');
     if (sig === alertSig) return;
     alertSig = sig; alertSince = Date.now();
     if (!active.length) { frame.className = 'alert-frame hidden'; banner.className = 'alert-banner hidden'; return; }
@@ -1038,13 +1044,16 @@
     frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next') + (colors.length > 1 ? ' multi' : '');
     banner.innerHTML = '<div class="al-row">' + active.map(function (x) {
-      var sub = x.when === 'chat'
+      var sub = x.when === 'timer' || x.when === 'cue' ? x.sub : x.when === 'chat'
         ? (x.msg.prodcom ? 'Transcript \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
       return '<span class="al" style="background:' + colorOf(x.a) + '"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
     }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>') + '</div>' +
-      '<button type="button" class="al-dismiss" title="' + (V().alertDismissAll ? 'Clear this alert on every page' : 'Clear this alert on this page') + '">Dismiss' + (V().alertDismissAll ? ' for everyone' : '') + '</button>';
+      // Cues are answered, like a cue light: "Acknowledge" lets the producer see this page has it
+      (active.every(function (x) { return x.when === 'cue'; })
+        ? '<button type="button" class="al-dismiss" title="Tell the producer this page has the cue (and clear it here)">Acknowledge</button>'
+        : '<button type="button" class="al-dismiss" title="' + (V().alertDismissAll ? 'Clear this alert on every page' : 'Clear this alert on this page') + '">Dismiss' + (V().alertDismissAll ? ' for everyone' : '') + '</button>');
     var keys = active.map(alertKeyOf);
     banner.querySelector('.al-dismiss').onclick = function () { dismissAlerts(keys); };
   }
@@ -1286,7 +1295,7 @@
       es.addEventListener('pco', function (e) { onPCO(JSON.parse(e.data)); });
       es.addEventListener('live', function (e) { onLive(JSON.parse(e.data)); });
       es.addEventListener('planOverride', function (e) { onPlanOverride(JSON.parse(e.data)); });
-      es.addEventListener('alertState', function (e) { alertState = JSON.parse(e.data) || {}; renderAlerts(); });
+      es.addEventListener('alertState', function (e) { alertState = JSON.parse(e.data) || {}; renderAlerts(); emit('dash:alertState', alertState); });
       es.addEventListener('shure', function (e) { onShure(JSON.parse(e.data)); });
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
       es.addEventListener('spl', function (e) { onSpl(JSON.parse(e.data)); });

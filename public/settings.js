@@ -323,7 +323,7 @@
   function rows(list, cols, onChange, o = {}) {
     const tpl = cols.map(c => c.width || '1fr').join(' ') + ' auto';
     const box = h('div', { class: 'rows' });
-    if (list.length) box.append(h('div', { class: 'rows-head', style: `grid-template-columns:${tpl}` }, cols.map(c => h('span', null, c.label)), h('span')));
+    if (list.length && !o.cards) box.append(h('div', { class: 'rows-head', style: `grid-template-columns:${tpl}` }, cols.map(c => h('span', null, c.label)), h('span')));
     list.forEach((r, i) => {
       const cells = cols.map(c => {
         if (c.type === 'checks') {
@@ -349,6 +349,14 @@
         o.extra ? o.extra(r) : null,
         i > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move up', onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; onChange(list, true); } }, '↑') : null,
         !o.canRemove || o.canRemove(r) ? h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { list.splice(i, 1); onChange(list, true); } }, '✕') : null);
+      // o.cards: each row is a card of labeled fields that wrap (for lists with many columns); fields that
+      // don't apply to this row (enabled() is false) are left out instead of greyed
+      if (o.cards) {
+        const fields = cols.map((c, k) => (c.enabled && !c.enabled(r) ? null
+          : h('label', { class: 'rcard-f' + (c.span ? ' span' + c.span : '') }, h('span', { class: 'rcard-l' }, c.label), cells[k]))).filter(Boolean);
+        box.append(h('div', { class: 'rcard' }, h('div', { class: 'rcard-fields' }, fields), acts));
+        return;
+      }
       box.append(h('div', { class: 'rows-row', style: `grid-template-columns:${tpl}` }, cells, acts));
     });
     if (!o.max || list.length < o.max) box.append(h('div', null, h('button', { type: 'button', class: 'btn small', onclick: () => { list.push(clone(o.newRow || {})); onChange(list, true); } }, o.addLabel || '+ Add')));
@@ -516,7 +524,7 @@
         F(null, 'Build the engine', 'Only needed after an update, or if the check says it isn’t built. Takes up to a minute.', () => testButton('comms-build', () => ({ language: get('comms.language') }), 'Build now'))) : null,
       src === 'builtin' ? card('Channels', 'One per comms channel: the audio device and which of its channels carries it (e.g. a Dante Virtual Soundcard channel), or an intercom channel (each line then says who was talking). Each channel is transcribed separately.',
         F('comms.channels', 'Channels', null, commsChannelsEditor, { wide: true })) : null,
-      src === 'builtin' ? card('Keywords', 'Highlight words on the TVs, or hide them (shown as ****). For alerts that flash the screen, use Keyword alerts.',
+      src === 'builtin' ? card('Keywords', 'Highlight words on the TVs, or hide them (shown as ****). For alerts that flash the screen, use Alerts.',
         F('comms.keywords', 'Keywords', null, () => {
           const list = clone(get('comms.keywords') || []);
           return rows(list, [
@@ -566,26 +574,29 @@
             { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
         }, { wide: true })),
     ] },
-    { id: 'alerts', title: 'Keyword alerts', intro: 'Flash a colored border and a banner when a keyword appears in the notes or description of the item that is NOW or NEXT in Services Live, in a crew chat message, or in the comms transcript.', render: () => [
+    { id: 'alerts', title: 'Alerts', intro: 'Flash a colored border and a banner on the pages that show an alert. An alert is set off by keywords (in the notes or description of the item that is NOW or NEXT in Services Live, a crew chat message, or the comms transcript), by a ProPresenter timer reaching a time, or by a cue button the producer presses in the Controls (like a theatre cue light; the pages answer with Acknowledge).', render: () => [
       card('Alerts', 'Each page chooses which alerts it shows (under Pages). Note and description alerts appear while a Services Live session is running; chat and transcript alerts appear any time.',
-        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed. Stage message / layout (optional): while the alert is on, ProPresenter’s stage display shows this message and/or switches to this stage layout (on one stage screen, or all); both go back when the alert ends. In the message, {alert} is the alert’s name, {item} the item that set it off, {text} the chat or transcript line.', () => {
+        F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Trigger: Keywords (below), Timer (a ProPresenter timer reaching the time in At: a countdown at or below it, an elapsed timer at or past it; up until the timer is stopped or reset), or Cue (a button in the producer’s Controls → Cues that puts it up and takes it down; pages answer with Acknowledge, shown to the producer as a ✓). Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed. Stage message / layout (optional): while the alert is on, ProPresenter’s stage display shows this message and/or switches to this stage layout (on one stage screen, or all); both go back when the alert ends. In the message, {alert} is the alert’s name, {item} the item that set it off, {text} the chat or transcript line.', () => {
           const SRC = [['notes', 'Notes'], ['description', 'Description'], ['chat', 'Chat'], ['prodcom', 'Transcript']];
           const list = tagsUi.alertRows || (tagsUi.alertRows = (get('keywordAlerts') || []).map(a => ({
-            name: a.name || '', keywords: (a.keywords || []).join(', '),
+            name: a.name || '', trigger: a.trigger || 'keyword', timer: a.timer || '', timerAt: a.timerAt == null ? '' : String(a.timerAt), keywords: (a.keywords || []).join(', '),
             sources: SRC.map(x => x[0]).filter(x => (a.sources && a.sources.length ? a.sources : ['notes']).includes(x)),
             when: a.when || 'both', color: a.color || 'red', categories: (a.categories || []).join(', '),
             channels: [...new Set([...(a.channels || []), ...(a.chatChannels || [])])].join(', '), from: a.from || 'here',
             stageMessage: a.stageMessage || '', stageLayout: a.stageLayout || '', stageScreen: a.stageScreen || '' })));
           const hubName = campusMode() ? ((work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'Main campus') : '';
-          const feed = r => r.sources.includes('chat') || r.sources.includes('prodcom');
+          const feed = r => (!r.trigger || r.trigger === 'keyword') && (r.sources.includes('chat') || r.sources.includes('prodcom'));
           const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
           return rows(list, [
             { key: 'name', label: 'Name', width: '1fr', placeholder: 'e.g. Baptism' },
-            { key: 'keywords', label: 'Keywords', width: '1.4fr', placeholder: 'baptism, baptize' },
-            { key: 'sources', label: 'Look in', type: 'checks', width: '1.5fr', options: SRC },
-            { key: 'when', label: 'When (notes / description)', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']] },
+            { key: 'trigger', label: 'Trigger', type: 'select', width: '0.9fr', options: [['keyword', 'Keywords'], ['timer', 'Timer'], ['cue', 'Cue (button)']] },
+            { key: 'timer', label: 'Timer', width: '1fr', placeholder: 'e.g. Sermon', suggest: opts.timers, enabled: r => r.trigger === 'timer' },
+            { key: 'timerAt', label: 'At (m:ss)', width: '0.6fr', placeholder: '2:00', enabled: r => r.trigger === 'timer' },
+            { key: 'keywords', label: 'Keywords', width: '1.4fr', placeholder: 'baptism, baptize', enabled: r => !r.trigger || r.trigger === 'keyword' },
+            { key: 'sources', label: 'Look in', type: 'checks', width: '1.5fr', span: 2, options: SRC, enabled: r => !r.trigger || r.trigger === 'keyword' },
+            { key: 'when', label: 'When (notes / description)', type: 'select', width: '1fr', options: [['both', 'Now or next'], ['now', 'Now only'], ['next', 'Next only']], enabled: r => !r.trigger || r.trigger === 'keyword' },
             { key: 'color', label: 'Color', type: 'select', width: '0.8fr', options: [['red', 'Red'], ['amber', 'Amber'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['white', 'White']] },
-            { key: 'categories', label: 'Note categories', width: '1fr', placeholder: 'All', suggest: opts.itemNoteCategories, enabled: r => r.sources.includes('notes') },
+            { key: 'categories', label: 'Note categories', width: '1fr', placeholder: 'All', suggest: opts.itemNoteCategories, enabled: r => (!r.trigger || r.trigger === 'keyword') && r.sources.includes('notes') },
             { key: 'channels', label: 'Chat / transcript channels', width: '1fr', placeholder: 'All', enabled: feed,
               suggest: [...(get('chat.channels') || []).map(c => c.name), ...(opts.prodcomChannels || [])] },
             ...(campusMode() ? [{ key: 'from', label: 'Campus (notes, description, transcript)', type: 'select', width: '1.1fr',
@@ -594,12 +605,12 @@
             { key: 'stageLayout', label: 'Stage layout (optional)', width: '1fr', placeholder: 'No change', suggest: opts.stageLayouts },
             { key: 'stageScreen', label: 'Stage screen', width: '0.9fr', placeholder: 'All', suggest: opts.stageScreens, enabled: r => !!String(r.stageLayout || '').trim() },
           ], (l, rr) => {
-            set('keywordAlerts', l.map(r => ({ name: r.name, keywords: split(r.keywords), sources: r.sources.length ? r.sources : ['notes'], when: r.when, color: r.color,
+            set('keywordAlerts', l.map(r => ({ name: r.name, ...(r.trigger && r.trigger !== 'keyword' ? { trigger: r.trigger } : {}), ...(r.trigger === 'timer' ? { timer: String(r.timer || '').trim(), timerAt: String(r.timerAt || '0').trim() } : {}), keywords: split(r.keywords), sources: r.sources.length ? r.sources : ['notes'], when: r.when, color: r.color,
                                               categories: split(r.categories), channels: split(r.channels), ...(r.from && r.from !== 'here' ? { from: r.from } : {}),
                                               ...(String(r.stageMessage || '').trim() ? { stageMessage: String(r.stageMessage).trim() } : {}),
                                               ...(String(r.stageLayout || '').trim() ? { stageLayout: String(r.stageLayout).trim(), stageScreen: String(r.stageScreen || '').trim() } : {}) })));
             if (rr) render();
-          }, { addLabel: '+ Add alert', newRow: { name: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '', from: 'here', stageMessage: '', stageLayout: '', stageScreen: '' } });
+          }, { cards: true, addLabel: '+ Add alert', newRow: { name: '', trigger: 'keyword', timer: '', timerAt: '', keywords: '', sources: ['notes'], when: 'both', color: 'red', categories: '', channels: '', from: 'here', stageMessage: '', stageLayout: '', stageScreen: '' } });
         }, { wide: true }),
         F('keywordChatSeconds', 'Chat & transcript alerts stay up for', 'How long an alert set off by a chat message or transcript line shows.', () => textInput('keywordChatSeconds', { type: 'number', min: 5, max: 3600, unit: 'seconds' })),
         F('keywordItemSeconds', 'Item note alerts stay up for', 'How long an alert set off by the NOW or NEXT item’s notes or description shows, from when that item comes up. 0 = for as long as the item is NOW / NEXT. Any alert can also be cleared with its Dismiss button.', () => textInput('keywordItemSeconds', { type: 'number', min: 0, max: 3600, unit: 'seconds' })),
@@ -1102,11 +1113,11 @@
       card('Controls', data.secretsSet['controls.pin'] || get('controls.pin') ? 'A Controls button on this page opens the controls. Best on a screen with a mouse or touch, like the producer’s computer or an iPad.' : 'Set a Controls PIN under ProPresenter first.',
         F(viewPath('controls'), 'Controls button', null, () => toggle(viewPath('controls'))),
         F(viewPath('controlGroups'), 'Controls shown', null, () => tags(viewPath('controlGroups'), { mode: 'allIfEmpty', allLabel: 'All', ordered: false,
-          suggest: [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['messages', 'Messages'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
+          suggest: [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['messages', 'Messages'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['cues', 'Cues'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
         F(viewPath('controlLiveNotes'), 'Item notes in Services Live', 'Show each item’s Planning Center notes under it in the Services Live controls.', () => toggle(viewPath('controlLiveNotes')), { showIf: () => !!v.controls }),
         F(viewPath('controlLiveNoteCategories'), 'Note categories', null, () => tags(viewPath('controlLiveNoteCategories'), { mode: 'allIfEmpty', allLabel: 'All categories', ordered: false, suggest: opts.itemNoteCategories }), { showIf: () => !!v.controls && !!v.controlLiveNotes }),
         F(viewPath('controlMacros'), 'Macros shown', 'Leave on All, or pick the macros this page’s team needs.', () => tags(viewPath('controlMacros'), { mode: 'allIfEmpty', allLabel: 'All', suggest: opts.macros, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.controls })),
-      card('Keyword alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Keyword alerts.',
+      card('Alerts', (get('keywordAlerts') || []).length ? null : 'No alerts yet. Add them under Settings → Alerts.',
         F(viewPath('alerts'), 'Alerts on this page', null, () => tags(viewPath('alerts'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('keywordAlerts') || []).map(a => a.name).filter(Boolean), suggestLabel: 'Your alerts:' })),
         F(viewPath('planPickAll'), 'Plan override on every screen', 'Off: picking a different plan (click the plan name in the header) changes only that screen. On: it can also show a plan on every screen that hasn’t picked its own, until a set time. Either way, Services Live, the Controls and the service analytics stay on the scheduled plan. The Producer page has this on.', () => toggle(viewPath('planPickAll'))),
         F(viewPath('alertDismissAll'), 'Dismiss clears it on every page', 'Off: the Dismiss button under an alert clears it only on screens showing this page; other pages keep it until it ends on its own. On: it clears the alert on every page, and on ProPresenter’s stage display if the alert put something there (the Producer page has this on).', () => toggle(viewPath('alertDismissAll')))),

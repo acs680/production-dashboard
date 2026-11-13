@@ -583,3 +583,13 @@ html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; 
 /* Services Live: End of Service, after the last item */
 .ctl-item.ctl-end { margin-top: 0.3rem; font-style: italic; color: var(--muted); border-style: dashed; }
 .ctl-item.ctl-end.on { font-style: normal; border-style: solid; }
+
+/* Cues (Controls): cue-light buttons */
+.ctl-cues { display: flex; flex-direction: column; gap: 0.5rem; }
+.ctl-cue-btn { display: flex !important; align-items: center; gap: 0.6rem; width: 100%; text-align: left; min-height: 3.2rem; }
+.ctl-cue-lamp { width: 1rem; height: 1rem; border-radius: 50%; opacity: 0.25; flex: none; box-shadow: 0 0 0 2px rgba(0,0,0,0.4) inset; }
+.ctl-cue-btn.on .ctl-cue-lamp { opacity: 1; animation: alertFlash 0.9s steps(1, end) infinite; }
+.ctl-cue-state { margin-left: auto; color: var(--muted); font-size: 0.85em; font-weight: 600; }
+.ctl-cue-pages { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
+.ctl-cue-page { font-size: 0.8em; color: var(--muted); border: 1px solid var(--line); border-radius: 0.3rem; padding: 0.05rem 0.4rem; }
+.ctl-cue-page.ack { color: var(--live); border-color: var(--live); }

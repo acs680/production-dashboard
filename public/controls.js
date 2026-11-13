@@ -5,7 +5,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var cfg = null, view = null, pp = null, ppRecv = 0, ctl = null, open = false, pco = null, live = null;
-  var GROUPS = [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['messages', 'Messages'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']];
+  var GROUPS = [['cues', 'Cues'], ['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['messages', 'Messages'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']];
   var LAYERS = [['slide', 'Slide'], ['media', 'Media'], ['video_input', 'Video input'], ['props', 'Props'], ['messages', 'Messages'], ['announcements', 'Announcements'], ['audio', 'Audio']];
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -109,7 +109,7 @@
   // Each group draws on its own: a problem in one shows in its box and never blanks the others
   var PARTS = [['live', updateLive], ['timers', updateTimers], ['stage', updateStage], ['layouts', updateLayouts],
                ['slides', updateSlides], ['macros', updateMacros], ['looks', updateLooks], ['props', updateProps],
-               ['messages', updateMessages], ['groups', updateGroups], ['media', updateMedia], ['audio', updateAudio]];
+               ['messages', updateMessages], ['groups', updateGroups], ['media', updateMedia], ['audio', updateAudio], ['cues', updateCues]];
   function update() {
     if (!open || !enabled() || !lsGet('pin')) return;
     for (var i = 0; i < PARTS.length; i++) {
@@ -301,6 +301,41 @@
     box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'look', id: b.getAttribute('data-id') }); };
   }
 
+  // Cues (alerts set to "Cue"): like theatre cue lights. Tap to put it up on the pages that show it, tap again to
+  // take it down; each page's Acknowledge shows here as a ✓.
+  var alertSt = null;
+  function cueList() { return ((cfg && cfg.keywordAlerts) || []).filter(function (a) { return a.trigger === 'cue'; }); }
+  function cuePages(name) {   // the pages that show this cue (their "Alerts on this page" includes it)
+    var out = [], vs = (cfg && cfg.views) || {};
+    for (var n in vs) { var w = ((vs[n] && vs[n].alerts) || ['*']).map(key); if (w.indexOf('*') >= 0 || w.indexOf(key(name)) >= 0) out.push({ id: n, title: vs[n].title || (n === 'worship' ? 'Main dashboard' : n) }); }
+    return out;
+  }
+  function updateCues() {
+    var box = $('ctlBody-cues'); if (!box) return;
+    var list = cueList(), act = (alertSt && alertSt.active) || [], dis = (alertSt && alertSt.dismissed) || {};
+    var sig = list.map(function (c) { return c.name + c.color; }).join('|');
+    if (sig !== sigs.cues) {
+      sigs.cues = sig;
+      box.innerHTML = list.length ? '<div class="ctl-cues">' + list.map(function (c) {
+        return '<div class="ctl-cue" data-cue="' + esc(c.name) + '"><button type="button" class="ctl-cue-btn" data-name="' + esc(c.name) + '"><span class="ctl-cue-lamp" style="background:' + esc(c.color) + '"></span><b>' + esc(c.name) + '</b><span class="ctl-cue-state"></span></button><div class="ctl-cue-pages"></div></div>';
+      }).join('') + '</div>' : '<div class="muted">No cues yet. Add an alert with the trigger “Cue” under Settings → Alerts.</div>';
+      box.onclick = function (e) { var b = e.target.closest('[data-name]'); if (b) send({ action: 'cue', name: b.getAttribute('data-name'), on: !b.classList.contains('on') }); };
+    }
+    var cards = box.querySelectorAll('.ctl-cue');
+    for (var i = 0; i < cards.length; i++) {
+      var name = cards[i].getAttribute('data-cue'), on = act.filter(function (x) { return x.kind === 'cue' && x.name === name; })[0];
+      var d = on ? dis[name + '|' + on.key] : null, acked = (d && d.pages) || [];
+      var btn = cards[i].querySelector('.ctl-cue-btn');
+      btn.className = 'ctl-cue-btn' + (on ? ' on' : '');
+      btn.querySelector('.ctl-cue-state').textContent = on ? 'ON · tap to clear' : 'tap to put up';
+      cards[i].querySelector('.ctl-cue-pages').innerHTML = cuePages(name).map(function (p) {
+        var ok = on && (d && d.all || acked.indexOf(p.id) >= 0);
+        return '<span class="ctl-cue-page' + (ok ? ' ack' : '') + '">' + (ok ? '✓ ' : '') + esc(p.title) + '</span>';
+      }).join('');
+    }
+  }
+  document.addEventListener('dash:alertState', function (e) { alertSt = e.detail; if (open) { try { updateCues(); } catch (er) { /* drawn next time */ } } });
+
   // Messages: ProPresenter's saved (audience) messages. Type into each text field, then Show; Hide takes it off.
   function updateMessages() {
     var box = $('ctlBody-messages'); if (!box) return;
@@ -447,6 +482,7 @@
   // Whatever app.js already sent before this script started
   var last = window.__dashLast || {};
   if (last['dash:pp']) { pp = last['dash:pp']; ppRecv = Date.now(); }
+  if (last['dash:alertState']) alertSt = last['dash:alertState'];
   if (last['dash:ppctl']) ctl = last['dash:ppctl'];
   if (last['dash:pco']) pco = last['dash:pco'];
   if (last['dash:live']) live = last['dash:live'];

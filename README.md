@@ -283,7 +283,7 @@ controls in a window of their own, to put on a second monitor or beside other wi
 page with `?popout=controls` at the end, so it can also be bookmarked. If nothing opens, allow pop-ups for
 the dashboard's address in the browser.
 
-## 4a-2. Keyword alerts
+## 4a-2. Alerts (keywords, timers and cues)
 Flash a colored border around the screen, with the alert's name in a banner at the top, when a keyword
 appears in:
 - the **item notes** and/or **item description** of the item that is **NOW** or **NEXT** in Planning
@@ -291,7 +291,17 @@ appears in:
 - a **crew chat message** or a finished **ProdCom transcript line** (for `keywordChatSeconds`, 30 by
   default; the banner shows who sent it, or the ProdCom channel).
 
-Set them up in Settings → Keyword alerts, or in `config.json`:
+Alerts can also be set off by a **ProPresenter timer** or by a **cue** the producer presses:
+- **Timer:** pick a timer and a time (At, e.g. `2:00`). A countdown sets it off at or below that time, an
+  elapsed timer at or past it, while the timer runs; it stays up until the timer is stopped or reset (or is
+  dismissed). In the stage message, `{item}` is the timer's name and `{text}` its time, e.g. "2:00 left".
+- **Cue** (like a theatre cue light): the alert gets a button in the Controls → **Cues** (on pages with
+  Controls). Tapping it puts the alert up on every page that shows it; tapping again takes it down. On
+  those pages the banner's button reads **Acknowledge**; the producer's cue button lists the pages, with a
+  ✓ by each one that acknowledged.
+
+In `config.json`: `"trigger": "timer", "timer": "Sermon", "timerAt": "2:00"` or `"trigger": "cue"` (no
+trigger = keywords). Set them up in Settings → Alerts, or in `config.json`:
 ```json
 "keywordAlerts": [
   { "name": "Baptism", "keywords": ["baptism", "baptize"], "sources": ["notes", "description"], "when": "both", "color": "blue" },

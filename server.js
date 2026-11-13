@@ -311,7 +311,7 @@ setInterval(() => {
 // ---------------------------------------------------------------- ProPresenter
 const pp = cfg.propresenter;
 const ppBase = `http://${pp.host}:${pp.port}`;
-let ppDefs = {}, ppDefsAt = 0, ppWasUp = null, ppAllTimerNames = [];
+let ppDefs = {}, ppDefsAt = 0, ppWasUp = null, ppAllTimerNames = [], ppTimersAll = [];   // ppTimersAll: every timer, for timer alerts
 
 async function ppGet(p) {
   const r = await fetchWithTimeout(ppBase + p, {}, 1500);
@@ -373,6 +373,7 @@ async function pollPP(once) {
     if (ppWasUp !== true) console.log(`ProPresenter connected at ${ppBase}`);
     ppWasUp = true;
     ppAllTimerNames = timers.map(t => t.name);
+    ppTimersAll = timers;
     publish('pp', { connected: true, timers: wantedTimers(timers),
                     stageMessage: String(stageMessage || '').trim(), videoCountdown,
                     ...(controlsOn() ? { allTimers: timers } : {}) });   // pages with controls list every timer
@@ -1705,10 +1706,17 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
                '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 
 // ---------------------------------------------------------------- keyword alerts
+// "m:ss", "h:mm:ss" or plain seconds -> seconds
+const clockSecs = v => { if (typeof v === 'number') return v; const p = String(v || '').trim().split(':').map(Number); if (!p.length || p.some(isNaN)) return null; return p.reduce((t, x) => t * 60 + x, 0); };
 function keywordAlerts() {
   const list = Array.isArray(cfg.keywordAlerts) ? cfg.keywordAlerts : [];
   return list.map(a => ({
     name: String(a.name || '').trim(),
+    // what sets it off: keywords (notes, descriptions, chat, transcript), a ProPresenter timer reaching a time, or a cue
+    // button the producer presses (like a theatre cue light)
+    trigger: ['keyword', 'timer', 'cue'].includes(a.trigger) ? a.trigger : 'keyword',
+    timer: String(a.timer || '').trim(),
+    timerAt: clockSecs(a.timerAt) ?? 0,     // countdown: at or below this; elapsed timer: at or above
     keywords: nameList(a.keywords).map(k => String(k).trim()).filter(Boolean),
     when: ['now', 'next', 'both'].includes(a.when) ? a.when : 'both',
     color: String(a.color || 'red'),
@@ -1723,7 +1731,7 @@ function keywordAlerts() {
     stageMessage: String(a.stageMessage || '').trim().slice(0, 300),
     // optional: switch the stage display to this layout (by name) while the alert is on; stageScreen '' = every stage screen
     stageLayout: String(a.stageLayout || '').trim(), stageScreen: String(a.stageScreen || '').trim(),
-  })).filter(a => a.name && a.keywords.length);
+  })).filter(a => a.name && (a.trigger === 'cue' || (a.trigger === 'timer' ? !!a.timer : a.keywords.length)));
 }
 
 // ---------------------------------------------------------------- alerts -> ProPresenter stage message
@@ -1731,7 +1739,23 @@ function keywordAlerts() {
 // message, so each campus's ProPresenter gets it once (not once per TV). It only clears a stage message
 // it showed itself, and only if nobody has changed it since.
 const akey = s => String(s == null ? '' : s).trim().toLowerCase().replace(/[\s\-_.,:;'"’()\/&]+/g, '');
+const fmtClock = sec => { const neg = sec < 0, x = Math.abs(Math.round(sec)), h = Math.floor(x / 3600), m = Math.floor(x % 3600 / 60), r = x % 60;
+  return (neg ? '−' : '') + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0'); };
 function alertHits(a) {
+  // A ProPresenter timer that reached the time (while it runs); it stays up until the timer is stopped or reset
+  if (a.trigger === 'timer') {
+    const t = ppTimersAll.find(x => x.name.trim().toLowerCase() === a.timer.toLowerCase());
+    if (!t || t.seconds == null || !(t.state === 'running' || t.state === 'overrunning')) return null;
+    const reached = t.type === 'elapsed' ? t.seconds >= a.timerAt : t.seconds <= a.timerAt;
+    if (!reached) return null;
+    const label = t.type === 'elapsed' ? fmtClock(t.seconds) : t.seconds < 0 ? fmtClock(-t.seconds) + ' over' : fmtClock(t.seconds) + ' left';
+    return { rank: 0, item: t.name, text: label, key: 'timer' + t.id, kind: 'timer', sub: `${t.name} · ${label}` };
+  }
+  // A cue button the producer pressed (Controls → Cues); up until they press it again
+  if (a.trigger === 'cue') {
+    const c = cues[a.name];
+    return c ? { rank: 0, item: '', text: `from ${c.by}`, key: 'cue' + c.at, kind: 'cue', sub: `Cue · from ${c.by}` } : null;
+  }
   const has = t => { t = String(t || '').toLowerCase(); return !!t && a.keywords.some(k => k && t.includes(String(k).toLowerCase())); };
   const cats = a.categories.map(akey), chans = a.channels.map(akey);
   const noteHit = it => {
@@ -1777,7 +1801,19 @@ function alertHits(a) {
 // Keys: the alert's name + "|" + the hit's key; a key is forgotten once that hit is over.
 // dismissed[key] = { all, pages: [...] }: Dismiss clears an alert only on the page it was clicked on, unless
 // that page has alertDismissAll (the producer's, by default): then on every page and the stage display.
-const alertState = { seen: {}, dismissed: {} };
+const alertState = { seen: {}, dismissed: {}, active: [] };
+// Cues the producer has put up (Controls → Cues): name -> { at, by }
+const cues = {};
+function cueAction(a) {
+  const al = keywordAlerts().find(x => x.trigger === 'cue' && x.name === a.name);
+  if (!al) throw new Error('No cue called that');
+  const on = a.on != null ? !!a.on : !cues[al.name];
+  if (on) cues[al.name] = { at: Date.now(), by: String(a.page || 'the producer').slice(0, 60) };
+  else delete cues[al.name];
+  console.log(`Cue "${al.name}" ${on ? 'on' : 'off'} (${String(a.page || '')})`);
+  alertTrack(); alertStageTick();
+  return `${al.name}: ${on ? 'on' : 'off'}`;
+}
 let alertStateSig = '';
 const alertKey = (a, h) => a.name + '|' + h.key;
 function alertBlocked(a, h) {
@@ -1787,13 +1823,16 @@ function alertBlocked(a, h) {
   return (h.rank === 0 || h.rank === 2) && secs > 0 && alertState.seen[k] && Date.now() - alertState.seen[k] > secs * 1000;
 }
 function alertTrack() {
-  const now = Date.now(), live = new Set();
+  const now = Date.now(), live = new Set(), active = [];
   for (const a of keywordAlerts()) {
     const h = alertHits(a); if (!h) continue;
     const k = alertKey(a, h); live.add(k);
-    if ((h.rank === 0 || h.rank === 2) && !alertState.seen[k]) alertState.seen[k] = now;
+    if (h.kind) active.push({ name: a.name, key: h.key, kind: h.kind, sub: h.sub });   // timer and cue alerts: the screens show these as the server says
+    else if ((h.rank === 0 || h.rank === 2) && !alertState.seen[k]) alertState.seen[k] = now;
   }
+  alertState.active = active;
   for (const m of [alertState.seen, alertState.dismissed]) for (const k of Object.keys(m)) if (!live.has(k)) delete m[k];
+  for (const n of Object.keys(cues)) if (cues[n].until && now > cues[n].until) delete cues[n];
   const sig = JSON.stringify(alertState);
   if (sig !== alertStateSig) { alertStateSig = sig; publish('alertState', { ...alertState, itemSeconds: Number(cfg.keywordItemSeconds) || 0 }); }
 }
@@ -1875,8 +1914,8 @@ async function alertStageTick() {
         .replace(/\s+/g, ' ').trim().slice(0, 300);
       if (text && (!stageOwned || stageOwned.text !== text)) {
         await setStage(text);
-        stageOwned = { text };
-        console.log(`Alert "${msgLead.a.name}": stage message "${text}"`);
+        if (!stageOwned || stageOwned.name !== msgLead.a.name) console.log(`Alert "${msgLead.a.name}": stage message "${text}"`);   // (a timer alert's text changes every second)
+        stageOwned = { text, name: msgLead.a.name };
       }
     } else if (stageOwned) {
       if (String((latest.pp && latest.pp.stageMessage) || '').trim() === stageOwned.text) { await setStage(''); console.log('Alert ended: stage message cleared'); }
@@ -2121,7 +2160,7 @@ const ppCtl = require('./ppcontrol').createControls({
   pin: () => cfg.controls && cfg.controls.pin,
   enabled: () => !DEMO && controlsOn(),
   refresh: () => pollPP(true),
-  extra: liveControl,
+  extra: a => (a.action === 'cue' ? cueAction(a) : liveControl(a)),   // Services Live controls, and cue alerts
 });
 
 const admin = require('./admin')({
