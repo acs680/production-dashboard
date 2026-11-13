@@ -54,13 +54,14 @@
       <div class="scroll" id="txWrap"><div id="tx" class="tx-list"></div></div>
     </section>
     <section class="panel chat hidden" id="chatPanel">
-      <h2>Crew Chat</h2>
+      <h2><span id="chatTitle">Chat</span><span id="chatCall" class="chat-call hidden" title="Click to answer"></span></h2>
       <div class="scroll" id="chatWrap"><div id="chatList" class="chat-list"></div></div>
       <form id="chatCompose" class="chat-compose hidden" autocomplete="off">
         <select id="ccChannel" aria-label="Channel"></select>
         <input id="ccText" maxlength="500" placeholder="Message" aria-label="Message">
         <label class="cc-urgent"><input type="checkbox" id="ccUrgent"> Urgent</label>
         <button type="submit" id="ccSend">Send</button>
+        <button type="button" id="ccCall" class="cc-call" title="Call: flash the chat box on the pages that show this channel (with your message, if you typed one)">Call</button>
         <button type="button" id="ccWho" class="cc-who" title="Change your name or position"></button>
         <div id="ccErr" class="cc-err hidden"></div>
       </form>

@@ -807,15 +807,39 @@
         (m.campus && !(cfg.campus && cfg.campus.name === m.campus) ? ' <i class="chat-campus">' + esc(m.campus) + '</i>' : '') + '</span>' +
         '<span class="chat-text">' + (m.urgent ? '<b class="chat-urgent">URGENT</b> ' : '') + esc(m.text) + '</span></span></div>';
     }).join('') : '<div class="empty-note">No messages yet. Post from /chat on a phone or laptop.</div>';
-    var h2 = document.querySelector('#chatPanel h2');
-    var ttl = oneChannel ? V().chatChannels[0] + ' Chat' : 'Crew Chat';
+    var h2 = $('chatTitle');
+    var ttl = oneChannel ? V().chatChannels[0] + ' Chat' : 'Chat';
     if (h2.textContent !== ttl) h2.textContent = ttl;
+    renderCall(list);
     if (html === chatSig) return;
     chatSig = html;
     $('chatList').innerHTML = html;
     $('chatWrap').scrollTop = $('chatWrap').scrollHeight;   // newest at the bottom
   }
   setInterval(function () { chatSig = ''; if (chat) renderChat(); }, 10000);   // let the "new" glow fade
+  // Call light: an urgent message (or the Call button) on a channel this page shows flashes the chat box for
+  // chatCallSeconds, with who's calling, until it times out or someone clicks the chat box to answer
+  var callsAnswered = {};
+  try { callsAnswered = JSON.parse(sessionStorage.getItem('chat.answered') || '{}') || {}; } catch (e) { /* fine */ }
+  function renderCall(list) {
+    var secs = (cfg.chatCallSeconds || 15) * 1000, n = now(), calls = [];
+    (list || []).forEach(function (m) { if (m.urgent && n - m.at < secs && !callsAnswered[m.id]) calls.push(m); });
+    var on = calls.length > 0, el = $('chatCall');
+    toggleClass($('chatPanel'), 'calling', on);
+    toggleClass(el, 'hidden', !on);
+    var txt = on ? 'CALL \u00b7 ' + calls[calls.length - 1].name + (calls.length > 1 ? ' +' + (calls.length - 1) : '') : '';
+    if (el.textContent !== txt) el.textContent = txt;
+    $('chatPanel').__calls = calls;
+  }
+  setInterval(function () { if (chat && chatMode()) { var want = lowerList(V().chatChannels == null ? ['*'] : V().chatChannels), all = want.indexOf('*') >= 0;
+    renderCall((chat.messages || []).filter(function (m) { return all || want.indexOf(key(m.channel)) >= 0; })); } }, 1000);
+  $('chatPanel').addEventListener('click', function (e) {
+    var calls = $('chatPanel').__calls || [];
+    if (!calls.length || e.target.closest('form')) return;   // typing a reply doesn't answer it
+    calls.forEach(function (m) { callsAnswered[m.id] = 1; });
+    try { sessionStorage.setItem('chat.answered', JSON.stringify(callsAnswered)); } catch (er) { /* fine */ }
+    renderCall([]);
+  });
 
   // ------------------------------------------------------------ sending chat from this page
   // Only on pages with "chatCompose": a message box under the chat. The sender's name, position and
@@ -893,21 +917,26 @@
       chatPost('check-pin', { pin: pin }, function (st, j) { if (st !== 200) return showErr(j.error || 'Wrong PIN'); lsSet('pin', pin); finish(); });
     } else finish();
   });
-  $('chatCompose').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var text = $('ccText').value.replace(/^\s+|\s+$/g, ''); if (!text) return;
+  // Send (Enter), or Call: an urgent message that flashes the chat box on the pages showing the channel
+  function sendChat(call) {
+    var text = $('ccText').value.replace(/^\s+|\s+$/g, '');
+    if (!text && call) text = '\ud83d\udcde Call';
+    if (!text) return;
     var me = lsGet('me', {}) || {}, ch = $('ccChannel').value || (pageChannels()[0] || {}).name;
     var err = $('ccErr');
-    $('ccSend').disabled = true;
-    chatPost('send', { channel: ch, name: me.name, position: me.position, text: text, urgent: $('ccUrgent').checked, pin: lsGet('pin', '') }, function (st, j) {
-      $('ccSend').disabled = false;
+    $('ccSend').disabled = true; $('ccCall').disabled = true;
+    chatPost('send', { channel: ch, name: me.name, position: me.position, text: text, urgent: call || $('ccUrgent').checked, pin: lsGet('pin', '') }, function (st, j) {
+      $('ccSend').disabled = false; $('ccCall').disabled = false;
+      if (st === 200 && j.message) { callsAnswered[j.message.id] = 1; }   // your own call doesn't flash your own screen
       if (st === 401) { lsSet('pin', ''); openWho(); $('cwErr').textContent = 'The chat PIN has changed. Enter the new one.'; toggleClass($('cwErr'), 'hidden', false); return; }
       if (st !== 200) { err.textContent = j.error || 'Could not send'; toggleClass(err, 'hidden', false); return; }
       toggleClass(err, 'hidden', true);
       lsSet('ccChannel.' + VIEW, ch);
       $('ccText').value = ''; $('ccUrgent').checked = false; $('ccText').focus();
     });
-  });
+  }
+  $('chatCompose').addEventListener('submit', function (e) { e.preventDefault(); sendChat(false); });
+  $('ccCall').addEventListener('click', function () { sendChat(true); });
 
   // ------------------------------------------------------------ keyword alerts
   // Flash a colored border with the alert's name at the top when an alert's keyword is in:
@@ -1003,7 +1032,7 @@
       // Timer and cue alerts: the server says which are up (the same for every screen)
       if (a.trigger === 'timer' || a.trigger === 'cue') {
         var on = ((alertState && alertState.active) || []).filter(function (x) { return x.name === a.name; })[0];
-        if (on) { var th = { a: a, when: on.kind, key: on.key, sub: on.sub }; if (!alertGone(th)) active.push(th); }
+        if (on) { var th = { a: a, when: on.kind, key: on.key, sub: on.sub, phase: on.phase }; if (!alertGone(th)) active.push(th); }
         return;
       }
       var sets = alertSets(a), hit = null, k;
@@ -1041,17 +1070,20 @@
       frame.style.borderImage = 'linear-gradient(90deg, ' + stops + ') 1';
       frame.style.boxShadow = 'inset 3rem 0 3rem -1.5rem ' + colors[0] + ', inset -3rem 0 3rem -1.5rem ' + colors[colors.length - 1];
     } else { frame.style.borderImage = ''; frame.style.boxShadow = ''; }
-    frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
+    // A cue's GO is solid (no flashing); its STANDBY flashes like other alerts
+    var allGo = active.every(function (x) { return x.when === 'cue' && x.phase === 'go'; });
+    frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next') + (allGo ? ' steady' : '');
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next') + (colors.length > 1 ? ' multi' : '');
     banner.innerHTML = '<div class="al-row">' + active.map(function (x) {
       var sub = x.when === 'timer' || x.when === 'cue' ? x.sub : x.when === 'chat'
         ? (x.msg.prodcom ? 'Transcript \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
-      return '<span class="al" style="background:' + colorOf(x.a) + '"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
+      var big = x.when === 'cue' && x.phase === 'standby' ? 'Standby: ' + x.a.name : x.when === 'cue' && x.phase === 'go' ? 'GO: ' + x.a.name : x.a.name;
+      return '<span class="al' + (x.phase ? ' cue-' + x.phase : '') + '" style="background:' + colorOf(x.a) + '"><b>' + esc(big) + '</b><small>' + esc(sub) + '</small></span>';
     }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>') + '</div>' +
       // Cues are answered, like a cue light: "Acknowledge" lets the producer see this page has it
-      (active.every(function (x) { return x.when === 'cue'; })
+      (active.every(function (x) { return x.when === 'cue' && x.phase !== 'go'; })
         ? '<button type="button" class="al-dismiss" title="Tell the producer this page has the cue (and clear it here)">Acknowledge</button>'
         : '<button type="button" class="al-dismiss" title="' + (V().alertDismissAll ? 'Clear this alert on every page' : 'Clear this alert on this page') + '">Dismiss' + (V().alertDismissAll ? ' for everyone' : '') + '</button>');
     var keys = active.map(alertKeyOf);

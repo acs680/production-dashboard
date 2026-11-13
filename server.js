@@ -55,7 +55,8 @@ const defaults = {
   keywordAlerts: [],
   keywordFlashSeconds: 0,
   keywordChatSeconds: 30,       // how long an alert set off by a chat message or ProdCom line stays up
-  keywordItemSeconds: 60,       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
+  keywordItemSeconds: 60,
+  cueGoSeconds: 10,             // a two-step cue's GO shows this long, then clears       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
   // Crew chat: people post from /chat; pages choose which channels to show
   chat: {
     enabled: false,
@@ -63,6 +64,7 @@ const defaults = {
     channels: [{ name: 'All Crew', color: 'blue' }],
     positions: [],               // positions people can pick (e.g. "Producer", "FOH")
     keepHours: 12,               // messages older than this are cleared
+    callSeconds: 15,             // an urgent message (or the Call button) flashes the chat box this long, like a call light
   },        // 0 = keep flashing the whole time; otherwise flash this long, then a steady border
   propresenter: {
     host: '127.0.0.1',
@@ -1717,6 +1719,9 @@ function keywordAlerts() {
     trigger: ['keyword', 'timer', 'cue'].includes(a.trigger) ? a.trigger : 'keyword',
     timer: String(a.timer || '').trim(),
     timerAt: clockSecs(a.timerAt) ?? 0,     // countdown: at or below this; elapsed timer: at or above
+    // cue: "go" = one tap puts it up, the next takes it down; "standby" = standby first (flashing, crew acknowledge),
+    // then GO (solid, clears itself after cueGoSeconds), like a theatre cue light
+    cueMode: a.cueMode === 'standby' ? 'standby' : 'go',
     keywords: nameList(a.keywords).map(k => String(k).trim()).filter(Boolean),
     when: ['now', 'next', 'both'].includes(a.when) ? a.when : 'both',
     color: String(a.color || 'red'),
@@ -1754,7 +1759,10 @@ function alertHits(a) {
   // A cue button the producer pressed (Controls → Cues); up until they press it again
   if (a.trigger === 'cue') {
     const c = cues[a.name];
-    return c ? { rank: 0, item: '', text: `from ${c.by}`, key: 'cue' + c.at, kind: 'cue', sub: `Cue · from ${c.by}` } : null;
+    if (!c) return null;
+    const ph = c.phase === 'standby' ? 'STANDBY' : c.phase === 'go' ? 'GO' : '';
+    return { rank: 0, item: ph, text: `from ${c.by}`, key: 'cue' + c.at, kind: 'cue', phase: c.phase,
+             sub: ph ? `from ${c.by}` : `Cue · from ${c.by}` };   // (the banner already says STANDBY / GO in big)
   }
   const has = t => { t = String(t || '').toLowerCase(); return !!t && a.keywords.some(k => k && t.includes(String(k).toLowerCase())); };
   const cats = a.categories.map(akey), chans = a.channels.map(akey);
@@ -1807,12 +1815,17 @@ const cues = {};
 function cueAction(a) {
   const al = keywordAlerts().find(x => x.trigger === 'cue' && x.name === a.name);
   if (!al) throw new Error('No cue called that');
-  const on = a.on != null ? !!a.on : !cues[al.name];
-  if (on) cues[al.name] = { at: Date.now(), by: String(a.page || 'the producer').slice(0, 60) };
-  else delete cues[al.name];
-  console.log(`Cue "${al.name}" ${on ? 'on' : 'off'} (${String(a.page || '')})`);
+  const by = String(a.page || 'the producer').slice(0, 60), cur = cues[al.name];
+  // Each tap moves the cue on: off -> (standby ->) GO / on -> off. a.to picks a step directly.
+  const steps = al.cueMode === 'standby' ? ['off', 'standby', 'go'] : ['off', 'on'];
+  const now = cur ? cur.phase : 'off';
+  const to = steps.includes(a.to) ? a.to : steps[(steps.indexOf(now) + 1) % steps.length];
+  if (to === 'off') delete cues[al.name];
+  else cues[al.name] = { at: Date.now(), by, phase: to,
+                         until: to === 'go' ? Date.now() + (Number(cfg.cueGoSeconds) || 10) * 1000 : 0 };
+  console.log(`Cue "${al.name}": ${to.toUpperCase()} (${by})`);
   alertTrack(); alertStageTick();
-  return `${al.name}: ${on ? 'on' : 'off'}`;
+  return `${al.name}: ${to === 'off' ? 'cleared' : to === 'on' ? 'on' : to.toUpperCase()}`;
 }
 let alertStateSig = '';
 const alertKey = (a, h) => a.name + '|' + h.key;
@@ -1827,7 +1840,7 @@ function alertTrack() {
   for (const a of keywordAlerts()) {
     const h = alertHits(a); if (!h) continue;
     const k = alertKey(a, h); live.add(k);
-    if (h.kind) active.push({ name: a.name, key: h.key, kind: h.kind, sub: h.sub });   // timer and cue alerts: the screens show these as the server says
+    if (h.kind) active.push({ name: a.name, key: h.key, kind: h.kind, sub: h.sub, phase: h.phase || null });   // timer and cue alerts: the screens show these as the server says
     else if ((h.rank === 0 || h.rank === 2) && !alertState.seen[k]) alertState.seen[k] = now;
   }
   alertState.active = active;
@@ -2318,7 +2331,7 @@ const server = http.createServer(async (req, res) => {
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0,
-      chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled), chatCallSeconds: Number(cfg.chat && cfg.chat.callSeconds) || 15, controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
       intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
       secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));
   }

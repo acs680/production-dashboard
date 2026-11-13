@@ -319,15 +319,17 @@
       box.innerHTML = list.length ? '<div class="ctl-cues">' + list.map(function (c) {
         return '<div class="ctl-cue" data-cue="' + esc(c.name) + '"><button type="button" class="ctl-cue-btn" data-name="' + esc(c.name) + '"><span class="ctl-cue-lamp" style="background:' + esc(c.color) + '"></span><b>' + esc(c.name) + '</b><span class="ctl-cue-state"></span></button><div class="ctl-cue-pages"></div></div>';
       }).join('') + '</div>' : '<div class="muted">No cues yet. Add an alert with the trigger “Cue” under Settings → Alerts.</div>';
-      box.onclick = function (e) { var b = e.target.closest('[data-name]'); if (b) send({ action: 'cue', name: b.getAttribute('data-name'), on: !b.classList.contains('on') }); };
+      box.onclick = function (e) { var b = e.target.closest('[data-name]'); if (b) send({ action: 'cue', name: b.getAttribute('data-name') }); };   // each tap moves it on a step
     }
     var cards = box.querySelectorAll('.ctl-cue');
     for (var i = 0; i < cards.length; i++) {
       var name = cards[i].getAttribute('data-cue'), on = act.filter(function (x) { return x.kind === 'cue' && x.name === name; })[0];
       var d = on ? dis[name + '|' + on.key] : null, acked = (d && d.pages) || [];
       var btn = cards[i].querySelector('.ctl-cue-btn');
-      btn.className = 'ctl-cue-btn' + (on ? ' on' : '');
-      btn.querySelector('.ctl-cue-state').textContent = on ? 'ON · tap to clear' : 'tap to put up';
+      var two = (list.filter(function (c) { return c.name === name; })[0] || {}).cueMode === 'standby', ph = on && on.phase;
+      btn.className = 'ctl-cue-btn' + (on ? ' on' : '') + (ph ? ' ' + ph : '');
+      btn.querySelector('.ctl-cue-state').textContent = !on ? (two ? 'tap for STANDBY' : 'tap to put up')
+        : ph === 'standby' ? 'STANDBY · tap for GO' : ph === 'go' ? 'GO · tap to clear' : 'ON · tap to clear';
       cards[i].querySelector('.ctl-cue-pages').innerHTML = cuePages(name).map(function (p) {
         var ok = on && (d && d.all || acked.indexOf(p.id) >= 0);
         return '<span class="ctl-cue-page' + (ok ? ' ack' : '') + '">' + (ok ? '✓ ' : '') + esc(p.title) + '</span>';

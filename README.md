@@ -288,7 +288,7 @@ Flash a colored border around the screen, with the alert's name in a banner at t
 appears in:
 - the **item notes** and/or **item description** of the item that is **NOW** or **NEXT** in Planning
   Center Services Live, or
-- a **crew chat message** or a finished **ProdCom transcript line** (for `keywordChatSeconds`, 30 by
+- a **chat message** or a finished **ProdCom transcript line** (for `keywordChatSeconds`, 30 by
   default; the banner shows who sent it, or the ProdCom channel).
 
 Alerts can also be set off by a **ProPresenter timer** or by a **cue** the producer presses:
@@ -298,7 +298,10 @@ Alerts can also be set off by a **ProPresenter timer** or by a **cue** the produ
 - **Cue** (like a theatre cue light): the alert gets a button in the Controls → **Cues** (on pages with
   Controls). Tapping it puts the alert up on every page that shows it; tapping again takes it down. On
   those pages the banner's button reads **Acknowledge**; the producer's cue button lists the pages, with a
-  ✓ by each one that acknowledged.
+  ✓ by each one that acknowledged. Each cue's **Fire** setting is **One step** (tap on, tap off) or **Two
+  steps**: the first tap is **STANDBY** (the banner flashes; pages acknowledge), the second is **GO** (a
+  solid banner, which clears itself after `cueGoSeconds`, 10 by default, or with a third tap). In
+  `config.json`: `"cueMode": "standby"` for two steps.
 
 In `config.json`: `"trigger": "timer", "timer": "Sermon", "timerAt": "2:00"` or `"trigger": "cue"` (no
 trigger = keywords). Set them up in Settings → Alerts, or in `config.json`:
@@ -348,9 +351,9 @@ on at once, the one on the NOW item wins, then chat / transcript, then NEXT. Thi
 dashboard server, once per campus (not once per TV), on that campus's ProPresenter; it doesn't need
 the Controls PIN.
 
-## 4a-3. Crew chat
+## 4a-3. Chat
 Your team sends messages from **`http://<server-IP>:8080/chat`** on a phone, tablet or laptop; the TV
-pages show them. Set it up in Settings → Crew chat:
+pages show them. Set it up in Settings → Chat:
 - **Channels:** like rooms, e.g. All Crew, Audio, Video, Lighting, each with a color.
 - **Positions:** what people pick from (Producer, FOH, Camera 1…); they can also type their own.
 - **Chat PIN:** people enter it once on /chat before they can post. Strongly recommended, because
@@ -372,6 +375,12 @@ for pages on a computer with a keyboard, such as the producer's screen. The firs
 name, position and the chat PIN; that computer remembers them (shared with /chat in the same browser).
 The channel picker only offers that page's channels. `?chat=1` / `?chat=0` on a
 TV's address overrides it for that TV. Messages are kept in `chat-history.json`, so they survive restarts.
+
+**Urgent messages are calls**, like a comms call light: an urgent message flashes the chat box, with
+**CALL · name**, on every page that shows that channel, for `chat.callSeconds` (15 by default) or until
+someone clicks the chat box to answer. On pages where people can send, the red **Call** button beside
+Send makes a call in one tap (with the typed message, if any, else "📞 Call"), e.g. a station calling
+the producer. The sender's own screen doesn't flash.
 
 ## 4a-4. Campuses (optional)
 
@@ -447,7 +456,7 @@ for a moment carries on without a gap.
   with the video they're actually playing. The change applies to the whole campus straight away, is
   remembered on that Mac, and stays until **Reset** (on the strip or the campus's Settings page, which
   also has the buttons). The main campus's Campuses page shows each campus's current delay.
-  If crew chat has a PIN, the strip's buttons ask for it the first time and that screen remembers it
+  If chat has a PIN, the strip's buttons ask for it the first time and that screen remembers it
   (shared with the chat box and /chat in the same browser). The campus's Settings page doesn't ask,
   since you're already signed in there. With no chat PIN, the buttons work without one.
 - **Keyword alerts from the main campus**: each alert has a **Campus** choice: each campus's own notes,
@@ -455,7 +464,7 @@ for a moment carries on without a gap.
   alert goes off at the main campus straight away and at the other campuses when their delayed feed
   reaches that item or line, and the banner says which campus it came from. Chat alerts work on shared
   channels at every campus.
-- **Chat across campuses**: under **Crew chat**, tick **All campuses** for a channel (e.g. All Crew).
+- **Chat across campuses**: under **Chat**, tick **All campuses** for a channel (e.g. All Crew).
   Messages on that channel reach every campus, labeled with the campus they came from. Other
   channels stay at their own campus.
 

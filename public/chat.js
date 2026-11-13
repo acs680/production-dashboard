@@ -123,5 +123,5 @@
     if (!c.enabled) { $('off').classList.remove('hidden'); connect(); return; }
     if (me && (!c.needPin || pin)) showApp(); else showWho();
     connect();
-  }).catch(() => { document.body.innerHTML = '<div class="center"><div class="card"><h1>Crew Chat</h1><p class="err">Can’t reach the dashboard. Are you on the church network?</p></div></div>'; });
+  }).catch(() => { document.body.innerHTML = '<div class="center"><div class="card"><h1>Chat</h1><p class="err">Can’t reach the dashboard. Are you on the church network?</p></div></div>'; });
 })();
