@@ -2216,6 +2216,7 @@ const analytics = DEMO ? null : require('./analytics').createAnalytics({
   campus: () => (thisCampus ? thisCampus.name : ''),
   plan: () => plan ? { id: plan.id, stId: plan.stId, title: plan.attributes.title || '', dates: plan.attributes.dates || '', serviceType: serviceTypeNames[plan.stId] || '' } : null,
   items: () => items,
+  planTimes: () => (latest.pco && latest.pco.planTimes) || [],   // for the day's exposure windows (call time, service times)
   splInputs: () => splInputs.map(x => ({ id: x.id, name: x.name, meter: x.meter, calibration: Number(x.calibration) || 0,
                                          live: !!(splCfg.enabled && x.state.ok && Date.now() - x.meter.lastSample < 3000) })),
 });

@@ -586,6 +586,14 @@ The dashboard records each service by itself while Planning Center Services Live
 - **The whole service**: length (first item to last), items' actual vs planned, and the same levels.
 - **Download CSV** for a spreadsheet.
 
+- **Sound exposure** (with the SPL meter): for each service, the **attendees'** exposure (from the service's
+  start time in the plan, e.g. 8:15, or when Live started if the plan has no such time, to the end of the
+  service) and the **tech team's** exposure for the day (from the day's first plan time, the call time, to the
+  end of the last service): LAeq and the share of the day's allowance used (**NIOSH**: 85 dB(A) for 8 hours,
+  3 dB exchange; **OSHA**: 90 dB(A) for 8 hours, 5 dB exchange), amber at 80% and red at 100%. The SPL meter's
+  readings are kept minute by minute for the whole day (`analytics/day-<date>.json`), not only during
+  services, so both windows include walk-in and rehearsal time. The CSV has the same lines at the bottom.
+
 A service starts when Live goes to its first item and ends when Live has been stopped for 20 minutes
 or a different plan comes up, so 9:00 and 11:00 services are recorded separately. Each campus records
 its own. Records are kept in the `analytics/` folder (one file per service; delete old ones any time).

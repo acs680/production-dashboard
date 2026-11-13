@@ -29,7 +29,7 @@
   th { text-align: left; color: var(--muted); font-weight: 600; font-size: 0.82em; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
   td { padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--panel-2); }
   td.n, th.n { text-align: right; white-space: nowrap; }
-  .over { color: var(--bad); } .under { color: var(--ok); }
+  .over { color: var(--bad); font-weight: 700; } .under { color: var(--ok); } .warn { color: var(--warn); font-weight: 700; } .small { font-size: 0.85em; }
   .bar { height: 0.35rem; border-radius: 1rem; background: var(--accent); opacity: 0.7; margin-top: 0.2rem; }
   .bar.over { background: var(--bad); }
   .tools { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-top: 0.6rem; }
@@ -54,6 +54,24 @@
   var signed = function (s) { return s > 0 ? '+' + dur(s) : s < 0 ? dur(s) : '0:00'; };
   var db = function (v) { return v == null ? '–' : v.toFixed(1); };
   var cur = null, input = null, timer = null;
+  // Sound exposure: this service's attendees (from its start time in the plan) and the tech team's day (from the
+  // first call time to the end of the last service). Dose: share of the day's allowance (NIOSH: 85 dB(A) for 8 h,
+  // 3 dB exchange; OSHA: 90 dB(A) for 8 h, 5 dB exchange).
+  function exposureCard(x, inputId) {
+    if (!x) return '';
+    var t = function (v) { return new Date(v).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+    var pct = function (v) { return v == null ? '–' : '<span class="' + (v >= 100 ? 'over' : v >= 80 ? 'warn' : '') + '">' + Math.round(v) + '%</span>'; };
+    var row = function (label, sub, w) {
+      var v = (w.inputs || {})[inputId] || Object.values(w.inputs || {})[0];
+      if (!v) return '';
+      return '<tr><td><b>' + label + '</b><div class="muted small">' + sub + '</div></td><td class="n">' + db(v.laeq) + (v.calibrated ? '' : ' dBFS') + '</td><td class="n">' + pct(v.niosh) + '</td><td class="n">' + pct(v.osha) + '</td><td class="n muted">' + v.minutes + ' min</td></tr>';
+    };
+    return '<div class="card"><h2 style="font-size:1.05rem">Sound exposure</h2>' +
+      '<div class="scroll"><table><thead><tr><th>Who</th><th class="n">LAeq dB(A)</th><th class="n">NIOSH dose</th><th class="n">OSHA dose</th><th class="n">Measured</th></tr></thead><tbody>' +
+      row('Attendees (this service)', t(x.attendees.start) + '–' + t(x.attendees.end) + (x.attendees.fromPlan ? ' · from the plan’s service time' : ' · from when Live started'), x.attendees) +
+      row('Tech team (the day)', t(x.day.start) + '–' + t(x.day.end) + (x.day.fromPlan ? ' · first call time' : ' · first sound') + ' to the end of the last service' + (x.day.services > 1 ? ' (' + x.day.services + ' services)' : ''), x.day) +
+      '</tbody></table></div><div class="muted small" style="margin-top:0.5rem">Dose is the share of a day’s safe allowance: NIOSH 85 dB(A) for 8 hours (3 dB exchange, the hearing-safety recommendation), OSHA 90 dB(A) for 8 hours (5 dB exchange, the US legal minimum). 100% = the allowance used up. Measured at the SPL meter’s microphone.</div></div>';
+  }
   function loadList() {
     fetch('/api/analytics').then(function (r) { return r.json(); }).then(function (j) {
       $('campus').textContent = j.campus || '';
@@ -88,6 +106,7 @@
         '<div class="tools">' + (ins.length > 1 ? '<label class="muted">SPL input <select id="inp">' + ins.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === input ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' : '') +
         (inp && !inp.calibrated ? '<span class="muted">This SPL input wasn’t calibrated, so levels are dBFS, not dB SPL.</span>' : '') +
         '<a class="btn" href="/api/analytics/' + encodeURIComponent(f) + '.csv">Download CSV</a></div></div>' +
+        exposureCard(j.exposure, input) +
         '<div class="card scroll"><table><thead><tr><th>#</th><th>Item</th><th>Started</th><th class="n">Planned</th><th class="n">Actual</th><th class="n">+/−</th>' +
         (inp ? '<th class="n">Avg dB(A)</th><th class="n">Max dB(A)</th><th class="n">Peak dB(C)</th>' : '') + '</tr></thead><tbody>' +
         segs.map(function (x, i) {
