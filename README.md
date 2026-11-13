@@ -805,6 +805,25 @@ monitoring tool, not a certified sound level meter.
 **Where it shows:** always on the production page. To also show it on the worship dashboard, set
 `"showOnDashboard": true`. To turn it on or off for just one TV, add `?spl=1` or `?spl=0` to that TV's address.
 
+
+### Exposure for the day ("Exposure since")
+Rolling **Leq** and **Max** boxes cover up to the last 60 minutes. For someone's exposure over a whole
+day, e.g. the sound tech from a 6:30 call time to the end of the last service, add a box with the reading
+**Exposure since**:
+- **Since** (a time of day, e.g. `06:30`) and **For** (hours, e.g. `7`): it starts adding up at that time
+  every day, stops after that many hours, and keeps showing the day's result until the next start.
+- It shows the running **LAeq** (or LCeq / LZeq) since then, how far into the period it is, and, with a
+  **Dose standard**, the share of the day's allowance used so far: **NIOSH** (85 dB(A) for 8 hours, 3 dB
+  exchange rate; the hearing-safety recommendation, the default) or **OSHA** (90 dB(A) for 8 hours, 5 dB
+  exchange rate; the US legal minimum). The bar fills toward 100%; the box turns amber at 80% and red at 100%
+  (or at its dB limit, if it has one).
+- The totals are kept in `spl-exposure.json`, so saving settings or restarting doesn't reset the day (time
+  while the dashboard is off isn't counted; the box says "from …" if the meter started late).
+- It measures at the meter's microphone, not at anyone's ears: a mic at front of house is a good stand-in
+  for the person at the desk. The dose needs a calibrated input.
+
+In `config.json`: `{ "type": "dose", "weighting": "A", "since": "06:30", "hours": 7, "standard": "niosh" }`.
+
 ## 5. Run it and point the TVs at it
 - Windows: double-click `start-windows.bat`. To start it at boot, add a shortcut to it in `shell:startup`.
 - Mac: double-click `start-mac.command`. To start it at login, add it under System Settings → General → Login Items.

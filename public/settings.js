@@ -368,7 +368,7 @@
               onclick: () => { const n = new Set(on); if (n.has(v.toLowerCase())) n.delete(v.toLowerCase()); else n.add(v.toLowerCase()); setTo(n); } },
               (on.has(v.toLowerCase()) ? '✓ ' : '') + v + (lower.includes(v.toLowerCase()) ? '' : ' (not found)'))));
         }
-        if (c.type === 'select') return h('select', { onchange: e => { r[c.key] = c.options[e.target.selectedIndex][0]; onChange(list, true); } },
+        if (c.type === 'select') return h('select', { disabled: c.enabled && !c.enabled(r) ? true : null, onchange: e => { r[c.key] = c.options[e.target.selectedIndex][0]; onChange(list, true); } },
           c.options.map(([v, l]) => h('option', { selected: String(v) === String(r[c.key]) ? true : null }, l)));
         const disabled = c.enabled && !c.enabled(r);
         const [id, dl] = c.suggest ? datalist(c.suggest) : [null, null];
@@ -398,9 +398,12 @@
 
   // ------------------------------------------------------------ sections
   const BOX_COLS = [
-    { key: 'type', label: 'Reading', type: 'select', width: '1.3fr', options: [['fast', 'Fast'], ['slow', 'Slow'], ['leq', 'Leq (avg)'], ['max', 'Max'], ['peak', 'Peak']] },
+    { key: 'type', label: 'Reading', type: 'select', width: '1.3fr', options: [['fast', 'Fast'], ['slow', 'Slow'], ['leq', 'Leq (avg)'], ['max', 'Max'], ['peak', 'Peak'], ['dose', 'Exposure since (day)']] },
     { key: 'weighting', label: 'Weighting', type: 'select', width: '0.8fr', options: [['A', 'A'], ['C', 'C'], ['Z', 'Z (flat)']] },
-    { key: 'minutes', label: 'Minutes', type: 'number', width: '0.7fr', enabled: r => r.type === 'leq' || r.type === 'max' },
+    { key: 'minutes', label: 'Minutes (1–60)', type: 'number', width: '0.7fr', enabled: r => r.type === 'leq' || r.type === 'max' },
+    { key: 'since', label: 'Since', width: '0.7fr', placeholder: '06:30', enabled: r => r.type === 'dose' },
+    { key: 'hours', label: 'For (hours)', type: 'number', width: '0.6fr', enabled: r => r.type === 'dose' },
+    { key: 'standard', label: 'Dose standard', type: 'select', width: '1fr', options: [['niosh', 'NIOSH (85 dB, 3 dB)'], ['osha', 'OSHA (90 dB, 5 dB)'], ['none', 'No dose']], enabled: r => r.type === 'dose' },
     { key: 'limit', label: 'Limit (dB)', type: 'number', width: '0.8fr' },
     { key: 'label', label: 'Name (optional)', width: '1.2fr', placeholder: 'e.g. Mains' },
   ];
@@ -418,6 +421,7 @@
   const cleanBoxes = list => list.map(b => {
     const o = { type: b.type || 'fast', weighting: b.weighting || 'A' };
     if (o.type === 'leq' || o.type === 'max') o.minutes = Number(b.minutes) || 15;
+    if (o.type === 'dose') { o.since = String(b.since || '06:30').trim(); o.hours = Number(b.hours) || 8; o.standard = b.standard || 'niosh'; }
     if (b.limit != null && b.limit !== '') o.limit = Number(b.limit);
     if (b.label) o.label = b.label;
     const ins = ensureInputs();

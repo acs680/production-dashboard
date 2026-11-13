@@ -176,7 +176,14 @@ module.exports = function createAdmin(ctx) {
       if (!Array.isArray(list)) return errs.push({ path: where, message: 'must be a list' });
       if (list.length > 6) errs.push({ path: where, message: 'can have at most 6 boxes' });
       list.forEach((b, i) => {
-        if (!['fast', 'slow', 'leq', 'max', 'peak'].includes(b.type)) errs.push({ path: `${where}.${i}`, message: 'has an unknown reading type' });
+        if (!['fast', 'slow', 'leq', 'max', 'peak', 'dose'].includes(b.type)) errs.push({ path: `${where}.${i}`, message: 'has an unknown reading type' });
+        // rolling windows keep at most the last hour; a whole day is an "Exposure since" box
+        if ((b.type === 'leq' || b.type === 'max') && b.minutes != null && b.minutes !== '' && (Number(b.minutes) < 1 || Number(b.minutes) > 60))
+          errs.push({ path: `${where}.${i}`, message: 'Leq and Max windows can be 1 to 60 minutes. For a whole day (e.g. 7 hours from a call time), use the reading “Exposure since”' });
+        if (b.type === 'dose') {
+          if (b.since != null && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(b.since).trim())) errs.push({ path: `${where}.${i}`, message: 'Exposure “since” must be a time like 06:30' });
+          if (b.hours != null && b.hours !== '' && !(Number(b.hours) >= 0.25 && Number(b.hours) <= 16)) errs.push({ path: `${where}.${i}`, message: 'Exposure hours must be from 0.25 to 16' });
+        }
         if (b.limit != null && b.limit !== '' && (typeof b.limit !== 'number' || b.limit < 0 || b.limit > 200)) errs.push({ path: `${where}.${i}`, message: 'limit must be a number from 0 to 200' });
       });
     };

@@ -104,6 +104,7 @@ class SplMeter {
   _closeSecond() {
     for (const w of WEIGHTINGS) {
       const c = this.ch[w];
+      if (this.onSecond) this.onSecond(w, c.acc / this.count);   // e.g. exposure trackers (a second of real time)
       this.pushBin(w, c.acc / this.count, c.fastMax, c.peak);
       c.acc = 0; c.fastMax = 0; c.peak = 0;
     }
@@ -158,6 +159,7 @@ function boxLabel(b) {
     case 'leq': return { title: `L${w}eq ${m} min`, code: `L${w}eq,${m}m` };
     case 'max': return { title: `dB${w} Max ${m}m`, code: `L${w}Fmax` };
     case 'peak': return { title: `dB${w} Peak`, code: `L${w}peak` };
+    case 'dose': return { title: `Exposure since ${b.since || '06:30'}`, code: `L${w}eq` + (b.standard === 'osha' ? ' · OSHA' : b.standard === 'none' ? '' : ' · NIOSH') };
     default: return { title: 'Unknown', code: '' };
   }
 }
@@ -291,4 +293,53 @@ function probeDevice(ffmpegPath, device, seconds = 3) {
   });
 }
 
-module.exports = { SplMeter, SplCapture, probeDevice, boxLabel, listDevices, weightingSections, response, FS };
+// ---------------------------------------------------------------- daily noise exposure
+// A running LAeq (or LCeq / LZeq) from a time of day ("since", e.g. 06:30) for a number of hours, and the daily
+// noise dose so far: NIOSH (85 dB(A) for 8 hours, 3 dB exchange rate; the hearing-safety recommendation) or OSHA
+// (90 dB(A) for 8 hours, 5 dB exchange rate, levels below 80 dB(A) not counted; the US legal minimum). 100% = the
+// day's allowance. Fed one second at a time (the meter's onSecond); the totals are kept on disk across restarts.
+const DOSE = {
+  niosh: L => 1 / (8 * 3600 / Math.pow(2, (L - 85) / 3)),
+  osha: L => (L < 80 ? 0 : 1 / (8 * 3600 / Math.pow(2, (L - 90) / 5))),
+};
+function periodOf(since, hours, now = Date.now()) {   // the latest start at "since" (today or yesterday) and its end
+  const m = String(since || '06:30').match(/^(\d{1,2}):(\d{2})$/) || [0, 6, 30];
+  const d = new Date(now); d.setHours(Math.min(23, +m[1]), Math.min(59, +m[2]), 0, 0);
+  if (d.getTime() > now) d.setDate(d.getDate() - 1);
+  const start = d.getTime();
+  return { start, end: start + Math.max(0.25, Math.min(16, Number(hours) || 8)) * 3600e3 };
+}
+class Exposure {
+  constructor() { this.t = {}; }      // key -> { start, end, e, n, niosh, osha }
+  key(input, b) { return `${input}|${b.weighting}|${b.since}|${b.hours}`; }
+  entry(input, b, now = Date.now()) {
+    const k = this.key(input, b), p = periodOf(b.since, b.hours, now);
+    let t = this.t[k];
+    if (!t || t.start !== p.start) t = this.t[k] = { start: p.start, end: p.end, e: 0, n: 0, niosh: 0, osha: 0, first: 0 };
+    return t;
+  }
+  // one second of mean-square signal (meanSquare, before calibration) for one input / weighting
+  add(input, boxes, w, meanSquare, cal, now = Date.now()) {
+    for (const b of boxes) {
+      if (b.weighting !== w) continue;
+      const t = this.entry(input, b, now);
+      if (now < t.start || now >= t.end || !(meanSquare > 0)) continue;
+      const L = 10 * Math.log10(meanSquare) + cal;
+      if (L < cal - 100) continue;                   // silence / nothing arriving
+      t.e += meanSquare; t.n++;
+      if (!t.first) t.first = now;
+      if (cal !== 0) { t.niosh += DOSE.niosh(L); t.osha += DOSE.osha(L); }
+    }
+  }
+  read(input, b, cal, now = Date.now()) {
+    const t = this.entry(input, b, now);
+    const db = t.n ? 10 * Math.log10(t.e / t.n) + cal : null;
+    const std = b.standard === 'osha' ? 'osha' : b.standard === 'none' ? null : 'niosh';
+    return { db, dose: std && cal !== 0 && t.n ? t[std] * 100 : null, start: t.start, end: t.end, first: t.first,
+             measured: t.n, running: now >= t.start && now < t.end, standard: std };
+  }
+  toJSON() { return this.t; }
+  load(o) { if (o && typeof o === 'object') this.t = o; }
+}
+
+module.exports = { Exposure, periodOf, SplMeter, SplCapture, probeDevice, boxLabel, listDevices, weightingSections, response, FS };

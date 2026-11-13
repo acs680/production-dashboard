@@ -755,7 +755,7 @@
           '<span class="spl-code">' + esc(b.code) + (multi && b.inputName ? ' \u00b7 ' + esc(b.inputName) : '') + '</span></div>' +
           '<div class="spl-val"><span class="v">--</span><span class="u">' + (uncal(b) ? 'dBFS' : 'dB') + '</span></div>' +
           '<div class="spl-bar"><i class="fill"></i>' + (b.limit && !uncal(b) ? '<i class="lim"></i>' : '') + '</div>' +
-          '<div class="spl-foot"><span>' + (uncal(b) ? 'Set calibration to use limits' : b.limit ? 'Limit ' + esc(b.limit) : 'No limit') + '</span><span class="fillnote"></span></div></div>';
+          '<div class="spl-foot"><span class="spl-foot-l">' + (uncal(b) ? 'Set calibration to use limits' : b.limit ? 'Limit ' + esc(b.limit) : 'No limit') + '</span><span class="fillnote"></span></div></div>';
       }).join('');
     }
     var els = wrap.querySelectorAll('.spl-box');
@@ -767,11 +767,22 @@
       // Before calibration readings are dBFS (0 = digital full scale), so use a -80..0 scale
       var lo = uncal(b) ? -80 : 50, hi = uncal(b) ? 0 : Math.max((b.limit || 100) + 10, 70);
       var pct = function (v) { return Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)); };
-      el.querySelector('.fill').style.width = (b.db == null ? 0 : pct(b.db)) + '%';
+      // Exposure boxes: the bar is the day's dose (100% = the allowance), when there's a standard
+      var useDose = b.type === 'dose' && b.dose != null;
+      el.querySelector('.fill').style.width = (useDose ? Math.min(100, b.dose / 1.2) : b.db == null ? 0 : pct(b.db)) + '%';
       var lim = el.querySelector('.lim');
-      if (lim) lim.style.left = pct(b.limit) + '%';
+      if (lim) lim.style.left = (useDose ? 100 / 1.2 : pct(b.limit)) + '%';
       var note = (b.type === 'leq' || b.type === 'max') && b.filled < 1 && b.db != null
         ? 'filling ' + Math.floor(b.filled * b.minutes) + ' of ' + b.minutes + ' min' : '';
+      if (b.type === 'dose') {
+        var hm = function (t) { var d = new Date(t), hh = d.getHours() % 12 || 12; return hh + ':' + pad(d.getMinutes()) + (d.getHours() >= 12 ? ' PM' : ' AM'); };
+        var el2 = Math.max(0, Math.min(now(), b.end) - b.start), hrs = Math.floor(el2 / 3600e3), mins = Math.floor(el2 % 3600e3 / 60e3);
+        note = !b.running && now() >= b.end ? 'ended ' + hm(b.end) : (hrs ? hrs + 'h ' : '') + mins + 'm of ' + b.hours + 'h';
+        if (b.first && b.first - b.start > 120e3) note += ' (from ' + hm(b.first) + ')';   // the meter started late
+        var foot = el.querySelector('.spl-foot-l'),
+            ft = uncal(b) ? 'Set calibration for the dose' : b.dose != null ? 'Dose ' + Math.round(b.dose) + '% (' + String(b.standard).toUpperCase() + ')' : b.limit ? 'Limit ' + b.limit : 'Since ' + b.since;
+        if (foot && foot.textContent !== ft) foot.textContent = ft;
+      }
       var fn = el.querySelector('.fillnote');
       if (fn.textContent !== note) fn.textContent = note;
     }

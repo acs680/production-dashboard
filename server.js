@@ -1429,12 +1429,16 @@ const publicViews = () => Object.fromEntries(Object.entries(VIEWS).map(([n, v]) 
 
 // ---------------------------------------------------------------- SPL meter
 const splCfg = cfg.spl;
-const BOX_TYPES = ['fast', 'slow', 'leq', 'max', 'peak'];
+const BOX_TYPES = ['fast', 'slow', 'leq', 'max', 'peak', 'dose'];   // dose: exposure since a time of day
 const normBoxes = list => (Array.isArray(list) ? list : []).slice(0, 6).map(b => ({
   ...b,
   type: BOX_TYPES.includes(String(b.type).toLowerCase()) ? String(b.type).toLowerCase() : 'fast',
   weighting: ['A', 'C', 'Z'].includes(String(b.weighting || 'A').toUpperCase()) ? String(b.weighting || 'A').toUpperCase() : 'A',
   minutes: Math.min(60, Math.max(1, Number(b.minutes) || (String(b.type).toLowerCase() === 'max' ? 15 : 1))),
+  // exposure ("dose") boxes: from a time of day, for some hours, against a standard
+  since: /^\d{1,2}:\d{2}$/.test(String(b.since || '').trim()) ? String(b.since).trim().padStart(5, '0') : '06:30',
+  hours: Math.max(0.25, Math.min(16, Number(b.hours) || 8)),
+  standard: ['niosh', 'osha', 'none'].includes(b.standard) ? b.standard : 'niosh',
 }));
 const splBoxes = normBoxes(splCfg.boxes);
 // Pages with their own SPL boxes
@@ -1456,6 +1460,17 @@ function normInputs(c) {
 }
 const splInputs = normInputs(splCfg);
 const inputFor = b => splInputs.find(x => x.id === b.input) || splInputs[0];
+// Exposure boxes: every second each input's meter closes goes to the trackers of the boxes that use it
+const exposure = new SPL.Exposure(), exposureFile = path.join(ROOT, 'spl-exposure.json');
+try { exposure.load(JSON.parse(fs.readFileSync(exposureFile, 'utf8'))); } catch { /* first run */ }
+const doseBoxes = () => [...splBoxes, ...Object.values(VIEWS).flatMap(v => v.splBoxesNorm || [])].filter(b => b.type === 'dose');
+for (const inp of splInputs) inp.meter.onSecond = (w, ms) => {
+  const mine = doseBoxes().filter(b => inputFor(b) === inp);
+  if (mine.length) exposure.add(inp.id, mine, w, ms, inp.calibration);
+};
+const saveExposure = () => { if (!doseBoxes().length) return; try { fs.writeFileSync(exposureFile + '.tmp', JSON.stringify(exposure)); fs.renameSync(exposureFile + '.tmp', exposureFile); } catch { /* fine */ } };
+setInterval(saveExposure, 30e3);
+process.on('exit', saveExposure);
 const splMeter = splInputs[0].meter;          // the first input (also what the demo feeds)
 const splState = splInputs[0].state;
 
@@ -1473,6 +1488,16 @@ function splPublish() {
   const readBoxes = list => list.map(b => {
     const inp = inputFor(b), st = status[splInputs.indexOf(inp)], cal = inp.calibration;
     const lbl = SPL.boxLabel(b);
+    if (b.type === 'dose') {   // exposure since a time of day: the running Leq and the dose so far (kept even while the input is down)
+      const x = exposure.read(inp.id, b, cal);
+      const db = x.db == null ? null : Math.round(x.db * 10) / 10, limit = Number(b.limit) || null;
+      const dose = x.dose == null ? null : Math.round(x.dose * 10) / 10;
+      const state = db == null ? 'nodata' : cal === 0 ? 'ok' : (dose != null && dose >= 100) || (limit && db >= limit) ? 'over'
+        : (dose != null && dose >= 80) || (limit && db >= limit - 3) ? 'near' : 'ok';
+      return { title: b.label || lbl.title, code: lbl.code, type: 'dose', db, limit, state, dose, standard: x.standard,
+               since: b.since, hours: b.hours, start: x.start, end: x.end, first: x.first, measured: x.measured, running: x.running,
+               filled: 1, input: inp.id, inputName: inp.name, uncalibrated: cal === 0 };
+    }
     const r = st.ok ? inp.meter.read(b, cal) : { db: null, filled: 0 };
     // Treat anything below -100 dBFS as silence (works the same before and after calibration)
     const db = r.db == null || r.db < cal - 100 ? null : Math.round(r.db * 10) / 10;
