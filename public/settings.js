@@ -153,6 +153,7 @@
     const cleanDevices = d => {
       if (d.propresenter && d.propresenter.timers) d.propresenter.timers = nonEmpty(d.propresenter.timers);
       if (d.shure && d.shure.receivers) d.shure.receivers = nonEmpty(d.shure.receivers).map(r => ({ host: String(r.host).trim() }));
+      if (d.shure && d.shure.sennheiser) d.shure.sennheiser = nonEmpty(d.shure.sennheiser).map(r => ({ host: String(r.host).trim() }));
       if (d.pco) { if (d.pco.planIds) d.pco.planIds = nonEmpty(d.pco.planIds); if (d.pco.serviceTypeIds) d.pco.serviceTypeIds = nonEmpty(d.pco.serviceTypeIds); }
       if (d.audio) {
         if (Array.isArray(d.audio.sends)) d.audio.sends = d.audio.sends.filter(x => x && String(x.name || '').trim()).map(x => ({ ...x, name: String(x.name).trim(), id: slug(x.name) }));
@@ -510,23 +511,17 @@
         F('mics.hideMicTeamFromScheduled', 'Hide that team from team lists', 'So the same names don’t appear twice.', () => toggle('mics.hideMicTeamFromScheduled'), { showIf: () => get('mics.source') === 'team' }),
         F('mics.positionPattern', 'Words that mean "mic"', 'Positions whose names contain any of these words, separated by |.', () => textInput('mics.positionPattern'), { showIf: () => get('mics.source') === 'positions' })),
     ] },
-    { id: 'shure', title: 'Shure wireless', intro: 'Battery and signal from QLXD and SLXD receivers on the network. Name each receiver channel like its mic label (e.g. "HH 1").', render: () => [
-      card('Receivers', null,
-        F('shure.receivers', 'Receivers', 'The IP address of each receiver. Use Test to check one.', () => {
-          const list = (get('shure.receivers') || []).map(r => ({ host: typeof r === 'string' ? r : (r && r.host) || '' }));
-          return rows(list, [{ key: 'host', label: 'Receiver IP address', placeholder: '192.168.1.50' }],
-            (l, rr) => { set('shure.receivers', l.map(r => ({ host: r.host }))); if (rr) render(); },
-            { addLabel: '+ Add receiver', newRow: { host: '' }, extra: r => {
-              const host = String(r.host || '').trim();
-              const st = h('span', { class: 'rx-stat', 'data-host': host });
-              const b = h('button', { type: 'button', class: 'icon', title: 'Test this receiver', onclick: () => checkShure(String(r.host || '').trim(), true) }, 'Test');
-              if (host) { const c = shureStat[host]; if (!(c && Date.now() - c.at < 60e3)) checkShure(host); paintShure(host, st); }
-              return h('span', { class: 'rx-extra' }, st, b); } });
-        }),
+    { id: 'shure', title: 'Wireless mics', intro: 'Battery and signal from Shure (QLXD, SLXD) and Sennheiser (EW-DX) receivers on the network, next to each mic in the mic assignments. Name each receiver channel like its mic label (e.g. "HH 1").', render: () => [
+      card('Shure receivers', 'QLXD4, SLXD4 and SLXD4D.',
+        F('shure.receivers', 'Receivers', 'The IP address of each receiver. Use Test to check one.', () => rxRows('shure.receivers', 'shure', '192.168.1.50')),
         F('shure.showUnassigned', 'Show unassigned receivers', 'List receiver channels that aren’t in this week’s mic assignments under "Other wireless".', () => toggle('shure.showUnassigned')),
         F('shure.lowBatteryBars', 'Low battery warning at', 'The row gets a red outline at or below this many bars.', () => textInput('shure.lowBatteryBars', { type: 'number', min: 0, max: 5, unit: 'bars' })),
         F('shure.pollSeconds', 'Check every', null, () => textInput('shure.pollSeconds', { type: 'number', min: 1, max: 600, unit: 'seconds' }), { advanced: true }),
         F('shure.port', 'Control port', 'Shure’s default is 2202.', () => textInput('shure.port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
+      card('Sennheiser receivers', 'EW-DX EM 2, EM 2 Dante and EM 4 Dante. In Sennheiser Control Cockpit or WSM, open each receiver’s Access settings, turn on 3rd party access → Secure (SSCv2) and set a 3rd-party password (the user is always “api”). Use the same password on every receiver.',
+        F('sennheiser.password', '3rd-party password', 'The password set for 3rd-party access (not the device password). Saved with the other secrets; never shown again.', () => secret('sennheiser.password')),
+        F('shure.sennheiser', 'Receivers', 'The IP address of each receiver. Use Test to check one.', () => rxRows('shure.sennheiser', 'sennheiser', '192.168.1.60')),
+        F('shure.sennheiserPollSeconds', 'Check every', null, () => textInput('shure.sennheiserPollSeconds', { type: 'number', min: 1, max: 60, unit: 'seconds' }), { advanced: true })),
       card('Matching', 'Only needed when a receiver channel name can’t match the mic label.',
         F('shure.map', 'Match mic labels to channels', null, () => {
           const m = get('shure.map') || {};
@@ -735,6 +730,8 @@
 
   // Shure receivers: whether each one answers, checked when the section is shown (and by its Test button)
   const shureStat = {};
+  // Receivers (Shure and Sennheiser): whether each one answers, checked when the section is shown and by Test.
+  // key = "shure|10.0.0.5" or "sennheiser|10.0.0.6"
   function paintShure(host, only) {
     const c = shureStat[host];
     (only ? [only] : document.querySelectorAll('.rx-stat')).forEach(el => {
@@ -744,13 +741,27 @@
       el.title = c && c.msg || '';
     });
   }
-  function checkShure(host, show) {
+  function checkShure(key, show) {
+    const [kind, host] = key.indexOf('|') > 0 ? key.split('|') : ['shure', key];
     if (!host) return;
-    if (shureStat[host] && shureStat[host].state === 'checking') return;
-    shureStat[host] = { state: 'checking', at: Date.now() }; paintShure(host);
-    const hard = new Promise(res => setTimeout(() => res({ ok: false, message: 'The dashboard didn’t answer within 8 seconds' }), 8000));
-    Promise.race([api('test', { what: 'shure', config: { host, port: get('shure.port') } }), hard]).catch(e => ({ ok: false, message: e.message }))
-      .then(t => { shureStat[host] = { state: t.ok ? 'ok' : 'bad', model: t.model || '', msg: t.message, at: Date.now() }; paintShure(host); if (show) alert(t.message); });
+    if (shureStat[key] && shureStat[key].state === 'checking') return;
+    shureStat[key] = { state: 'checking', at: Date.now() }; paintShure(key);
+    const hard = new Promise(res => setTimeout(() => res({ ok: false, message: 'The dashboard didn’t answer within 9 seconds' }), 9000));
+    const config = kind === 'sennheiser' ? { host, password: get('sennheiser.password') || '' } : { host, port: get('shure.port') };
+    Promise.race([api('test', { what: kind, config }), hard]).catch(e => ({ ok: false, message: e.message }))
+      .then(t => { shureStat[key] = { state: t.ok ? 'ok' : 'bad', model: t.model || '', msg: t.message, at: Date.now() }; paintShure(key); if (show) alert(t.message); });
+  }
+  // A receiver list with a status and Test button on each row
+  function rxRows(path, kind, placeholder) {
+    const list = (get(path) || []).map(r => ({ host: typeof r === 'string' ? r : (r && r.host) || '' }));
+    return rows(list, [{ key: 'host', label: 'Receiver IP address', placeholder }],
+      (l, rr) => { set(path, l.map(r => ({ host: r.host }))); if (rr) render(); },
+      { addLabel: '+ Add receiver', newRow: { host: '' }, extra: r => {
+        const key = kind + '|' + String(r.host || '').trim();
+        const st = h('span', { class: 'rx-stat', 'data-host': key });
+        const b = h('button', { type: 'button', class: 'icon', title: 'Test this receiver', onclick: () => checkShure(kind + '|' + String(r.host || '').trim(), true) }, 'Test');
+        if (String(r.host || '').trim()) { const c = shureStat[key]; if (!(c && Date.now() - c.at < 60e3)) checkShure(key); paintShure(key, st); }
+        return h('span', { class: 'rx-extra' }, st, b); } });
   }
 
   // For error messages: setting path -> its label (filled as fields are shown)

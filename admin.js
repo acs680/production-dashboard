@@ -13,7 +13,7 @@ const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
 
-const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey'], ['controls', 'pin'], ['intercom', 'pin']];
+const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey'], ['controls', 'pin'], ['intercom', 'pin'], ['sennheiser', 'password']];
 const COOKIE = 'dash_admin';
 const SESSION_HOURS = 12;
 const MAX_BACKUPS = 30;
@@ -166,6 +166,10 @@ module.exports = function createAdmin(ctx) {
     (get(c, ['shure', 'receivers']) || []).forEach((r, i) => {
       const h = typeof r === 'string' ? r : r && r.host;
       if (!hostOk(h)) errs.push({ path: `shure.receivers.${i}`, message: `receiver "${h}" is not a valid address` });
+    });
+    (get(c, ['shure', 'sennheiser']) || []).forEach((r, i) => {
+      const h = typeof r === 'string' ? r : r && r.host;
+      if (!hostOk(h)) errs.push({ path: `shure.sennheiser.${i}`, message: `receiver "${h}" is not a valid address` });
     });
     const checkBoxes = (list, where) => {
       if (list == null) return;
@@ -365,6 +369,12 @@ module.exports = function createAdmin(ctx) {
         if (!r.ok) return { ok: false, message: `ProdCom answered with HTTP ${r.status}` };
         const j = await r.json();
         return { ok: true, message: `Connected. Channels: ${(j.data || []).map(x => x.name).join(', ') || 'none'}` };
+      }
+      if (what === 'sennheiser') {
+        if (!c.host) return { ok: false, message: 'Enter the receiver’s IP address' };
+        const pw = secret('password', ['sennheiser', 'password']);
+        if (!pw) return { ok: false, message: 'Enter the 3rd-party password first (Control Cockpit / WSM → Access → 3rd party access → Secure)' };
+        return ctx.sennTest(String(c.host).trim(), pw);
       }
       if (what === 'shure') {
         // A hard 4-second limit: a receiver that keeps sending updates must not keep the test waiting

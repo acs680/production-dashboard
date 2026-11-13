@@ -109,6 +109,8 @@ const defaults = {
   },
   shure: {
     receivers: [],         // [{ "host": "192.168.1.50" }, ...]  QLXD4 / SLXD4 / SLXD4D receivers
+    sennheiser: [],        // [{ "host": "192.168.1.60" }, ...]  Sennheiser EW-DX EM 2 / EM 2 Dante / EM 4 Dante receivers
+    sennheiserPollSeconds: 2,
     port: 2202,            // Shure third-party control port
     pollSeconds: 3,
     map: {},               // optional: { "HH 1": "192.168.1.50:1" } when channel names don't match mic labels
@@ -126,7 +128,8 @@ const defaults = {
     productionLines: 60,   // how many lines the production page keeps on screen
   },
   // ProPresenter controls on pages that turn them on (Pages → Controls). Every action needs this PIN.
-  controls: { pin: '', stagePresets: [] },   // stagePresets: one-tap stage messages in the Controls, e.g. "Wrap up"
+  controls: { pin: '', stagePresets: [] },
+  sennheiser: { password: '' },   // the EW-DX 3rd-party (SSCv2) password, for the user "api"; receivers are under shure.sennheiser   // stagePresets: one-tap stage messages in the Controls, e.g. "Wrap up"
   // Built-in intercom (talk / listen in the browser, /comms on phones). Stations say who may talk where.
   intercom: {
     enabled: false,
@@ -1109,12 +1112,23 @@ function shurePublish() {
       });
     }
   }
+  // Sennheiser EW-DX channels join the same list (the mic panel treats them alike)
+  for (const c of senn.channels()) channels.push({ ...c, rfBars: c.txOn ? rfBars(c.rfDbm) : 0 });
   channels.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   publish('shure', {
-    receivers: shureRx.map(r => ({ host: r.host, connected: !!r.connected, model: r.model || '' })),
+    receivers: [...shureRx.map(r => ({ host: r.host, connected: !!r.connected, model: r.model || '' })), ...senn.receivers()],
     channels,
   });
 }
+// Sennheiser EW-DX (sennheiser.js): polled over HTTPS; publishes through shurePublish
+const senn = require('./sennheiser').createSennheiser({
+  receivers: () => (shureCfg.sennheiser || []).map(r => (typeof r === 'string' ? { host: r } : r)).filter(r => r && r.host),
+  password: () => (cfg.sennheiser && cfg.sennheiser.password) || '',
+  pollMs: (Number(shureCfg.sennheiserPollSeconds) || 2) * 1000,
+  onChange: () => { clearTimeout(sennPubT); sennPubT = setTimeout(shurePublish, 150); },
+  log: m => console.log(m),
+});
+let sennPubT = null;
 
 function startShure() {
   const list = (shureCfg.receivers || []).map(r => (typeof r === 'string' ? { host: r } : r)).filter(r => r.host);
@@ -2204,6 +2218,7 @@ const admin = require('./admin')({
   timerNames: () => ppAllTimerNames,
   prodcomChannels: () => pcState.channels.map(c => c.name),
   shureChannels: () => ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
+  sennTest: (host, password) => senn.test(host, password),
   audioDevices: async () => parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')),
   outputDevices,
   // Stage layout and screen names, for the keyword alert editor
@@ -2557,6 +2572,7 @@ if (ARGS.includes('--list-service-types')) {
     if (DEMO) { console.log('DEMO MODE: showing sample data'); startDemo(); return; }
     pollPP();
     startShure();
+    senn.start();
     startProdcom();
     startSpl();
     if (pco.appId && pco.secret && (serviceTypeList().length || planEntries().length)) {

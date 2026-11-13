@@ -619,6 +619,23 @@ What the panel shows:
 - Receiver channels that aren't in this week's mic assignments are listed under **Other wireless**.
   To hide them, set `"showUnassigned": false`.
 
+
+### Sennheiser EW-DX (EM 2, EM 2 Dante, EM 4 Dante)
+Battery (percent and time left), battery type and signal strength from Sennheiser EW-DX receivers, shown
+next to each mic exactly like the Shure ones (matched by channel name; the "Other wireless" list and the
+low-battery outline work the same). It uses Sennheiser Sound Control Protocol v2 (HTTPS on port 443).
+
+1. In **Sennheiser Control Cockpit** (or WSM), open each receiver's **Access** settings, turn on **3rd party
+   access → Secure (SSCv2)** and set a **3rd-party password** (10+ characters, upper and lower case, a
+   number and a symbol). Use the same one on every receiver. The username is always `api`.
+2. In Settings → **Wireless mics** → **Sennheiser receivers**, enter that password and each receiver's IP
+   address. Each one shows **Reachable** (with its model) or why not; **Test** lists its channels.
+3. Name each receiver channel like its mic label (e.g. "HH 1"), as with Shure.
+
+In `config.json`: `"shure": { "sennheiser": [{ "host": "192.168.1.60" }] }` and
+`"sennheiser": { "password": "..." }` (a secret: never shown again in Settings). The receivers use their own
+self-signed certificate, which the dashboard accepts for these receivers only.
+
 ## 4c. ProdCom live transcript
 The dashboard can show ProdCom's live intercom transcript, color-coded by channel the same way ProdCom
 shows it. It uses ProdCom's Application API on your local network.
