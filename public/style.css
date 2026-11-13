@@ -242,9 +242,10 @@ body {
   flex: 1 1 0; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 0.6rem 1rem 0.7rem; display: flex; flex-direction: column; gap: 0.25rem;
 }
-.spl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.spl-top { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }   /* the code sits under the title, so the numbers line up */
 .spl-title { font-size: 1.2rem; font-weight: 700; color: var(--muted); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.spl-code { font-size: 0.9rem; color: var(--dim); white-space: nowrap; }
+.spl-code { font-size: 0.9rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%; }
+.spl-title { max-width: 100%; }
 .spl-val { display: flex; align-items: baseline; gap: 0.4rem; }
 .spl-val .v { font-size: 3.6rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .spl-val .u { font-size: 1.2rem; color: var(--muted); font-weight: 600; }

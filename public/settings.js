@@ -400,8 +400,8 @@
   const BOX_COLS = [
     { key: 'type', label: 'Reading', type: 'select', width: '1.3fr', options: [['fast', 'Fast'], ['slow', 'Slow'], ['leq', 'Leq (avg)'], ['max', 'Max'], ['peak', 'Peak'], ['dose', 'Exposure since (day)']] },
     { key: 'weighting', label: 'Weighting', type: 'select', width: '0.8fr', options: [['A', 'A'], ['C', 'C'], ['Z', 'Z (flat)']] },
-    { key: 'minutes', label: 'Minutes (1–60)', type: 'number', width: '0.7fr', enabled: r => r.type === 'leq' || r.type === 'max' },
-    { key: 'since', label: 'Since', width: '0.7fr', placeholder: '06:30', enabled: r => r.type === 'dose' },
+    { key: 'minutes', label: 'Over the last (1–60 minutes)', type: 'number', width: '0.7fr', enabled: r => r.type === 'leq' || r.type === 'max' },
+    { key: 'since', label: 'Since (time of day)', width: '0.7fr', placeholder: '06:30', enabled: r => r.type === 'dose' },
     { key: 'hours', label: 'For (hours)', type: 'number', width: '0.6fr', enabled: r => r.type === 'dose' },
     { key: 'standard', label: 'Dose standard', type: 'select', width: '1fr', options: [['niosh', 'NIOSH (85 dB, 3 dB)'], ['osha', 'OSHA (90 dB, 5 dB)'], ['none', 'No dose']], enabled: r => r.type === 'dose' },
     { key: 'limit', label: 'Limit (dB)', type: 'number', width: '0.8fr' },
@@ -601,7 +601,7 @@
         F('spl.boxes', 'Level boxes', null, () => {
           const list = clone(get('spl.boxes') || []);
           return rows(list, boxCols(), (l, rr) => { set('spl.boxes', cleanBoxes(l)); if (rr) render(); },
-            { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
+            { cards: true, max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
         }, { wide: true })),
     ] },
     { id: 'alerts', title: 'Alerts', intro: 'Flash a colored border and a banner on the pages that show an alert. An alert is set off by keywords (in the notes or description of the item that is NOW or NEXT in Services Live, a chat message, or the comms transcript), by a ProPresenter timer reaching a time, or by a cue button the producer presses in the Controls (like a theatre cue light; the pages answer with Acknowledge).', render: () => [
@@ -1188,10 +1188,10 @@
           if (own) {
             const list = clone(v.splBoxes);
             box.append(rows(list, boxCols(), (l, rr) => { set(viewPath('splBoxes'), l.length ? cleanBoxes(l) : null); if (rr) render(); },
-              { max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } }));
+              { cards: true, max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } }));
           }
           return box;
-        }, { showIf: () => v.spl })),
+        }, { showIf: () => v.spl, wide: true })),
       card('Comms transcript', [...everyCampus('prodcom.enabled'), ...everyCampus('comms.enabled')].some(Boolean) ? null : 'The transcript is turned off under Comms transcript.',
         F(viewPath('transcript'), 'Transcript', null, () => seg([['off', 'Off'], ['strip', 'Strip along the bottom'], ['panel', 'Big panel']], tmode, val => {
           set(viewPath('transcript'), val === 'off' ? false : val); render(); })),
