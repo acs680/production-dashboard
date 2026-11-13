@@ -1492,9 +1492,15 @@ function splPublish() {
       const x = exposure.read(inp.id, b, cal);
       const db = x.db == null ? null : Math.round(x.db * 10) / 10, limit = Number(b.limit) || null;
       const dose = x.dose == null ? null : Math.round(x.dose * 10) / 10;
+      // The average level that uses up exactly the day's allowance over this period, and where today is heading:
+      // the dose so far scaled from the time measured to the whole period (after a minute of readings)
+      const H = b.hours, safe = x.standard === 'osha' ? 90 + 5 * Math.log2(8 / H) : x.standard === 'niosh' ? 85 + 10 * Math.log10(8 / H) : null;
+      const total = (x.end - x.start) / 1000;
+      const pace = dose != null && x.running && x.measured >= 60 ? Math.round(dose * total / x.measured) : null;
       const state = db == null ? 'nodata' : cal === 0 ? 'ok' : (dose != null && dose >= 100) || (limit && db >= limit) ? 'over'
-        : (dose != null && dose >= 80) || (limit && db >= limit - 3) ? 'near' : 'ok';
+        : (dose != null && dose >= 80) || (pace != null && pace >= 100) || (limit && db >= limit - 3) ? 'near' : 'ok';
       return { title: b.label || lbl.title, code: lbl.code, type: 'dose', db, limit, state, dose, standard: x.standard,
+               pace, safe: safe == null ? null : Math.round(safe * 10) / 10,
                since: b.since, hours: b.hours, start: x.start, end: x.end, first: x.first, measured: x.measured, running: x.running,
                filled: 1, input: inp.id, inputName: inp.name, uncalibrated: cal === 0 };
     }

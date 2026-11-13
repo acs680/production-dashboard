@@ -825,6 +825,11 @@ day, e.g. the sound tech from a 6:30 call time to the end of the last service, a
   exchange rate; the hearing-safety recommendation, the default) or **OSHA** (90 dB(A) for 8 hours, 5 dB
   exchange rate; the US legal minimum). The bar fills toward 100%; the box turns amber at 80% and red at 100%
   (or at its dB limit, if it has one).
+- Under the dose: **On pace for …% by** the end of the period (the dose so far scaled to the whole period; the
+  box turns amber as soon as the pace reaches 100%, before the dose itself does), and the **Safe average**:
+  the average level that would use up exactly the allowance over the period (NIOSH: 85 + 10·log10(8 / hours),
+  e.g. 85.6 dB(A) for 7 hours; OSHA: 90 + 16.6·log10(8 / hours), e.g. 91.0 dB(A)). Staying below it keeps
+  the day under 100%.
 - The totals are kept in `spl-exposure.json`, so saving settings or restarting doesn't reset the day (time
   while the dashboard is off isn't counted; the box says "from …" if the meter started late).
 - It measures at the meter's microphone, not at anyone's ears: a mic at front of house is a good stand-in

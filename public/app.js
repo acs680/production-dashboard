@@ -782,6 +782,14 @@
         var foot = el.querySelector('.spl-foot-l'),
             ft = uncal(b) ? 'Set calibration for the dose' : b.dose != null ? 'Dose ' + Math.round(b.dose) + '% (' + String(b.standard).toUpperCase() + ')' : b.limit ? 'Limit ' + b.limit : 'Since ' + b.since;
         if (foot && foot.textContent !== ft) foot.textContent = ft;
+        // Where the day is heading, and the average that would use up exactly the allowance
+        var sn = el.querySelector('.spl-note');
+        if (!sn) { sn = document.createElement('div'); sn.className = 'spl-note'; el.appendChild(sn); }
+        var parts = [];
+        if (b.pace != null) parts.push('<span class="' + (b.pace >= 100 ? 'pace-over' : b.pace >= 80 ? 'pace-near' : '') + '">On pace for ' + b.pace + '% by ' + hm(b.end) + '</span>');
+        if (b.safe != null && !uncal(b)) parts.push('Safe average for ' + b.hours + ' h: ' + b.safe.toFixed(1) + ' dB(' + (b.code.charAt(1) || 'A') + ')');
+        var sh = parts.join(' \u00b7 ');
+        if (sn.innerHTML !== sh) sn.innerHTML = sh;
       }
       var fn = el.querySelector('.fillnote');
       if (fn.textContent !== note) fn.textContent = note;

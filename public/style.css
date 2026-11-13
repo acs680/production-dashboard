@@ -626,3 +626,8 @@ html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; 
 .cue-tile.on .cue-state { color: rgba(0, 0, 0, 0.7); }
 .cue-tile.on::before { display: none; }
 @keyframes cueFlash { 50% { background: color-mix(in srgb, var(--cue) 35%, var(--panel-2)); } }
+
+/* Exposure boxes: pace and safe average */
+.spl-note { font-size: 0.85rem; color: var(--muted); margin-top: 0.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spl-note .pace-near { color: var(--warn); font-weight: 700; }
+.spl-note .pace-over { color: var(--danger, #ff4d4f); font-weight: 700; }
