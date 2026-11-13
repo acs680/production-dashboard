@@ -481,15 +481,15 @@
   var FALLBACK_VIEW = { title: '', showOrder: true, itemNotes: true, itemNoteCategories: [], showTeam: true, teams: [],
     planNoteCategories: [], showMics: true, transcript: false, transcriptChannels: [], spl: false, timers: [],
     showVideoCountdown: true, showServiceCountdown: true, showStageMessage: true, showPlanTimes: true };
-  // ?popout=controls: just this page's Controls, filling a window of their own (the ↗ button on the Controls)
-  var POPOUT = QS.popout === 'controls', popCache = { base: null, v: null };
+  // ?popout=controls / ?popout=cues: just this page's Controls or Cues, filling a window of their own (their ↗ buttons)
+  var POPOUT = QS.popout === 'controls' || QS.popout === 'cues' ? QS.popout : null, popCache = { base: null, v: null };
   function V() {
     var name = (cfg.aliases && cfg.aliases[VIEW]) || VIEW;
     var base = (cfg.views && (cfg.views[name] || cfg.views.worship)) || FALLBACK_VIEW;
     if (!POPOUT) return base;
     if (popCache.base !== base) {
       var v = {}; for (var k in base) v[k] = base[k];
-      v.layout = [{ panels: ['controls'], width: 1, row: 1 }]; v.layoutRows = [1, 1, 1];
+      v.layout = [{ panels: [POPOUT], width: 1, row: 1 }]; v.layoutRows = [1, 1, 1];
       v.transcript = false; v.chat = false; v.spl = false; v.mainFeed = false; v.commsStation = ''; v.commsMode = '';
       popCache = { base: base, v: v };
     }
@@ -524,6 +524,7 @@
     var ps = [];
     if (cfg.intercomEnabled && v.commsStation && v.commsMode !== 'background') ps.push('comms');
     if (cfg.controlsEnabled && v.controls) ps.push('controls');
+    if (cfg.controlsEnabled && v.cues) ps.push('cues');
     return ps.length ? ps.map(function (p) { return { panels: [p], width: 1, row: 1 }; }) : null;
   }
   function inLayout(name) {
@@ -549,7 +550,7 @@
   // with an optional transcript strip across the bottom
   var layoutSig = '';
   var PANEL_SEL = { order: '.panel.oos', notes: '#camPanel', team: '.panel.team', mics: '#micPanel', transcript: '#txPanel',
-                    chat: '#chatPanel', comms: '#commsPanel', controls: '#ctlPanel' };
+                    chat: '#chatPanel', comms: '#commsPanel', controls: '#ctlPanel', cues: '#cuePanel' };
   function applyCustomLayout() {
     var v = V(), cols = customLayout(), mode = txMode(), cmode = chatMode(), hasNotes = pagePlanNotes().length > 0;
     var show = function (n) {
@@ -559,6 +560,7 @@
       if (n === 'chat') return cmode === 'panel';
       if (n === 'comms') return !!(cfg.intercomEnabled && v.commsStation && v.commsMode !== 'background');
       if (n === 'controls') return !!cfg.controlsEnabled && !!v.controls;
+      if (n === 'cues') return !!cfg.controlsEnabled && !!v.cues;
       return !!PANEL_SEL[n];
     };
     // Rows top to bottom (each column says which row it's in), each with its own columns left to right
@@ -627,7 +629,7 @@
     for (var q = 0; q < olds.length; q++) { while (olds[q].firstChild) grid.appendChild(olds[q].firstChild); olds[q].parentNode.removeChild(olds[q]); }
     var oldRows = grid.querySelectorAll('.lay-row');
     for (q = 0; q < oldRows.length; q++) oldRows[q].parentNode.removeChild(oldRows[q]);
-    toggleClass($('commsPanel'), 'hidden', true); toggleClass($('ctlPanel'), 'hidden', true);
+    toggleClass($('commsPanel'), 'hidden', true); toggleClass($('ctlPanel'), 'hidden', true); toggleClass($('cuePanel'), 'hidden', true);
     var P = { tx: $('txPanel'), oos: document.querySelector('.panel.oos'), notes: $('camPanel'),
               team: document.querySelector('.panel.team'), mics: $('micPanel'), chat: $('chatPanel') };
     var cols = [], stacked = showNotes && showTeam;
@@ -1220,7 +1222,7 @@
       if (cfg.logo && lg.getAttribute('src') !== cfg.logo) lg.setAttribute('src', cfg.logo);
       lg.className = 'logo' + (cfg.logoSize === 'small' || cfg.logoSize === 'large' ? ' ' + cfg.logoSize : '') + (cfg.logo ? '' : ' hidden');
     }
-    document.title = POPOUT ? 'Controls \u00b7 ' + ttl : ttl;
+    document.title = POPOUT ? (POPOUT === 'cues' ? 'Cues' : 'Controls') + ' \u00b7 ' + ttl : ttl;
     var p = pco && pco.plan;
     var ptxt = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
     // A plan picked by hand (click the plan name): say so, and until when

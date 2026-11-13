@@ -1082,7 +1082,7 @@
             render();
           }));
           if (!custom) return box;
-          const PANEL_OPTS = [['order', 'Order of service'], ['notes', 'Plan notes'], ['team', 'Team'], ['mics', 'Mics'], ['transcript', 'Transcript'], ['chat', 'Chat'], ['comms', 'Comms'], ['controls', 'Controls']];
+          const PANEL_OPTS = [['order', 'Order of service'], ['notes', 'Plan notes'], ['team', 'Team'], ['mics', 'Mics'], ['transcript', 'Transcript'], ['chat', 'Chat'], ['comms', 'Comms'], ['controls', 'Controls'], ['cues', 'Cues']];
           const nameOf = p => (PANEL_OPTS.find(o => o[0] === p) || [p, p])[1];
           const list = clone(cur).map(c => ({ panels: (c.panels || []).slice(), width: c.width, row: Math.max(1, Math.min(3, parseInt(c.row, 10) || 1)) }));
           const heights = [0, 1, 2].map(i => Number((v.layoutRows || [])[i]) || 1);
@@ -1137,6 +1137,7 @@
           const has = p => used.has(p);
           if (has('comms') && !v.commsStation) hints.push('Comms needs an intercom station (below).');
           if (has('controls') && !v.controls) hints.push('Controls needs the Controls button turned on (below).');
+          if (has('cues') && !v.cues) hints.push('Cues needs the Cues button turned on (below, under Controls).');
           if (has('transcript') && !get('prodcom.enabled') && !get('comms.enabled')) hints.push('The transcript is turned off under Comms transcript.');
           if (has('chat') && !get('chat.enabled')) hints.push('Chat is turned off under Chat.');
           if (hints.length) box.append(h('div', { class: 'empty-hint' }, hints.join(' ')));
@@ -1151,8 +1152,9 @@
         F(viewPath('commsVolume'), 'Volume', null, () => textInput(viewPath('commsVolume'), { type: 'number', min: 0, max: 200, unit: '%' }), { showIf: () => v.commsMode === 'background' })),
       card('Controls', data.secretsSet['controls.pin'] || get('controls.pin') ? 'A Controls button on this page opens the controls. Best on a screen with a mouse or touch, like the producer’s computer or an iPad.' : 'Set a Controls PIN under ProPresenter first.',
         F(viewPath('controls'), 'Controls button', null, () => toggle(viewPath('controls'))),
+        F(viewPath('cues'), 'Cues button', 'The producer’s cue lights (alerts with the trigger “Cue”), as tiles: tap to show, tap again to clear (two-step cues: STANDBY, then GO). A Cues button opens them; put Cues in a layout column to keep them on screen, or use Pop out for a window of their own. Uses the Controls PIN.', () => toggle(viewPath('cues'))),
         F(viewPath('controlGroups'), 'Controls shown', null, () => tags(viewPath('controlGroups'), { mode: 'allIfEmpty', allLabel: 'All', ordered: false,
-          suggest: [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['messages', 'Messages'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['cues', 'Cues'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
+          suggest: [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['messages', 'Messages'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
         F(viewPath('controlLiveNotes'), 'Item notes in Services Live', 'Show each item’s Planning Center notes under it in the Services Live controls.', () => toggle(viewPath('controlLiveNotes')), { showIf: () => !!v.controls }),
         F(viewPath('controlLiveNoteCategories'), 'Note categories', null, () => tags(viewPath('controlLiveNoteCategories'), { mode: 'allIfEmpty', allLabel: 'All categories', ordered: false, suggest: opts.itemNoteCategories }), { showIf: () => !!v.controls && !!v.controlLiveNotes }),
         F(viewPath('controlMacros'), 'Macros shown', 'Leave on All, or pick the macros this page’s team needs.', () => tags(viewPath('controlMacros'), { mode: 'allIfEmpty', allLabel: 'All', suggest: opts.macros, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.controls })),

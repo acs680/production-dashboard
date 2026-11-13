@@ -80,6 +80,10 @@
       <h2>Comms</h2>
       <div class="ctl-body" id="commsPanelBody"></div>
     </section>
+    <section class="panel ctl-docked cue-docked hidden" id="cuePanel">
+      <h2>Cues <button type="button" class="ctl-pop" data-popout-cues title="Open the cues in a window of their own">Pop out ↗</button></h2>
+      <div class="ctl-body" id="cuePanelBody"></div>
+    </section>
     <section class="panel ctl-docked hidden" id="ctlPanel">
       <h2>Controls <button type="button" class="ctl-pop" data-popout title="Open the controls in a window of their own">Pop out ↗</button></h2>
       <div class="ctl-body" id="ctlPanelBody"></div>
@@ -102,7 +106,7 @@
 <div id="alertFrame" class="alert-frame hidden"></div>
   <div id="alertBanner" class="alert-banner hidden"></div>
 
-<div class="page-btns"><button type="button" id="icOpen" class="ctl-open hidden">Comms</button><button type="button" id="ctlOpen" class="ctl-open hidden">Controls</button></div>
+<div class="page-btns"><button type="button" id="icOpen" class="ctl-open hidden">Comms</button><button type="button" id="ctlOpen" class="ctl-open hidden">Controls</button><button type="button" id="cueOpen" class="ctl-open hidden">Cues</button></div>
   <aside id="icDrawer" class="ctl-drawer hidden" aria-label="Intercom">
     <header class="ctl-head"><span>Comms</span><button type="button" id="icClose" aria-label="Close">✕</button></header>
     <div id="icBody" class="ctl-body"></div>
@@ -112,9 +116,15 @@
     <div id="ctlBody" class="ctl-body"></div>
     <div id="ctlToast" class="ctl-toast hidden"></div>
   </aside>
+  <aside id="cueDrawer" class="ctl-drawer hidden" aria-label="Cues">
+    <header class="ctl-head"><span>Cues</span><button type="button" class="ctl-pop" data-popout-cues title="Open the cues in a window of their own">Pop out ↗</button><button type="button" id="cueClose" aria-label="Close">✕</button></header>
+    <div id="cueBody" class="ctl-body"></div>
+    <div id="cueToast" class="ctl-toast hidden"></div>
+  </aside>
 
 <script src="app.js"></script>
 <script src="controls.js"></script>
+<script src="cues.js"></script>
 <script src="intercom-client.js"></script>
 <script src="comms-drawer.js"></script>
 <script src="plan-picker.js"></script>

@@ -243,6 +243,8 @@ Pages can have a **Controls** button (bottom right) that opens controls in a sid
 - **Stage layouts**: change what each stage screen shows (the layout showing now is highlighted),
   or switch every stage screen at once.
 - **Slides**: previous / next, and the current presentation's slides (with pictures) to jump to.
+- **Folding sections**: tap a section's title (Timers, Slides...) to fold it away; each screen remembers
+  which are folded, per page.
 - **Macros** and **Looks**: one tap to trigger. The live look is named above the buttons and highlighted, even when it was picked in ProPresenter itself (if it was changed there after picking, none is highlighted).
 - **Props**: tap a prop to show it; it's highlighted while it's showing, and a second tap takes it off.
   **Clear all props** takes them all off.
@@ -295,8 +297,11 @@ Alerts can also be set off by a **ProPresenter timer** or by a **cue** the produ
 - **Timer:** pick a timer and a time (At, e.g. `2:00`). A countdown sets it off at or below that time, an
   elapsed timer at or past it, while the timer runs; it stays up until the timer is stopped or reset (or is
   dismissed). In the stage message, `{item}` is the timer's name and `{text}` its time, e.g. "2:00 left".
-- **Cue** (like a theatre cue light): the alert gets a button in the Controls → **Cues** (on pages with
-  Controls). Tapping it shows the alert on every page that shows it; tapping again clears it. On
+- **Cue** (like a theatre cue light): the alert gets a tile in **Cues**, on pages with **Cues button**
+  turned on (Settings → Pages; the Producer page has it on). The Cues button opens them in a drawer; put
+  **Cues** in a layout column to keep them on screen, or **Pop out ↗** for a window of their own
+  (`?popout=cues`). A tile fills with the cue's color while it's on and counts the pages that
+  acknowledged it ("2/3 ✓"; hover for which). Cues use the Controls PIN. Tapping it shows the alert on every page that shows it; tapping again clears it. On
   those pages the banner's button reads **Acknowledge**; the producer's cue button lists the pages, with a
   ✓ by each one that acknowledged. Each cue's **Fire** setting is **One step** (tap on, tap off) or **Two
   steps**: the first tap is **STANDBY** (the banner flashes; pages acknowledge), the second is **GO** (a flashing

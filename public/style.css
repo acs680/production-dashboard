@@ -603,3 +603,25 @@ html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; 
 .panel.chat.alerting { cursor: pointer; }
 .chat-alert { margin-left: auto; background: var(--danger, #ff4d4f); color: #fff; font-weight: 900; letter-spacing: 0.06em; border-radius: 0.35rem; padding: 0.1rem 0.6rem; font-size: 0.95em; }
 .cc-alert { background: var(--danger, #ff4d4f) !important; color: #fff !important; border-color: transparent !important; font-weight: 800; }
+
+/* Controls: folding sections (tap a title) */
+.ctl-fold { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 0.4rem; }
+.ctl-fold:hover { color: var(--text); }
+.ctl-chev { display: inline-block; transition: transform 0.15s; font-size: 0.85em; }
+.ctl-sec.folded .ctl-chev { transform: rotate(-90deg); }
+.ctl-sec.folded .ctl-sec-body { display: none; }
+.ctl-sec.folded h3 { margin-bottom: 0; }
+
+/* Cues: compact tiles that fill with the cue's color while it's on */
+.cue-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.5rem; padding: 0.4rem 0; }
+.ctl-drawer .cue-tile, .ctl-docked .cue-tile { --cue: #4ea1ff; position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 0.3rem;
+  min-height: 5.2rem; padding: 0.6rem 0.7rem; text-align: left; border: 2px solid var(--cue); background: var(--panel-2); border-radius: 0.7rem; }
+.cue-tile::before { content: ''; position: absolute; top: 0.6rem; right: 0.6rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--cue); opacity: 0.35; }
+.cue-name { font-weight: 800; font-size: 1.05em; line-height: 1.15; padding-right: 1rem; }
+.cue-state { font-size: 0.78em; color: var(--muted); font-weight: 600; }
+.cue-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 0.4rem; width: 100%; }
+.cue-acks { font-size: 0.8em; font-weight: 800; white-space: nowrap; }
+.ctl-drawer .cue-tile.on, .ctl-docked .cue-tile.on { background: var(--cue); border-color: var(--cue); color: #0b0d10; font-weight: 700; animation: cueFlash 0.9s steps(1, end) infinite; }
+.cue-tile.on .cue-state { color: rgba(0, 0, 0, 0.7); }
+.cue-tile.on::before { display: none; }
+@keyframes cueFlash { 50% { background: color-mix(in srgb, var(--cue) 35%, var(--panel-2)); } }

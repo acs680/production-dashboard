@@ -1347,6 +1347,7 @@ const VIEW_BASE = {
   // row (1-3, default 1) puts the column in a second or third row; layoutRows gives each row's relative height.
   layout: [], layoutRows: [1, 1, 1],
   mobile: false,   // on screens narrower than 900 px: one column that scrolls like a web page
+  cues: false,          // a Cues button / panel (the producer's cue lights; uses the Controls PIN)
   planPickAll: false,   // this page's plan picker can also show a plan on every screen (not only this one)
   alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
@@ -1374,7 +1375,7 @@ const VIEW_DEFAULTS = {
   video: { title: 'Video', itemNoteCategories: (cfg.video && cfg.video.itemNoteCategories) || ['Cameras'],
            teams: (cfg.video && cfg.video.teams) || ['Video'], teamTitle: 'Video Team',
            planNoteCategories: (cfg.video && cfg.video.planNoteCategories) || ['Cameras'], planNotesTitle: 'Camera Notes' },
-  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true, planPickAll: true },
+  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true, planPickAll: true, cues: true },
 };
 const VIEW_ALIASES = { production: 'producer' };
 const VIEWS = {};
@@ -1394,9 +1395,10 @@ const VIEWS = {};
     v.mobile = v.mobile === true;
     v.alertDismissAll = v.alertDismissAll === true;
     v.planPickAll = v.planPickAll === true;
+    v.cues = v.cues === true;
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
-    const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];
+    const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls', 'cues'];
     v.layout = (Array.isArray(v.layout) ? v.layout : []).map(c => ({
       panels: [...new Set((Array.isArray(c && c.panels) ? c.panels : []).map(String).filter(p => PANELS.includes(p)))],
       width: Math.max(0.2, Math.min(6, Number(c && c.width) || 1)),
@@ -2180,7 +2182,7 @@ const analytics = DEMO ? null : require('./analytics').createAnalytics({
 });
 
 // ---------------------------------------------------------------- ProPresenter controls
-function controlsOn() { return !!(cfg.controls && cfg.controls.pin) && Object.values(VIEWS).some(v => v.controls); }
+function controlsOn() { return !!(cfg.controls && cfg.controls.pin) && Object.values(VIEWS).some(v => v.controls || v.cues); }
 const ppCtl = require('./ppcontrol').createControls({
   ppBase, fetchWithTimeout, publish, log: m => console.log(m),
   pin: () => cfg.controls && cfg.controls.pin,
