@@ -36,28 +36,35 @@
     return (!t.allowsOverrun && v < 0) ? 0 : v;
   }
 
+  // The built-in service clock: counts down to each service, then up while it's on, then down to the next one.
+  // A service ends at its end time in Planning Center; without one, after cfg.serviceLength minutes, but always at
+  // least cfg.serviceLead minutes before the next service so that countdown shows. When Services Live runs this
+  // plan, End of Service ends it there and then, and while Live is still going it keeps counting up (until the
+  // next service starts).
   function serviceCountdownCard() {
     // Off everywhere when the top-level "showServiceCountdown" is false; otherwise each page can turn it off
     if (cfg.showServiceCountdown === false || !V().showServiceCountdown || !pco || !pco.serviceTimes) return null;
-    var n = now(), pick = null;
-    for (var i = 0; i < pco.serviceTimes.length; i++) {
-      var st = Date.parse(pco.serviceTimes[i].startsAt);
-      if (st > n - 90 * 60e3 && st < n + 12 * 3600e3) {
-        pick = { at: st, t: pco.serviceTimes[i] };
-        // Prefer the next one if the current one started more than 5 minutes ago
-        var nx = pco.serviceTimes[i + 1];
-        if (st < n - 5 * 60e3 && nx && Date.parse(nx.startsAt) < n + 12 * 3600e3) continue;
-        break;
+    var n = now(), len = (cfg.serviceLength || 75) * 60e3, lead = (cfg.serviceLead == null ? 15 : cfg.serviceLead) * 60e3;
+    var S = pco.serviceTimes.map(function (t) { return { at: Date.parse(t.startsAt), end: t.endsAt ? Date.parse(t.endsAt) : NaN }; })
+      .filter(function (x) { return !isNaN(x.at); }).sort(function (a, b) { return a.at - b.at; });
+    var liveHere = !(typeof effPick === 'function' && effPick());   // Live is about the scheduled plan, not one picked by hand
+    for (var i = 0; i < S.length; i++) {
+      var s = S[i], nx = S[i + 1], end;
+      if (!isNaN(s.end) && s.end > s.at) end = s.end;
+      else { end = s.at + len; if (nx) end = Math.min(end, nx.at - lead); end = Math.max(end, s.at + 60e3); }
+      if (liveHere && live && n >= s.at) {
+        if (live.ended && live.endedAt && live.endedAt >= s.at - 30 * 60e3 && live.endedAt < end) end = live.endedAt;   // End of Service
+        else if (live.currentItemId && n >= end) end = nx ? nx.at : n + 60e3;                                           // Live still running
       }
+      if (n >= end) continue;                       // this one's over
+      if (s.at - n > 12 * 3600e3) return null;      // the next service is too far off
+      var d = new Date(s.at), hh = d.getHours() % 12 || 12, at = hh + ':' + pad(d.getMinutes());
+      var diff = Math.round((s.at - n) / 1000);
+      return diff > 0
+        ? { name: 'Service \u00b7 ' + at, seconds: diff, state: 'running', type: 'countdown', native: true }
+        : { name: at + ' Service in progress', seconds: -diff, state: 'running', type: 'elapsed', native: true };
     }
-    if (!pick) return null;
-    var d = new Date(pick.at);
-    var hh = d.getHours() % 12 || 12, label = hh + ':' + pad(d.getMinutes()) + ' Service';
-    var short = 'Service \u00b7 ' + hh + ':' + pad(d.getMinutes());
-    var diff = Math.round((pick.at - n) / 1000);
-    return diff > 0
-      ? { name: short, seconds: diff, state: 'running', type: 'countdown', native: true }
-      : { name: label + ' in progress', seconds: -diff, state: 'running', type: 'elapsed', native: true };
+    return null;
   }
 
   var timersEl = $('timers'), timerSig = '';

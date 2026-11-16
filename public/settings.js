@@ -452,6 +452,8 @@
         F('logo', 'Logo', 'Shown to the left of the dashboard name on every page. PNG (a transparent background looks best), JPEG, WebP or SVG. Big pictures are made smaller when you choose them.', () => logoField()),
         F('logo.size', 'Logo size', null, () => seg([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], get('logo.size') || 'medium', v => { set('logo.size', v); render(); }), { showIf: () => !!get('logo.data') }),
         F('showServiceCountdown', 'Built-in service countdown', 'The "Service · 9:00" clock worked out from the Planning Center service time. Turn off to hide it on every page.', () => toggle('showServiceCountdown')),
+        F('serviceLength', 'A service lasts about', 'The service clock counts down to each service time, then up while it’s on. A service with an end time in Planning Center ends then; without one, after this long. With Services Live, End of Service ends it right away.', () => textInput('serviceLength', { type: 'number', min: 10, max: 360, unit: 'minutes' }), { showIf: () => get('showServiceCountdown') !== false }),
+        F('serviceLead', 'Count down to the next service at least', 'Before the next service starts, the clock switches from counting up the current service to counting down to the next one at least this early.', () => textInput('serviceLead', { type: 'number', min: 0, max: 120, unit: 'minutes before' }), { showIf: () => get('showServiceCountdown') !== false }),
         F('port', 'Web port', 'TVs open http://<this computer>:<port>. If you change it, change every TV’s address too.', () => textInput('port', { type: 'number', min: 1, max: 65535 }), { advanced: true })),
       card('Service analytics', 'Recorded automatically while Planning Center Services Live runs: how long each item ran against its planned length, and the SPL meter’s average, loudest and peak levels during each item and the whole service.',
         F(null, 'Analytics page', null, () => h('div', { class: 'inline' }, h('span', { class: 'page-head' }, h('span', { class: 'addr' }, `http://<this computer>:${get('port')}/analytics`)),
@@ -1435,7 +1437,7 @@
 
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
-    const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds', 'keywordItemSeconds', 'cueGoSeconds', 'cueOnSeconds'], general: ['title', 'logo', 'port', 'showServiceCountdown'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
+    const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds', 'keywordItemSeconds', 'cueGoSeconds', 'cueOnSeconds'], general: ['title', 'logo', 'port', 'showServiceCountdown', 'serviceLength', 'serviceLead'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
                   shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], intercom: ['intercom', 'https.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }

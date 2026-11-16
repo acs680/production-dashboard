@@ -152,7 +152,7 @@ uses its default.
 | `transcript` | ProdCom transcript: `false`, `"strip"` (along the bottom) or `"panel"` (big left column). |
 | `transcriptChannels`, `transcriptLines` | Which ProdCom channels (`[]` = all) and how many lines. |
 | `timers` | ProPresenter timers to show, by name, in this order. `[]` = all. |
-| `showVideoCountdown`, `showServiceCountdown` | The Video Remaining and "Service in" clocks. Setting `"showServiceCountdown": false` at the top of `config.json` turns the built-in service clock off on every page. |
+| `showVideoCountdown`, `showServiceCountdown` | The Video Remaining and "Service in" clocks. Setting `"showServiceCountdown": false` at the top of `config.json` turns the built-in service clock off on every page. The service clock counts down to each service time in Planning Center, then up while the service is on, then down to the next one. A service ends at its end time in Planning Center; without one, after `serviceLength` minutes (75), but always `serviceLead` minutes (15) before the next service so its countdown shows. With Services Live, End of Service ends it right away, and while Live is still running it keeps counting up. Both are under Settings → General. |
 | `showStageMessage`, `showPlanTimes` | The stage message banner and the plan times in the header (call times, rehearsals, services: finished ones drop off and NOW and NEXT always show. Service times always show too: later call times and rehearsals that don't fit fold into "+N more", which lists them on hover, and if the services still don't fit one by one they share one chip, e.g. "Services Sun 9:00 · 10:30 AM · 12:00 PM"). |
 
 Example: a Sound page with its own SPL boxes, only the Audio and Stage ProdCom channels, and just the

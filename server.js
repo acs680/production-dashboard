@@ -50,6 +50,8 @@ const defaults = {
   title: 'Worship Dashboard',
   logo: { data: '', size: 'medium' },   // picture shown left of the title on every page (Settings → General)
   showServiceCountdown: true,
+  serviceLength: 75,            // the service clock: a service without an end time in Planning Center counts as this many minutes
+  serviceLead: 15,              // ...but its count-up stops at least this many minutes before the next service, for that countdown
   // Keyword alerts: flash a colored border when a keyword is in the NOW or NEXT item's notes.
   // Each: { name, keywords: [..], when: "now" | "next" | "both", color, categories: [] (= all item note categories) }
   keywordAlerts: [],
@@ -913,10 +915,10 @@ async function refreshLive() {
     // End of Service: Live went from the plan's last item to no item (Next on the last item, here or in Live)
     const lastId = (() => { const l = items.filter(x => x.type !== 'header'); return l.length ? String(l[l.length - 1].id) : null; })();
     if (currentItemId) liveEnded = { planId: plan.id, ended: false };
-    else if (liveLastItem && lastId && String(liveLastItem) === lastId) liveEnded = { planId: plan.id, ended: true };
+    else if (liveLastItem && lastId && String(liveLastItem) === lastId) liveEnded = { planId: plan.id, ended: true, at: Date.now() };
     if (liveEnded.planId !== plan.id) liveEnded = { planId: plan.id, ended: false };
     liveLastItem = currentItemId;
-    publish('live', { currentItemId, ended: !currentItemId && liveEnded.ended, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
+    publish('live', { currentItemId, ended: !currentItemId && liveEnded.ended, endedAt: !currentItemId && liveEnded.ended ? liveEnded.at || null : null, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
                       me: me ? me.name : null, mine: !!(me && cref && me.id === cref.id) });
   } catch (e) {
     publish('live', { currentItemId: null, error: e.message });
@@ -2380,7 +2382,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/config') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ title: cfg.title, warnSeconds: pp.warnSeconds, logo: logoUrl(), logoSize: (cfg.logo && cfg.logo.size) || 'medium',
-      showServiceCountdown: cfg.showServiceCountdown, showMics: cfg.mics.source !== 'none',
+      showServiceCountdown: cfg.showServiceCountdown, serviceLength: Number(cfg.serviceLength) || 75, serviceLead: cfg.serviceLead == null ? 15 : Number(cfg.serviceLead), showMics: cfg.mics.source !== 'none',
       shureMap: shureCfg.map || {}, shureShowUnassigned: shureCfg.showUnassigned !== false,
       lowBatteryBars: shureCfg.lowBatteryBars,
       prodcomEnabled: !!pc.enabled || BUILTIN || DEMO, transcriptSource: BUILTIN ? 'Transcript' : 'ProdCom', prodcomOnDashboard: !!pc.showOnDashboard,
