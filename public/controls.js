@@ -52,9 +52,22 @@
 
   // ------------------------------------------------------------ the drawer
   var sigs = {};
+  // Each section folds: tap its title. Each screen remembers which are folded (per page).
+  function folded(id) { return lsGet('fold.' + location.pathname + '.' + id) === '1'; }
   function section(id, title) {
-    return '<section class="ctl-sec" id="ctlSec-' + id + '"><h3>' + esc(title) + '</h3><div class="ctl-sec-body" id="ctlBody-' + id + '"></div></section>';
+    return '<section class="ctl-sec' + (folded(id) ? ' folded' : '') + '" id="ctlSec-' + id + '"><h3 class="ctl-fold" data-fold="' + id + '" role="button" tabindex="0" aria-expanded="' + !folded(id) + '">' +
+      '<span class="ctl-chev">▾</span>' + esc(title) + '</h3><div class="ctl-sec-body" id="ctlBody-' + id + '"></div></section>';
   }
+  function onFold(e) {
+    var h = e.target.closest && e.target.closest('[data-fold]'); if (!h) return;
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    var id = h.getAttribute('data-fold'), sec = h.parentNode, now = !sec.classList.contains('folded');
+    sec.classList.toggle('folded', now); h.setAttribute('aria-expanded', String(!now));
+    lsSet('fold.' + location.pathname + '.' + id, now ? '1' : '');
+  }
+  document.addEventListener('click', onFold);
+  document.addEventListener('keydown', onFold);
   function render() {
     toggle($('ctlOpen'), 'hidden', !enabled() || docked());
     if (!enabled()) { setOpen(false); return; }
@@ -300,6 +313,7 @@
     }).join('') + '</div>' : '<div class="muted">No looks in ProPresenter.</div>';
     box.onclick = function (e) { var b = e.target.closest('button'); if (b) send({ action: 'look', id: b.getAttribute('data-id') }); };
   }
+
 
   // Messages: ProPresenter's saved (audience) messages. Type into each text field, then Show; Hide takes it off.
   function updateMessages() {

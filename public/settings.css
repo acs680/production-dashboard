@@ -174,3 +174,24 @@ input.bad { border-color: var(--bad); }
 .lay-rowbox { display: flex; flex-direction: column; gap: 0.5rem; border: 1px dashed var(--line); border-radius: 10px; padding: 0.6rem; min-width: 0; }
 .lay-row-head { display: flex; align-items: center; gap: 1rem; }
 .lay-row-head .icon.del { margin-left: auto; }
+
+/* Lists shown as cards (e.g. Alerts): labeled fields that wrap */
+.rcard { display: flex; gap: 0.6rem; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 0.7rem 0.8rem; background: var(--bg); }
+.rcard-fields { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.55rem 0.8rem; }
+.rcard-f { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.rcard-f.span2 { grid-column: span 2; }
+.rcard-f input, .rcard-f select { width: 100%; min-width: 0; }
+.rcard-l { color: var(--muted); font-size: 0.8em; font-weight: 600; }
+.rcard-f .checks { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
+.rcard .acts { display: flex; flex-direction: column; gap: 0.2rem; }
+.checks.multi { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
+.multi-hint { color: var(--muted); font-size: 0.85em; }
+
+/* Chips: pick one or more names (alerts' note categories, channels, Look in) */
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.chip { font: inherit; font-size: 0.9em; cursor: pointer; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 0.3rem 0.8rem; line-height: 1.2; }
+.chip:hover { border-color: var(--accent); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.chip.all.on { background: transparent; color: var(--accent); border-color: var(--accent); }
+.chip.missing { border-style: dashed; color: var(--muted); }
+.chip.missing.on { background: var(--muted); border-color: var(--muted); color: var(--bg); }

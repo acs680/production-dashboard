@@ -13,7 +13,7 @@ const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
 
-const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey'], ['controls', 'pin'], ['intercom', 'pin']];
+const SECRET_PATHS = [['pco', 'secret'], ['prodcom', 'apiKey'], ['controls', 'pin'], ['intercom', 'pin'], ['sennheiser', 'password']];
 const COOKIE = 'dash_admin';
 const SESSION_HOURS = 12;
 const MAX_BACKUPS = 30;
@@ -149,7 +149,7 @@ module.exports = function createAdmin(ctx) {
         errs.push({ path: p.join('.'), message: `must be a ${int ? 'whole ' : ''}number from ${lo} to ${hi}` });
     };
     if (!c || typeof c !== 'object' || Array.isArray(c)) return [{ path: '', message: 'Settings are not in the expected format' }];
-    num(['port'], 1, 65535); num(['keywordFlashSeconds'], 0, 3600); num(['chat', 'keepHours'], 1, 168, false); num(['keywordChatSeconds'], 5, 3600); num(['keywordItemSeconds'], 0, 3600);
+    num(['port'], 1, 65535); num(['serviceLength'], 10, 360); num(['serviceLead'], 0, 120); num(['keywordFlashSeconds'], 0, 3600); num(['chat', 'keepHours'], 1, 168, false); num(['chat', 'alertSeconds'], 3, 600); num(['keywordChatSeconds'], 5, 3600); num(['keywordItemSeconds'], 0, 3600); num(['cueGoSeconds'], 1, 600); num(['cueOnSeconds'], 0, 3600);
     if (get(c, ['chat', 'channels']) != null && !Array.isArray(get(c, ['chat', 'channels']))) errs.push({ path: 'chat.channels', message: 'must be a list' });
     if (c.keywordAlerts != null && !Array.isArray(c.keywordAlerts)) errs.push({ path: 'keywordAlerts', message: 'must be a list' });
     num(['propresenter', 'port'], 1, 65535); num(['propresenter', 'pollMs'], 100, 10000); num(['propresenter', 'warnSeconds'], 0, 3600);
@@ -167,12 +167,23 @@ module.exports = function createAdmin(ctx) {
       const h = typeof r === 'string' ? r : r && r.host;
       if (!hostOk(h)) errs.push({ path: `shure.receivers.${i}`, message: `receiver "${h}" is not a valid address` });
     });
+    (get(c, ['shure', 'sennheiser']) || []).forEach((r, i) => {
+      const h = typeof r === 'string' ? r : r && r.host;
+      if (!hostOk(h)) errs.push({ path: `shure.sennheiser.${i}`, message: `receiver "${h}" is not a valid address` });
+    });
     const checkBoxes = (list, where) => {
       if (list == null) return;
       if (!Array.isArray(list)) return errs.push({ path: where, message: 'must be a list' });
       if (list.length > 6) errs.push({ path: where, message: 'can have at most 6 boxes' });
       list.forEach((b, i) => {
-        if (!['fast', 'slow', 'leq', 'max', 'peak'].includes(b.type)) errs.push({ path: `${where}.${i}`, message: 'has an unknown reading type' });
+        if (!['fast', 'slow', 'leq', 'max', 'peak', 'dose'].includes(b.type)) errs.push({ path: `${where}.${i}`, message: 'has an unknown reading type' });
+        // rolling windows keep at most the last hour; a whole day is an "Exposure since" box
+        if ((b.type === 'leq' || b.type === 'max') && b.minutes != null && b.minutes !== '' && (Number(b.minutes) < 1 || Number(b.minutes) > 60))
+          errs.push({ path: `${where}.${i}`, message: 'Leq and Max windows can be 1 to 60 minutes. For a whole day (e.g. 7 hours from a call time), use the reading “Exposure since”' });
+        if (b.type === 'dose') {
+          if (b.since != null && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(b.since).trim())) errs.push({ path: `${where}.${i}`, message: 'Exposure “since” must be a time like 06:30' });
+          if (b.hours != null && b.hours !== '' && !(Number(b.hours) >= 0.25 && Number(b.hours) <= 16)) errs.push({ path: `${where}.${i}`, message: 'Exposure hours must be from 0.25 to 16' });
+        }
         if (b.limit != null && b.limit !== '' && (typeof b.limit !== 'number' || b.limit < 0 || b.limit > 200)) errs.push({ path: `${where}.${i}`, message: 'limit must be a number from 0 to 200' });
       });
     };
@@ -365,6 +376,12 @@ module.exports = function createAdmin(ctx) {
         if (!r.ok) return { ok: false, message: `ProdCom answered with HTTP ${r.status}` };
         const j = await r.json();
         return { ok: true, message: `Connected. Channels: ${(j.data || []).map(x => x.name).join(', ') || 'none'}` };
+      }
+      if (what === 'sennheiser') {
+        if (!c.host) return { ok: false, message: 'Enter the receiver’s IP address' };
+        const pw = secret('password', ['sennheiser', 'password']);
+        if (!pw) return { ok: false, message: 'Enter the 3rd-party password first (Control Cockpit / WSM → Access → 3rd party access → Secure)' };
+        return ctx.sennTest(String(c.host).trim(), pw);
       }
       if (what === 'shure') {
         // A hard 4-second limit: a receiver that keeps sending updates must not keep the test waiting

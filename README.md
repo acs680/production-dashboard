@@ -152,7 +152,7 @@ uses its default.
 | `transcript` | ProdCom transcript: `false`, `"strip"` (along the bottom) or `"panel"` (big left column). |
 | `transcriptChannels`, `transcriptLines` | Which ProdCom channels (`[]` = all) and how many lines. |
 | `timers` | ProPresenter timers to show, by name, in this order. `[]` = all. |
-| `showVideoCountdown`, `showServiceCountdown` | The Video Remaining and "Service in" clocks. Setting `"showServiceCountdown": false` at the top of `config.json` turns the built-in service clock off on every page. |
+| `showVideoCountdown`, `showServiceCountdown` | The Video Remaining and "Service in" clocks. Setting `"showServiceCountdown": false` at the top of `config.json` turns the built-in service clock off on every page. The service clock counts down to each service time in Planning Center, then up while the service is on, then down to the next one. A service ends at its end time in Planning Center; without one, after `serviceLength` minutes (75), but always `serviceLead` minutes (15) before the next service so its countdown shows. With Services Live, End of Service ends it right away, and while Live is still running it keeps counting up. Both are under Settings → General. |
 | `showStageMessage`, `showPlanTimes` | The stage message banner and the plan times in the header (call times, rehearsals, services: finished ones drop off and NOW and NEXT always show. Service times always show too: later call times and rehearsals that don't fit fold into "+N more", which lists them on hover, and if the services still don't fit one by one they share one chip, e.g. "Services Sun 9:00 · 10:30 AM · 12:00 PM"). |
 
 Example: a Sound page with its own SPL boxes, only the Audio and Stage ProdCom channels, and just the
@@ -243,6 +243,8 @@ Pages can have a **Controls** button (bottom right) that opens controls in a sid
 - **Stage layouts**: change what each stage screen shows (the layout showing now is highlighted),
   or switch every stage screen at once.
 - **Slides**: previous / next, and the current presentation's slides (with pictures) to jump to.
+- **Folding sections**: tap a section's title (Timers, Slides...) to fold it away; each screen remembers
+  which are folded, per page.
 - **Macros** and **Looks**: one tap to trigger. The live look is named above the buttons and highlighted, even when it was picked in ProPresenter itself (if it was changed there after picking, none is highlighted).
 - **Props**: tap a prop to show it; it's highlighted while it's showing, and a second tap takes it off.
   **Clear all props** takes them all off.
@@ -283,15 +285,37 @@ controls in a window of their own, to put on a second monitor or beside other wi
 page with `?popout=controls` at the end, so it can also be bookmarked. If nothing opens, allow pop-ups for
 the dashboard's address in the browser.
 
-## 4a-2. Keyword alerts
+## 4a-2. Alerts (keywords, timers and cues)
 Flash a colored border around the screen, with the alert's name in a banner at the top, when a keyword
 appears in:
 - the **item notes** and/or **item description** of the item that is **NOW** or **NEXT** in Planning
   Center Services Live, or
-- a **crew chat message** or a finished **ProdCom transcript line** (for `keywordChatSeconds`, 30 by
+- a **chat message** or a finished **ProdCom transcript line** (for `keywordChatSeconds`, 30 by
   default; the banner shows who sent it, or the ProdCom channel).
 
-Set them up in Settings → Keyword alerts, or in `config.json`:
+Alerts can also be set off by a **ProPresenter timer** or by a **cue** the producer presses:
+- **Timer:** pick a timer and a time (At, e.g. `2:00`). A countdown sets it off at or below that time, an
+  elapsed timer at or past it, while the timer runs; it stays up until the timer is stopped or reset (or is
+  dismissed). In the stage message, `{item}` is the timer's name and `{text}` its time, e.g. "2:00 left".
+- **Cue** (like a theatre cue light): the alert gets a tile in **Cues**, on pages with **Cues button**
+  turned on (Settings → Pages; the Producer page has it on). The Cues button opens them in a drawer; put
+  **Cues** in a layout column to keep them on screen, or **Pop out ↗** for a window of their own
+  (`?popout=cues`). A tile fills with the cue's color while it's on and counts the pages that
+  acknowledged it ("2/3 ✓"; hover for which). Cues use the Controls PIN. Tapping it shows the alert on every page that shows it; tapping again clears it. On
+  those pages the banner's button reads **Acknowledge**; the producer's cue button lists the pages, with a
+  ✓ by each one that acknowledged. Each cue's **Fire** setting is **One step** (tap on, tap off) or **Two
+  steps**: the first tap is **STANDBY** (the banner flashes; pages acknowledge), the second is **GO** (a flashing
+  banner, which clears itself after `cueGoSeconds`, 10 by default, or with a third tap). Each step has
+  its own color (Standby color / GO color, e.g. orange then green). A one-step cue clears itself after
+  `cueOnSeconds` (0, the default, = until it's tapped off). In `config.json`: `"cueMode": "standby",
+  "standbyColor": "orange", "goColor": "green"` for two steps.
+
+In `config.json`: `"trigger": "timer", "timer": "Sermon", "timerAt": "2:00"` or `"trigger": "cue"` (no
+trigger = keywords).
+- **Chat:** an urgent chat message, or the **Alert** button beside Send, on the alert's channels (`"trigger":
+  "chat", "channels": ["Production"]`; none listed = all). Up for `keywordChatSeconds`, like other chat alerts.
+
+Set them up in Settings → Alerts, or in `config.json`:
 ```json
 "keywordAlerts": [
   { "name": "Baptism", "keywords": ["baptism", "baptize"], "sources": ["notes", "description"], "when": "both", "color": "blue" },
@@ -338,9 +362,9 @@ on at once, the one on the NOW item wins, then chat / transcript, then NEXT. Thi
 dashboard server, once per campus (not once per TV), on that campus's ProPresenter; it doesn't need
 the Controls PIN.
 
-## 4a-3. Crew chat
+## 4a-3. Chat
 Your team sends messages from **`http://<server-IP>:8080/chat`** on a phone, tablet or laptop; the TV
-pages show them. Set it up in Settings → Crew chat:
+pages show them. Set it up in Settings → Chat:
 - **Channels:** like rooms, e.g. All Crew, Audio, Video, Lighting, each with a color.
 - **Positions:** what people pick from (Producer, FOH, Camera 1…); they can also type their own.
 - **Chat PIN:** people enter it once on /chat before they can post. Strongly recommended, because
@@ -362,6 +386,13 @@ for pages on a computer with a keyboard, such as the producer's screen. The firs
 name, position and the chat PIN; that computer remembers them (shared with /chat in the same browser).
 The channel picker only offers that page's channels. `?chat=1` / `?chat=0` on a
 TV's address overrides it for that TV. Messages are kept in `chat-history.json`, so they survive restarts.
+
+**Urgent messages flash the chat box**: an urgent message flashes the chat box, with **ALERT · name**,
+on every page that shows that channel, for `chat.alertSeconds` (15 by default) or until someone clicks
+the chat box. On pages where people can send, the red **Alert** button beside Send sends an urgent
+message in one tap (the typed message, if any, else "Alert"), e.g. a station getting the producer's
+attention. The sender's own screen doesn't flash. For a full alert (banner and colored border) on any
+page, chat box or not, add an alert with the trigger **Chat** under Settings → Alerts.
 
 ## 4a-4. Campuses (optional)
 
@@ -437,7 +468,7 @@ for a moment carries on without a gap.
   with the video they're actually playing. The change applies to the whole campus straight away, is
   remembered on that Mac, and stays until **Reset** (on the strip or the campus's Settings page, which
   also has the buttons). The main campus's Campuses page shows each campus's current delay.
-  If crew chat has a PIN, the strip's buttons ask for it the first time and that screen remembers it
+  If chat has a PIN, the strip's buttons ask for it the first time and that screen remembers it
   (shared with the chat box and /chat in the same browser). The campus's Settings page doesn't ask,
   since you're already signed in there. With no chat PIN, the buttons work without one.
 - **Keyword alerts from the main campus**: each alert has a **Campus** choice: each campus's own notes,
@@ -445,7 +476,7 @@ for a moment carries on without a gap.
   alert goes off at the main campus straight away and at the other campuses when their delayed feed
   reaches that item or line, and the banner says which campus it came from. Chat alerts work on shared
   channels at every campus.
-- **Chat across campuses**: under **Crew chat**, tick **All campuses** for a channel (e.g. All Crew).
+- **Chat across campuses**: under **Chat**, tick **All campuses** for a channel (e.g. All Crew).
   Messages on that channel reach every campus, labeled with the campus they came from. Other
   channels stay at their own campus.
 
@@ -555,6 +586,14 @@ The dashboard records each service by itself while Planning Center Services Live
 - **The whole service**: length (first item to last), items' actual vs planned, and the same levels.
 - **Download CSV** for a spreadsheet.
 
+- **Sound exposure** (with the SPL meter): for each service, the **attendees'** exposure (from the service's
+  start time in the plan, e.g. 8:15, or when Live started if the plan has no such time, to the end of the
+  service) and the **tech team's** exposure for the day (from the day's first plan time, the call time, to the
+  end of the last service): LAeq and the share of the day's allowance used (**NIOSH**: 85 dB(A) for 8 hours,
+  3 dB exchange; **OSHA**: 90 dB(A) for 8 hours, 5 dB exchange), amber at 80% and red at 100%. The SPL meter's
+  readings are kept minute by minute for the whole day (`analytics/day-<date>.json`), not only during
+  services, so both windows include walk-in and rehearsal time. The CSV has the same lines at the bottom.
+
 A service starts when Live goes to its first item and ends when Live has been stopped for 20 minutes
 or a different plan comes up, so 9:00 and 11:00 services are recorded separately. Each campus records
 its own. Records are kept in the `analytics/` folder (one file per service; delete old ones any time).
@@ -587,6 +626,23 @@ What the panel shows:
 - **OFF** when the transmitter is turned off, and **NO RX** when the receiver can't be reached.
 - Receiver channels that aren't in this week's mic assignments are listed under **Other wireless**.
   To hide them, set `"showUnassigned": false`.
+
+
+### Sennheiser EW-DX (EM 2, EM 2 Dante, EM 4 Dante)
+Battery (percent and time left), battery type and signal strength from Sennheiser EW-DX receivers, shown
+next to each mic exactly like the Shure ones (matched by channel name; the "Other wireless" list and the
+low-battery outline work the same). It uses Sennheiser Sound Control Protocol v2 (HTTPS on port 443).
+
+1. In **Sennheiser Control Cockpit** (or WSM), open each receiver's **Access** settings, turn on **3rd party
+   access → Secure (SSCv2)** and set a **3rd-party password** (10+ characters, upper and lower case, a
+   number and a symbol). Use the same one on every receiver. The username is always `api`.
+2. In Settings → **Wireless mics** → **Sennheiser receivers**, enter that password and each receiver's IP
+   address. Each one shows **Reachable** (with its model) or why not; **Test** lists its channels.
+3. Name each receiver channel like its mic label (e.g. "HH 1"), as with Shure.
+
+In `config.json`: `"shure": { "sennheiser": [{ "host": "192.168.1.60" }] }` and
+`"sennheiser": { "password": "..." }` (a secret: never shown again in Settings). The receivers use their own
+self-signed certificate, which the dashboard accepts for these receivers only.
 
 ## 4c. ProdCom live transcript
 The dashboard can show ProdCom's live intercom transcript, color-coded by channel the same way ProdCom
@@ -756,6 +812,30 @@ monitoring tool, not a certified sound level meter.
 
 **Where it shows:** always on the production page. To also show it on the worship dashboard, set
 `"showOnDashboard": true`. To turn it on or off for just one TV, add `?spl=1` or `?spl=0` to that TV's address.
+
+
+### Exposure for the day ("Exposure since")
+Rolling **Leq** and **Max** boxes cover up to the last 60 minutes. For someone's exposure over a whole
+day, e.g. the sound tech from a 6:30 call time to the end of the last service, add a box with the reading
+**Exposure since**:
+- **Since** (a time of day, e.g. `06:30`) and **For** (hours, e.g. `7`): it starts adding up at that time
+  every day, stops after that many hours, and keeps showing the day's result until the next start.
+- It shows the running **LAeq** (or LCeq / LZeq) since then, how far into the period it is, and, with a
+  **Dose standard**, the share of the day's allowance used so far: **NIOSH** (85 dB(A) for 8 hours, 3 dB
+  exchange rate; the hearing-safety recommendation, the default) or **OSHA** (90 dB(A) for 8 hours, 5 dB
+  exchange rate; the US legal minimum). The bar fills toward 100%; the box turns amber at 80% and red at 100%
+  (or at its dB limit, if it has one).
+- Under the dose: **On pace for …% by** the end of the period (the dose so far scaled to the whole period; the
+  box turns amber as soon as the pace reaches 100%, before the dose itself does), and the **Safe average**:
+  the average level that would use up exactly the allowance over the period (NIOSH: 85 + 10·log10(8 / hours),
+  e.g. 85.6 dB(A) for 7 hours; OSHA: 90 + 16.6·log10(8 / hours), e.g. 91.0 dB(A)). Staying below it keeps
+  the day under 100%.
+- The totals are kept in `spl-exposure.json`, so saving settings or restarting doesn't reset the day (time
+  while the dashboard is off isn't counted; the box says "from …" if the meter started late).
+- It measures at the meter's microphone, not at anyone's ears: a mic at front of house is a good stand-in
+  for the person at the desk. The dose needs a calibrated input.
+
+In `config.json`: `{ "type": "dose", "weighting": "A", "since": "06:30", "hours": 7, "standard": "niosh" }`.
 
 ## 5. Run it and point the TVs at it
 - Windows: double-click `start-windows.bat`. To start it at boot, add a shortcut to it in `shell:startup`.

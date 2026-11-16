@@ -50,12 +50,16 @@ const defaults = {
   title: 'Worship Dashboard',
   logo: { data: '', size: 'medium' },   // picture shown left of the title on every page (Settings → General)
   showServiceCountdown: true,
+  serviceLength: 75,            // the service clock: a service without an end time in Planning Center counts as this many minutes
+  serviceLead: 15,              // ...but its count-up stops at least this many minutes before the next service, for that countdown
   // Keyword alerts: flash a colored border when a keyword is in the NOW or NEXT item's notes.
   // Each: { name, keywords: [..], when: "now" | "next" | "both", color, categories: [] (= all item note categories) }
   keywordAlerts: [],
   keywordFlashSeconds: 0,
   keywordChatSeconds: 30,       // how long an alert set off by a chat message or ProdCom line stays up
-  keywordItemSeconds: 60,       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
+  keywordItemSeconds: 60,
+  cueGoSeconds: 10,             // a two-step cue's GO shows this long, then clears
+  cueOnSeconds: 0,              // a one-step cue shows this long, then clears (0 = until it's tapped off)       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
   // Crew chat: people post from /chat; pages choose which channels to show
   chat: {
     enabled: false,
@@ -63,6 +67,7 @@ const defaults = {
     channels: [{ name: 'All Crew', color: 'blue' }],
     positions: [],               // positions people can pick (e.g. "Producer", "FOH")
     keepHours: 12,               // messages older than this are cleared
+    alertSeconds: 15,            // an urgent message (or the Alert button) flashes the chat box this long
   },        // 0 = keep flashing the whole time; otherwise flash this long, then a steady border
   propresenter: {
     host: '127.0.0.1',
@@ -106,6 +111,8 @@ const defaults = {
   },
   shure: {
     receivers: [],         // [{ "host": "192.168.1.50" }, ...]  QLXD4 / SLXD4 / SLXD4D receivers
+    sennheiser: [],        // [{ "host": "192.168.1.60" }, ...]  Sennheiser EW-DX EM 2 / EM 2 Dante / EM 4 Dante receivers
+    sennheiserPollSeconds: 2,
     port: 2202,            // Shure third-party control port
     pollSeconds: 3,
     map: {},               // optional: { "HH 1": "192.168.1.50:1" } when channel names don't match mic labels
@@ -123,7 +130,8 @@ const defaults = {
     productionLines: 60,   // how many lines the production page keeps on screen
   },
   // ProPresenter controls on pages that turn them on (Pages → Controls). Every action needs this PIN.
-  controls: { pin: '', stagePresets: [] },   // stagePresets: one-tap stage messages in the Controls, e.g. "Wrap up"
+  controls: { pin: '', stagePresets: [] },
+  sennheiser: { password: '' },   // the EW-DX 3rd-party (SSCv2) password, for the user "api"; receivers are under shure.sennheiser   // stagePresets: one-tap stage messages in the Controls, e.g. "Wrap up"
   // Built-in intercom (talk / listen in the browser, /comms on phones). Stations say who may talk where.
   intercom: {
     enabled: false,
@@ -311,7 +319,7 @@ setInterval(() => {
 // ---------------------------------------------------------------- ProPresenter
 const pp = cfg.propresenter;
 const ppBase = `http://${pp.host}:${pp.port}`;
-let ppDefs = {}, ppDefsAt = 0, ppWasUp = null, ppAllTimerNames = [];
+let ppDefs = {}, ppDefsAt = 0, ppWasUp = null, ppAllTimerNames = [], ppTimersAll = [];   // ppTimersAll: every timer, for timer alerts
 
 async function ppGet(p) {
   const r = await fetchWithTimeout(ppBase + p, {}, 1500);
@@ -373,6 +381,7 @@ async function pollPP(once) {
     if (ppWasUp !== true) console.log(`ProPresenter connected at ${ppBase}`);
     ppWasUp = true;
     ppAllTimerNames = timers.map(t => t.name);
+    ppTimersAll = timers;
     publish('pp', { connected: true, timers: wantedTimers(timers),
                     stageMessage: String(stageMessage || '').trim(), videoCountdown,
                     ...(controlsOn() ? { allTimers: timers } : {}) });   // pages with controls list every timer
@@ -906,10 +915,10 @@ async function refreshLive() {
     // End of Service: Live went from the plan's last item to no item (Next on the last item, here or in Live)
     const lastId = (() => { const l = items.filter(x => x.type !== 'header'); return l.length ? String(l[l.length - 1].id) : null; })();
     if (currentItemId) liveEnded = { planId: plan.id, ended: false };
-    else if (liveLastItem && lastId && String(liveLastItem) === lastId) liveEnded = { planId: plan.id, ended: true };
+    else if (liveLastItem && lastId && String(liveLastItem) === lastId) liveEnded = { planId: plan.id, ended: true, at: Date.now() };
     if (liveEnded.planId !== plan.id) liveEnded = { planId: plan.id, ended: false };
     liveLastItem = currentItemId;
-    publish('live', { currentItemId, ended: !currentItemId && liveEnded.ended, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
+    publish('live', { currentItemId, ended: !currentItemId && liveEnded.ended, endedAt: !currentItemId && liveEnded.ended ? liveEnded.at || null : null, controller: cref ? { id: cref.id, name: cp ? personName(cp) : 'someone' } : null,
                       me: me ? me.name : null, mine: !!(me && cref && me.id === cref.id) });
   } catch (e) {
     publish('live', { currentItemId: null, error: e.message });
@@ -1105,12 +1114,23 @@ function shurePublish() {
       });
     }
   }
+  // Sennheiser EW-DX channels join the same list (the mic panel treats them alike)
+  for (const c of senn.channels()) channels.push({ ...c, rfBars: c.txOn ? rfBars(c.rfDbm) : 0 });
   channels.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   publish('shure', {
-    receivers: shureRx.map(r => ({ host: r.host, connected: !!r.connected, model: r.model || '' })),
+    receivers: [...shureRx.map(r => ({ host: r.host, connected: !!r.connected, model: r.model || '' })), ...senn.receivers()],
     channels,
   });
 }
+// Sennheiser EW-DX (sennheiser.js): polled over HTTPS; publishes through shurePublish
+const senn = require('./sennheiser').createSennheiser({
+  receivers: () => (shureCfg.sennheiser || []).map(r => (typeof r === 'string' ? { host: r } : r)).filter(r => r && r.host),
+  password: () => (cfg.sennheiser && cfg.sennheiser.password) || '',
+  pollMs: (Number(shureCfg.sennheiserPollSeconds) || 2) * 1000,
+  onChange: () => { clearTimeout(sennPubT); sennPubT = setTimeout(shurePublish, 150); },
+  log: m => console.log(m),
+});
+let sennPubT = null;
 
 function startShure() {
   const list = (shureCfg.receivers || []).map(r => (typeof r === 'string' ? { host: r } : r)).filter(r => r.host);
@@ -1343,6 +1363,7 @@ const VIEW_BASE = {
   // row (1-3, default 1) puts the column in a second or third row; layoutRows gives each row's relative height.
   layout: [], layoutRows: [1, 1, 1],
   mobile: false,   // on screens narrower than 900 px: one column that scrolls like a web page
+  cues: false,          // a Cues button / panel (the producer's cue lights; uses the Controls PIN)
   planPickAll: false,   // this page's plan picker can also show a plan on every screen (not only this one)
   alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
@@ -1370,7 +1391,7 @@ const VIEW_DEFAULTS = {
   video: { title: 'Video', itemNoteCategories: (cfg.video && cfg.video.itemNoteCategories) || ['Cameras'],
            teams: (cfg.video && cfg.video.teams) || ['Video'], teamTitle: 'Video Team',
            planNoteCategories: (cfg.video && cfg.video.planNoteCategories) || ['Cameras'], planNotesTitle: 'Camera Notes' },
-  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true, planPickAll: true },
+  producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true, planPickAll: true, cues: true },
 };
 const VIEW_ALIASES = { production: 'producer' };
 const VIEWS = {};
@@ -1390,9 +1411,10 @@ const VIEWS = {};
     v.mobile = v.mobile === true;
     v.alertDismissAll = v.alertDismissAll === true;
     v.planPickAll = v.planPickAll === true;
+    v.cues = v.cues === true;
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
-    const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls'];
+    const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls', 'cues'];
     v.layout = (Array.isArray(v.layout) ? v.layout : []).map(c => ({
       panels: [...new Set((Array.isArray(c && c.panels) ? c.panels : []).map(String).filter(p => PANELS.includes(p)))],
       width: Math.max(0.2, Math.min(6, Number(c && c.width) || 1)),
@@ -1409,12 +1431,16 @@ const publicViews = () => Object.fromEntries(Object.entries(VIEWS).map(([n, v]) 
 
 // ---------------------------------------------------------------- SPL meter
 const splCfg = cfg.spl;
-const BOX_TYPES = ['fast', 'slow', 'leq', 'max', 'peak'];
+const BOX_TYPES = ['fast', 'slow', 'leq', 'max', 'peak', 'dose'];   // dose: exposure since a time of day
 const normBoxes = list => (Array.isArray(list) ? list : []).slice(0, 6).map(b => ({
   ...b,
   type: BOX_TYPES.includes(String(b.type).toLowerCase()) ? String(b.type).toLowerCase() : 'fast',
   weighting: ['A', 'C', 'Z'].includes(String(b.weighting || 'A').toUpperCase()) ? String(b.weighting || 'A').toUpperCase() : 'A',
   minutes: Math.min(60, Math.max(1, Number(b.minutes) || (String(b.type).toLowerCase() === 'max' ? 15 : 1))),
+  // exposure ("dose") boxes: from a time of day, for some hours, against a standard
+  since: /^\d{1,2}:\d{2}$/.test(String(b.since || '').trim()) ? String(b.since).trim().padStart(5, '0') : '06:30',
+  hours: Math.max(0.25, Math.min(16, Number(b.hours) || 8)),
+  standard: ['niosh', 'osha', 'none'].includes(b.standard) ? b.standard : 'niosh',
 }));
 const splBoxes = normBoxes(splCfg.boxes);
 // Pages with their own SPL boxes
@@ -1436,6 +1462,17 @@ function normInputs(c) {
 }
 const splInputs = normInputs(splCfg);
 const inputFor = b => splInputs.find(x => x.id === b.input) || splInputs[0];
+// Exposure boxes: every second each input's meter closes goes to the trackers of the boxes that use it
+const exposure = new SPL.Exposure(), exposureFile = path.join(ROOT, 'spl-exposure.json');
+try { exposure.load(JSON.parse(fs.readFileSync(exposureFile, 'utf8'))); } catch { /* first run */ }
+const doseBoxes = () => [...splBoxes, ...Object.values(VIEWS).flatMap(v => v.splBoxesNorm || [])].filter(b => b.type === 'dose');
+for (const inp of splInputs) inp.meter.onSecond = (w, ms) => {
+  const mine = doseBoxes().filter(b => inputFor(b) === inp);
+  if (mine.length) exposure.add(inp.id, mine, w, ms, inp.calibration);
+};
+const saveExposure = () => { if (!doseBoxes().length) return; try { fs.writeFileSync(exposureFile + '.tmp', JSON.stringify(exposure)); fs.renameSync(exposureFile + '.tmp', exposureFile); } catch { /* fine */ } };
+setInterval(saveExposure, 30e3);
+process.on('exit', saveExposure);
 const splMeter = splInputs[0].meter;          // the first input (also what the demo feeds)
 const splState = splInputs[0].state;
 
@@ -1453,6 +1490,22 @@ function splPublish() {
   const readBoxes = list => list.map(b => {
     const inp = inputFor(b), st = status[splInputs.indexOf(inp)], cal = inp.calibration;
     const lbl = SPL.boxLabel(b);
+    if (b.type === 'dose') {   // exposure since a time of day: the running Leq and the dose so far (kept even while the input is down)
+      const x = exposure.read(inp.id, b, cal);
+      const db = x.db == null ? null : Math.round(x.db * 10) / 10, limit = Number(b.limit) || null;
+      const dose = x.dose == null ? null : Math.round(x.dose * 10) / 10;
+      // The average level that uses up exactly the day's allowance over this period, and where today is heading:
+      // the dose so far scaled from the time measured to the whole period (after a minute of readings)
+      const H = b.hours, safe = x.standard === 'osha' ? 90 + 5 * Math.log2(8 / H) : x.standard === 'niosh' ? 85 + 10 * Math.log10(8 / H) : null;
+      const total = (x.end - x.start) / 1000;
+      const pace = dose != null && x.running && x.measured >= 60 ? Math.round(dose * total / x.measured) : null;
+      const state = db == null ? 'nodata' : cal === 0 ? 'ok' : (dose != null && dose >= 100) || (limit && db >= limit) ? 'over'
+        : (dose != null && dose >= 80) || (pace != null && pace >= 100) || (limit && db >= limit - 3) ? 'near' : 'ok';
+      return { title: b.label || lbl.title, code: lbl.code, type: 'dose', db, limit, state, dose, standard: x.standard,
+               pace, safe: safe == null ? null : Math.round(safe * 10) / 10,
+               since: b.since, hours: b.hours, start: x.start, end: x.end, first: x.first, measured: x.measured, running: x.running,
+               filled: 1, input: inp.id, inputName: inp.name, uncalibrated: cal === 0 };
+    }
     const r = st.ok ? inp.meter.read(b, cal) : { db: null, filled: 0 };
     // Treat anything below -100 dBFS as silence (works the same before and after calibration)
     const db = r.db == null || r.db < cal - 100 ? null : Math.round(r.db * 10) / 10;
@@ -1705,10 +1758,22 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
                '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 
 // ---------------------------------------------------------------- keyword alerts
+// "m:ss", "h:mm:ss" or plain seconds -> seconds
+const clockSecs = v => { if (typeof v === 'number') return v; const p = String(v || '').trim().split(':').map(Number); if (!p.length || p.some(isNaN)) return null; return p.reduce((t, x) => t * 60 + x, 0); };
 function keywordAlerts() {
   const list = Array.isArray(cfg.keywordAlerts) ? cfg.keywordAlerts : [];
   return list.map(a => ({
     name: String(a.name || '').trim(),
+    // what sets it off: keywords (notes, descriptions, chat, transcript), a ProPresenter timer reaching a time, or a cue
+    // button the producer presses (like a theatre cue light)
+    // ("chat": an urgent chat message, or the Alert button, on the alert's channels)
+    trigger: ['keyword', 'timer', 'cue', 'chat'].includes(a.trigger) ? a.trigger : 'keyword',
+    timer: String(a.timer || '').trim(),
+    timerAt: clockSecs(a.timerAt) ?? 0,     // countdown: at or below this; elapsed timer: at or above
+    // cue: "go" = one tap puts it up, the next takes it down; "standby" = standby first (flashing, crew acknowledge),
+    // then GO (solid, clears itself after cueGoSeconds), like a theatre cue light
+    cueMode: a.cueMode === 'standby' ? 'standby' : 'go',
+    standbyColor: String(a.standbyColor || '').trim(), goColor: String(a.goColor || '').trim(),   // two-step cue: a color for each step
     keywords: nameList(a.keywords).map(k => String(k).trim()).filter(Boolean),
     when: ['now', 'next', 'both'].includes(a.when) ? a.when : 'both',
     color: String(a.color || 'red'),
@@ -1723,7 +1788,7 @@ function keywordAlerts() {
     stageMessage: String(a.stageMessage || '').trim().slice(0, 300),
     // optional: switch the stage display to this layout (by name) while the alert is on; stageScreen '' = every stage screen
     stageLayout: String(a.stageLayout || '').trim(), stageScreen: String(a.stageScreen || '').trim(),
-  })).filter(a => a.name && a.keywords.length);
+  })).filter(a => a.name && (a.trigger === 'cue' || a.trigger === 'chat' || (a.trigger === 'timer' ? !!a.timer : a.keywords.length)));
 }
 
 // ---------------------------------------------------------------- alerts -> ProPresenter stage message
@@ -1731,7 +1796,35 @@ function keywordAlerts() {
 // message, so each campus's ProPresenter gets it once (not once per TV). It only clears a stage message
 // it showed itself, and only if nobody has changed it since.
 const akey = s => String(s == null ? '' : s).trim().toLowerCase().replace(/[\s\-_.,:;'"’()\/&]+/g, '');
+const fmtClock = sec => { const neg = sec < 0, x = Math.abs(Math.round(sec)), h = Math.floor(x / 3600), m = Math.floor(x % 3600 / 60), r = x % 60;
+  return (neg ? '−' : '') + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0'); };
 function alertHits(a) {
+  // A ProPresenter timer that reached the time (while it runs); it stays up until the timer is stopped or reset
+  if (a.trigger === 'timer') {
+    const t = ppTimersAll.find(x => x.name.trim().toLowerCase() === a.timer.toLowerCase());
+    if (!t || t.seconds == null || !(t.state === 'running' || t.state === 'overrunning')) return null;
+    const reached = t.type === 'elapsed' ? t.seconds >= a.timerAt : t.seconds <= a.timerAt;
+    if (!reached) return null;
+    const label = t.type === 'elapsed' ? fmtClock(t.seconds) : t.seconds < 0 ? fmtClock(-t.seconds) + ' over' : fmtClock(t.seconds) + ' left';
+    return { rank: 0, item: t.name, text: label, key: 'timer' + t.id, kind: 'timer', sub: `${t.name} · ${label}` };
+  }
+  // A cue button the producer pressed (Controls → Cues); up until they press it again
+  if (a.trigger === 'cue') {
+    const c = cues[a.name];
+    if (!c) return null;
+    const ph = c.phase === 'standby' ? 'STANDBY' : c.phase === 'go' ? 'GO' : '';
+    return { rank: 0, item: ph, text: `from ${c.by}`, key: 'cue' + c.at, kind: 'cue', phase: c.phase,
+             sub: ph ? `from ${c.by}` : `Cue · from ${c.by}` };   // (the banner already says STANDBY / GO in big)
+  }
+  // An urgent chat message (or the Alert button) on the alert's channels, for keywordChatSeconds
+  if (a.trigger === 'chat') {
+    const since = Date.now() - (Number(cfg.keywordChatSeconds) || 30) * 1000, ch = a.channels.map(akey), msgs = (latest.chat && latest.chat.messages) || [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i]; if (m.at < since) break;
+      if (m.urgent && (!ch.length || ch.includes(akey(m.channel)))) return { rank: 1, item: m.name, text: m.text, key: 'chat' + m.id };
+    }
+    return null;
+  }
   const has = t => { t = String(t || '').toLowerCase(); return !!t && a.keywords.some(k => k && t.includes(String(k).toLowerCase())); };
   const cats = a.categories.map(akey), chans = a.channels.map(akey);
   const noteHit = it => {
@@ -1777,7 +1870,25 @@ function alertHits(a) {
 // Keys: the alert's name + "|" + the hit's key; a key is forgotten once that hit is over.
 // dismissed[key] = { all, pages: [...] }: Dismiss clears an alert only on the page it was clicked on, unless
 // that page has alertDismissAll (the producer's, by default): then on every page and the stage display.
-const alertState = { seen: {}, dismissed: {} };
+const alertState = { seen: {}, dismissed: {}, active: [] };
+// Cues the producer has put up (Controls → Cues): name -> { at, by }
+const cues = {};
+function cueAction(a) {
+  const al = keywordAlerts().find(x => x.trigger === 'cue' && x.name === a.name);
+  if (!al) throw new Error('No cue called that');
+  const by = String(a.page || 'the producer').slice(0, 60), cur = cues[al.name];
+  // Each tap moves the cue on: off -> (standby ->) GO / on -> off. a.to picks a step directly.
+  const steps = al.cueMode === 'standby' ? ['off', 'standby', 'go'] : ['off', 'on'];
+  const now = cur ? cur.phase : 'off';
+  const to = steps.includes(a.to) ? a.to : steps[(steps.indexOf(now) + 1) % steps.length];
+  if (to === 'off') delete cues[al.name];
+  else cues[al.name] = { at: Date.now(), by, phase: to,
+                         until: to === 'go' ? Date.now() + (Number(cfg.cueGoSeconds) || 10) * 1000
+                              : to === 'on' && Number(cfg.cueOnSeconds) > 0 ? Date.now() + Number(cfg.cueOnSeconds) * 1000 : 0 };
+  console.log(`Cue "${al.name}": ${to.toUpperCase()} (${by})`);
+  alertTrack(); alertStageTick();
+  return `${al.name}: ${to === 'off' ? 'cleared' : to === 'on' ? 'on' : to.toUpperCase()}`;
+}
 let alertStateSig = '';
 const alertKey = (a, h) => a.name + '|' + h.key;
 function alertBlocked(a, h) {
@@ -1787,13 +1898,16 @@ function alertBlocked(a, h) {
   return (h.rank === 0 || h.rank === 2) && secs > 0 && alertState.seen[k] && Date.now() - alertState.seen[k] > secs * 1000;
 }
 function alertTrack() {
-  const now = Date.now(), live = new Set();
+  const now = Date.now(), live = new Set(), active = [];
   for (const a of keywordAlerts()) {
     const h = alertHits(a); if (!h) continue;
     const k = alertKey(a, h); live.add(k);
-    if ((h.rank === 0 || h.rank === 2) && !alertState.seen[k]) alertState.seen[k] = now;
+    if (h.kind) active.push({ name: a.name, key: h.key, kind: h.kind, sub: h.sub, phase: h.phase || null });   // timer and cue alerts: the screens show these as the server says
+    else if ((h.rank === 0 || h.rank === 2) && !alertState.seen[k]) alertState.seen[k] = now;
   }
+  alertState.active = active;
   for (const m of [alertState.seen, alertState.dismissed]) for (const k of Object.keys(m)) if (!live.has(k)) delete m[k];
+  for (const n of Object.keys(cues)) if (cues[n].until && now > cues[n].until) delete cues[n];
   const sig = JSON.stringify(alertState);
   if (sig !== alertStateSig) { alertStateSig = sig; publish('alertState', { ...alertState, itemSeconds: Number(cfg.keywordItemSeconds) || 0 }); }
 }
@@ -1875,8 +1989,8 @@ async function alertStageTick() {
         .replace(/\s+/g, ' ').trim().slice(0, 300);
       if (text && (!stageOwned || stageOwned.text !== text)) {
         await setStage(text);
-        stageOwned = { text };
-        console.log(`Alert "${msgLead.a.name}": stage message "${text}"`);
+        if (!stageOwned || stageOwned.name !== msgLead.a.name) console.log(`Alert "${msgLead.a.name}": stage message "${text}"`);   // (a timer alert's text changes every second)
+        stageOwned = { text, name: msgLead.a.name };
       }
     } else if (stageOwned) {
       if (String((latest.pp && latest.pp.stageMessage) || '').trim() === stageOwned.text) { await setStage(''); console.log('Alert ended: stage message cleared'); }
@@ -2110,18 +2224,19 @@ const analytics = DEMO ? null : require('./analytics').createAnalytics({
   campus: () => (thisCampus ? thisCampus.name : ''),
   plan: () => plan ? { id: plan.id, stId: plan.stId, title: plan.attributes.title || '', dates: plan.attributes.dates || '', serviceType: serviceTypeNames[plan.stId] || '' } : null,
   items: () => items,
+  planTimes: () => (latest.pco && latest.pco.planTimes) || [],   // for the day's exposure windows (call time, service times)
   splInputs: () => splInputs.map(x => ({ id: x.id, name: x.name, meter: x.meter, calibration: Number(x.calibration) || 0,
                                          live: !!(splCfg.enabled && x.state.ok && Date.now() - x.meter.lastSample < 3000) })),
 });
 
 // ---------------------------------------------------------------- ProPresenter controls
-function controlsOn() { return !!(cfg.controls && cfg.controls.pin) && Object.values(VIEWS).some(v => v.controls); }
+function controlsOn() { return !!(cfg.controls && cfg.controls.pin) && Object.values(VIEWS).some(v => v.controls || v.cues); }
 const ppCtl = require('./ppcontrol').createControls({
   ppBase, fetchWithTimeout, publish, log: m => console.log(m),
   pin: () => cfg.controls && cfg.controls.pin,
   enabled: () => !DEMO && controlsOn(),
   refresh: () => pollPP(true),
-  extra: liveControl,
+  extra: a => (a.action === 'cue' ? cueAction(a) : liveControl(a)),   // Services Live controls, and cue alerts
 });
 
 const admin = require('./admin')({
@@ -2137,6 +2252,7 @@ const admin = require('./admin')({
   timerNames: () => ppAllTimerNames,
   prodcomChannels: () => pcState.channels.map(c => c.name),
   shureChannels: () => ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
+  sennTest: (host, password) => senn.test(host, password),
   audioDevices: async () => parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')),
   outputDevices,
   // Stage layout and screen names, for the keyword alert editor
@@ -2266,7 +2382,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/config') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ title: cfg.title, warnSeconds: pp.warnSeconds, logo: logoUrl(), logoSize: (cfg.logo && cfg.logo.size) || 'medium',
-      showServiceCountdown: cfg.showServiceCountdown, showMics: cfg.mics.source !== 'none',
+      showServiceCountdown: cfg.showServiceCountdown, serviceLength: Number(cfg.serviceLength) || 75, serviceLead: cfg.serviceLead == null ? 15 : Number(cfg.serviceLead), showMics: cfg.mics.source !== 'none',
       shureMap: shureCfg.map || {}, shureShowUnassigned: shureCfg.showUnassigned !== false,
       lowBatteryBars: shureCfg.lowBatteryBars,
       prodcomEnabled: !!pc.enabled || BUILTIN || DEMO, transcriptSource: BUILTIN ? 'Transcript' : 'ProdCom', prodcomOnDashboard: !!pc.showOnDashboard,
@@ -2279,7 +2395,7 @@ const server = http.createServer(async (req, res) => {
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0,
-      chatEnabled: !!(cfg.chat && cfg.chat.enabled), controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled), chatAlertSeconds: Number(cfg.chat && cfg.chat.alertSeconds) || 15, controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
       intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
       secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));
   }
@@ -2490,6 +2606,7 @@ if (ARGS.includes('--list-service-types')) {
     if (DEMO) { console.log('DEMO MODE: showing sample data'); startDemo(); return; }
     pollPP();
     startShure();
+    senn.start();
     startProdcom();
     startSpl();
     if (pco.appId && pco.secret && (serviceTypeList().length || planEntries().length)) {

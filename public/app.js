@@ -36,28 +36,35 @@
     return (!t.allowsOverrun && v < 0) ? 0 : v;
   }
 
+  // The built-in service clock: counts down to each service, then up while it's on, then down to the next one.
+  // A service ends at its end time in Planning Center; without one, after cfg.serviceLength minutes, but always at
+  // least cfg.serviceLead minutes before the next service so that countdown shows. When Services Live runs this
+  // plan, End of Service ends it there and then, and while Live is still going it keeps counting up (until the
+  // next service starts).
   function serviceCountdownCard() {
     // Off everywhere when the top-level "showServiceCountdown" is false; otherwise each page can turn it off
     if (cfg.showServiceCountdown === false || !V().showServiceCountdown || !pco || !pco.serviceTimes) return null;
-    var n = now(), pick = null;
-    for (var i = 0; i < pco.serviceTimes.length; i++) {
-      var st = Date.parse(pco.serviceTimes[i].startsAt);
-      if (st > n - 90 * 60e3 && st < n + 12 * 3600e3) {
-        pick = { at: st, t: pco.serviceTimes[i] };
-        // Prefer the next one if the current one started more than 5 minutes ago
-        var nx = pco.serviceTimes[i + 1];
-        if (st < n - 5 * 60e3 && nx && Date.parse(nx.startsAt) < n + 12 * 3600e3) continue;
-        break;
+    var n = now(), len = (cfg.serviceLength || 75) * 60e3, lead = (cfg.serviceLead == null ? 15 : cfg.serviceLead) * 60e3;
+    var S = pco.serviceTimes.map(function (t) { return { at: Date.parse(t.startsAt), end: t.endsAt ? Date.parse(t.endsAt) : NaN }; })
+      .filter(function (x) { return !isNaN(x.at); }).sort(function (a, b) { return a.at - b.at; });
+    var liveHere = !(typeof effPick === 'function' && effPick());   // Live is about the scheduled plan, not one picked by hand
+    for (var i = 0; i < S.length; i++) {
+      var s = S[i], nx = S[i + 1], end;
+      if (!isNaN(s.end) && s.end > s.at) end = s.end;
+      else { end = s.at + len; if (nx) end = Math.min(end, nx.at - lead); end = Math.max(end, s.at + 60e3); }
+      if (liveHere && live && n >= s.at) {
+        if (live.ended && live.endedAt && live.endedAt >= s.at - 30 * 60e3 && live.endedAt < end) end = live.endedAt;   // End of Service
+        else if (live.currentItemId && n >= end) end = nx ? nx.at : n + 60e3;                                           // Live still running
       }
+      if (n >= end) continue;                       // this one's over
+      if (s.at - n > 12 * 3600e3) return null;      // the next service is too far off
+      var d = new Date(s.at), hh = d.getHours() % 12 || 12, at = hh + ':' + pad(d.getMinutes());
+      var diff = Math.round((s.at - n) / 1000);
+      return diff > 0
+        ? { name: 'Service \u00b7 ' + at, seconds: diff, state: 'running', type: 'countdown', native: true }
+        : { name: at + ' Service in progress', seconds: -diff, state: 'running', type: 'elapsed', native: true };
     }
-    if (!pick) return null;
-    var d = new Date(pick.at);
-    var hh = d.getHours() % 12 || 12, label = hh + ':' + pad(d.getMinutes()) + ' Service';
-    var short = 'Service \u00b7 ' + hh + ':' + pad(d.getMinutes());
-    var diff = Math.round((pick.at - n) / 1000);
-    return diff > 0
-      ? { name: short, seconds: diff, state: 'running', type: 'countdown', native: true }
-      : { name: label + ' in progress', seconds: -diff, state: 'running', type: 'elapsed', native: true };
+    return null;
   }
 
   var timersEl = $('timers'), timerSig = '';
@@ -481,15 +488,15 @@
   var FALLBACK_VIEW = { title: '', showOrder: true, itemNotes: true, itemNoteCategories: [], showTeam: true, teams: [],
     planNoteCategories: [], showMics: true, transcript: false, transcriptChannels: [], spl: false, timers: [],
     showVideoCountdown: true, showServiceCountdown: true, showStageMessage: true, showPlanTimes: true };
-  // ?popout=controls: just this page's Controls, filling a window of their own (the ↗ button on the Controls)
-  var POPOUT = QS.popout === 'controls', popCache = { base: null, v: null };
+  // ?popout=controls / ?popout=cues: just this page's Controls or Cues, filling a window of their own (their ↗ buttons)
+  var POPOUT = QS.popout === 'controls' || QS.popout === 'cues' ? QS.popout : null, popCache = { base: null, v: null };
   function V() {
     var name = (cfg.aliases && cfg.aliases[VIEW]) || VIEW;
     var base = (cfg.views && (cfg.views[name] || cfg.views.worship)) || FALLBACK_VIEW;
     if (!POPOUT) return base;
     if (popCache.base !== base) {
       var v = {}; for (var k in base) v[k] = base[k];
-      v.layout = [{ panels: ['controls'], width: 1, row: 1 }]; v.layoutRows = [1, 1, 1];
+      v.layout = [{ panels: [POPOUT], width: 1, row: 1 }]; v.layoutRows = [1, 1, 1];
       v.transcript = false; v.chat = false; v.spl = false; v.mainFeed = false; v.commsStation = ''; v.commsMode = '';
       popCache = { base: base, v: v };
     }
@@ -524,6 +531,7 @@
     var ps = [];
     if (cfg.intercomEnabled && v.commsStation && v.commsMode !== 'background') ps.push('comms');
     if (cfg.controlsEnabled && v.controls) ps.push('controls');
+    if (cfg.controlsEnabled && v.cues) ps.push('cues');
     return ps.length ? ps.map(function (p) { return { panels: [p], width: 1, row: 1 }; }) : null;
   }
   function inLayout(name) {
@@ -549,7 +557,7 @@
   // with an optional transcript strip across the bottom
   var layoutSig = '';
   var PANEL_SEL = { order: '.panel.oos', notes: '#camPanel', team: '.panel.team', mics: '#micPanel', transcript: '#txPanel',
-                    chat: '#chatPanel', comms: '#commsPanel', controls: '#ctlPanel' };
+                    chat: '#chatPanel', comms: '#commsPanel', controls: '#ctlPanel', cues: '#cuePanel' };
   function applyCustomLayout() {
     var v = V(), cols = customLayout(), mode = txMode(), cmode = chatMode(), hasNotes = pagePlanNotes().length > 0;
     var show = function (n) {
@@ -559,6 +567,7 @@
       if (n === 'chat') return cmode === 'panel';
       if (n === 'comms') return !!(cfg.intercomEnabled && v.commsStation && v.commsMode !== 'background');
       if (n === 'controls') return !!cfg.controlsEnabled && !!v.controls;
+      if (n === 'cues') return !!cfg.controlsEnabled && !!v.cues;
       return !!PANEL_SEL[n];
     };
     // Rows top to bottom (each column says which row it's in), each with its own columns left to right
@@ -627,7 +636,7 @@
     for (var q = 0; q < olds.length; q++) { while (olds[q].firstChild) grid.appendChild(olds[q].firstChild); olds[q].parentNode.removeChild(olds[q]); }
     var oldRows = grid.querySelectorAll('.lay-row');
     for (q = 0; q < oldRows.length; q++) oldRows[q].parentNode.removeChild(oldRows[q]);
-    toggleClass($('commsPanel'), 'hidden', true); toggleClass($('ctlPanel'), 'hidden', true);
+    toggleClass($('commsPanel'), 'hidden', true); toggleClass($('ctlPanel'), 'hidden', true); toggleClass($('cuePanel'), 'hidden', true);
     var P = { tx: $('txPanel'), oos: document.querySelector('.panel.oos'), notes: $('camPanel'),
               team: document.querySelector('.panel.team'), mics: $('micPanel'), chat: $('chatPanel') };
     var cols = [], stacked = showNotes && showTeam;
@@ -753,23 +762,45 @@
           '<span class="spl-code">' + esc(b.code) + (multi && b.inputName ? ' \u00b7 ' + esc(b.inputName) : '') + '</span></div>' +
           '<div class="spl-val"><span class="v">--</span><span class="u">' + (uncal(b) ? 'dBFS' : 'dB') + '</span></div>' +
           '<div class="spl-bar"><i class="fill"></i>' + (b.limit && !uncal(b) ? '<i class="lim"></i>' : '') + '</div>' +
-          '<div class="spl-foot"><span>' + (uncal(b) ? 'Set calibration to use limits' : b.limit ? 'Limit ' + esc(b.limit) : 'No limit') + '</span><span class="fillnote"></span></div></div>';
+          '<div class="spl-foot"><span class="spl-foot-l">' + (uncal(b) ? 'Set calibration to use limits' : b.limit ? 'Limit ' + esc(b.limit) : 'No limit') + '</span><span class="fillnote"></span></div></div>';
       }).join('');
     }
     var els = wrap.querySelectorAll('.spl-box');
     for (var i = 0; i < boxes.length && i < els.length; i++) {
       var b = boxes[i], el = els[i];
-      var cls = 'spl-box ' + b.state;
+      var cls = 'spl-box ' + b.state + (b.type === 'dose' ? ' dose' : '');
       if (el.className !== cls) el.className = cls;
       el.querySelector('.v').textContent = b.db == null ? '--' : b.db.toFixed(1);
       // Before calibration readings are dBFS (0 = digital full scale), so use a -80..0 scale
       var lo = uncal(b) ? -80 : 50, hi = uncal(b) ? 0 : Math.max((b.limit || 100) + 10, 70);
       var pct = function (v) { return Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)); };
-      el.querySelector('.fill').style.width = (b.db == null ? 0 : pct(b.db)) + '%';
+      // Exposure boxes: the bar is the day's dose (100% = the allowance), when there's a standard
+      var useDose = b.type === 'dose' && b.dose != null;
+      el.querySelector('.fill').style.width = (useDose ? Math.min(100, b.dose / 1.2) : b.db == null ? 0 : pct(b.db)) + '%';
       var lim = el.querySelector('.lim');
-      if (lim) lim.style.left = pct(b.limit) + '%';
+      if (lim) lim.style.left = (useDose ? 100 / 1.2 : pct(b.limit)) + '%';
       var note = (b.type === 'leq' || b.type === 'max') && b.filled < 1 && b.db != null
         ? 'filling ' + Math.floor(b.filled * b.minutes) + ' of ' + b.minutes + ' min' : '';
+      if (b.type === 'dose') {
+        var hm = function (t) { var d = new Date(t), hh = d.getHours() % 12 || 12; return hh + ':' + pad(d.getMinutes()) + (d.getHours() >= 12 ? ' PM' : ' AM'); };
+        var el2 = Math.max(0, Math.min(now(), b.end) - b.start), hrs = Math.floor(el2 / 3600e3), mins = Math.floor(el2 % 3600e3 / 60e3);
+        note = !b.running && now() >= b.end ? 'ended ' + hm(b.end) : (hrs ? hrs + 'h ' : '') + mins + 'm of ' + b.hours + 'h';
+        var late = b.first && b.first - b.start > 120e3;   // the meter started late: say so (a ✱ here, the time in the tooltip)
+        if (late) note += ' \u2731';
+        el.title = 'Since ' + b.since + ', for ' + b.hours + ' h' + (late ? '. Readings from ' + hm(b.first) + ' (the meter started late)' : '');
+        var foot = el.querySelector('.spl-foot-l'),
+            ft = uncal(b) ? 'Calibrate for the dose' : b.dose != null ? 'Dose ' + Math.round(b.dose) + '% ' + String(b.standard).toUpperCase() : b.limit ? 'Limit ' + b.limit : 'Since ' + b.since;
+        if (foot && foot.textContent !== ft) foot.textContent = ft;
+        // Where the day is heading, and the average that would use up exactly the allowance
+        var sn = el.querySelector('.spl-note');
+        if (!sn) { sn = document.createElement('div'); sn.className = 'spl-note'; el.appendChild(sn); }
+        // one line each, so they wrap instead of being cut off
+        var parts = [];
+        if (b.pace != null) parts.push('<div class="' + (b.pace >= 100 ? 'pace-over' : b.pace >= 80 ? 'pace-near' : '') + '">Pace ' + b.pace + '% by ' + hm(b.end) + '</div>');
+        if (b.safe != null && !uncal(b)) parts.push('<div>Safe avg (' + b.hours + ' h) ' + b.safe.toFixed(1) + '</div>');
+        var sh = parts.join('');
+        if (sn.innerHTML !== sh) sn.innerHTML = sh;
+      }
       var fn = el.querySelector('.fillnote');
       if (fn.textContent !== note) fn.textContent = note;
     }
@@ -807,15 +838,39 @@
         (m.campus && !(cfg.campus && cfg.campus.name === m.campus) ? ' <i class="chat-campus">' + esc(m.campus) + '</i>' : '') + '</span>' +
         '<span class="chat-text">' + (m.urgent ? '<b class="chat-urgent">URGENT</b> ' : '') + esc(m.text) + '</span></span></div>';
     }).join('') : '<div class="empty-note">No messages yet. Post from /chat on a phone or laptop.</div>';
-    var h2 = document.querySelector('#chatPanel h2');
-    var ttl = oneChannel ? V().chatChannels[0] + ' Chat' : 'Crew Chat';
+    var h2 = $('chatTitle');
+    var ttl = oneChannel ? V().chatChannels[0] + ' Chat' : 'Chat';
     if (h2.textContent !== ttl) h2.textContent = ttl;
+    renderUrgent(list);
     if (html === chatSig) return;
     chatSig = html;
     $('chatList').innerHTML = html;
     $('chatWrap').scrollTop = $('chatWrap').scrollHeight;   // newest at the bottom
   }
   setInterval(function () { chatSig = ''; if (chat) renderChat(); }, 10000);   // let the "new" glow fade
+  // Urgent messages: an urgent message (or the Alert button) on a channel this page shows flashes the chat box
+  // for chatAlertSeconds, with who sent it, until it times out or someone clicks the chat box to clear it
+  var urgentSeen = {};
+  try { urgentSeen = JSON.parse(sessionStorage.getItem('chat.seen') || '{}') || {}; } catch (e) { /* fine */ }
+  function renderUrgent(list) {
+    var secs = (cfg.chatAlertSeconds || 15) * 1000, n = now(), urg = [];
+    (list || []).forEach(function (m) { if (m.urgent && n - m.at < secs && !urgentSeen[m.id]) urg.push(m); });
+    var on = urg.length > 0, el = $('chatAlert');
+    toggleClass($('chatPanel'), 'alerting', on);
+    toggleClass(el, 'hidden', !on);
+    var txt = on ? 'ALERT \u00b7 ' + urg[urg.length - 1].name + (urg.length > 1 ? ' +' + (urg.length - 1) : '') : '';
+    if (el.textContent !== txt) el.textContent = txt;
+    $('chatPanel').__urgent = urg;
+  }
+  setInterval(function () { if (chat && chatMode()) { var want = lowerList(V().chatChannels == null ? ['*'] : V().chatChannels), all = want.indexOf('*') >= 0;
+    renderUrgent((chat.messages || []).filter(function (m) { return all || want.indexOf(key(m.channel)) >= 0; })); } }, 1000);
+  $('chatPanel').addEventListener('click', function (e) {
+    var urg = $('chatPanel').__urgent || [];
+    if (!urg.length || e.target.closest('form')) return;   // typing a reply doesn't clear it
+    urg.forEach(function (m) { urgentSeen[m.id] = 1; });
+    try { sessionStorage.setItem('chat.seen', JSON.stringify(urgentSeen)); } catch (er) { /* fine */ }
+    renderUrgent([]);
+  });
 
   // ------------------------------------------------------------ sending chat from this page
   // Only on pages with "chatCompose": a message box under the chat. The sender's name, position and
@@ -893,21 +948,26 @@
       chatPost('check-pin', { pin: pin }, function (st, j) { if (st !== 200) return showErr(j.error || 'Wrong PIN'); lsSet('pin', pin); finish(); });
     } else finish();
   });
-  $('chatCompose').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var text = $('ccText').value.replace(/^\s+|\s+$/g, ''); if (!text) return;
+  // Send (Enter), or Alert: an urgent message that flashes the chat box on the pages showing the channel
+  function sendChat(urgent) {
+    var text = $('ccText').value.replace(/^\s+|\s+$/g, '');
+    if (!text && urgent) text = 'Alert';
+    if (!text) return;
     var me = lsGet('me', {}) || {}, ch = $('ccChannel').value || (pageChannels()[0] || {}).name;
     var err = $('ccErr');
-    $('ccSend').disabled = true;
-    chatPost('send', { channel: ch, name: me.name, position: me.position, text: text, urgent: $('ccUrgent').checked, pin: lsGet('pin', '') }, function (st, j) {
-      $('ccSend').disabled = false;
+    $('ccSend').disabled = true; $('ccAlert').disabled = true;
+    chatPost('send', { channel: ch, name: me.name, position: me.position, text: text, urgent: urgent || $('ccUrgent').checked, pin: lsGet('pin', '') }, function (st, j) {
+      $('ccSend').disabled = false; $('ccAlert').disabled = false;
+      if (st === 200 && j.message) { urgentSeen[j.message.id] = 1; }   // your own urgent message doesn't flash your own screen
       if (st === 401) { lsSet('pin', ''); openWho(); $('cwErr').textContent = 'The chat PIN has changed. Enter the new one.'; toggleClass($('cwErr'), 'hidden', false); return; }
       if (st !== 200) { err.textContent = j.error || 'Could not send'; toggleClass(err, 'hidden', false); return; }
       toggleClass(err, 'hidden', true);
       lsSet('ccChannel.' + VIEW, ch);
       $('ccText').value = ''; $('ccUrgent').checked = false; $('ccText').focus();
     });
-  });
+  }
+  $('chatCompose').addEventListener('submit', function (e) { e.preventDefault(); sendChat(false); });
+  $('ccAlert').addEventListener('click', function () { sendChat(true); });
 
   // ------------------------------------------------------------ keyword alerts
   // Flash a colored border with the alert's name at the top when an alert's keyword is in:
@@ -919,14 +979,14 @@
   // From the server: when each item alert came up and which were dismissed (the same for every screen)
   var alertState = {}, alertSeenHere = {};
   function alertKeyOf(x) {
-    var k = x.when === 'chat' ? (x.msg.prodcom ? x.msg.id + (x.where || '') : 'chat' + x.msg.id) : x.when + x.item.id + (x.where || '');
+    var k = x.when === 'timer' || x.when === 'cue' ? x.key : x.when === 'chat' ? (x.msg.prodcom ? x.msg.id + (x.where || '') : 'chat' + x.msg.id) : x.when + x.item.id + (x.where || '');
     return x.a.name + '|' + k;
   }
   function alertGone(x) {
     var k = alertKeyOf(x), st = alertState || {};
     var d = st.dismissed && st.dismissed[k];
     if (d && (d.all || (d.pages && d.pages.indexOf(PAGE()) >= 0))) return true;
-    if (x.when === 'chat') return false;   // chat and transcript alerts end on their own (keywordChatSeconds)
+    if (x.when === 'chat' || x.when === 'timer' || x.when === 'cue') return false;   // these end on their own (time limit / timer reset / cue off)
     var secs = st.itemSeconds != null ? st.itemSeconds : (cfg.keywordItemSeconds || 0);
     var since = (st.seen && st.seen[k]) || alertSeenHere[k] || (alertSeenHere[k] = now());
     return secs > 0 && now() - since > secs * 1000;
@@ -963,13 +1023,14 @@
   }
   // The newest matching chat message from the last keywordChatSeconds
   function chatHit(a) {
-    if (!looksIn(a, 'chat') || !chat || !chat.messages) return null;
+    var urgentOnly = a.trigger === 'chat';   // Chat trigger: any urgent message; otherwise keywords
+    if ((!urgentOnly && !looksIn(a, 'chat')) || !chat || !chat.messages) return null;
     var since = now() - (cfg.keywordChatSeconds || 30) * 1000, chans = lowerList(a.channels || a.chatChannels);
     for (var i = chat.messages.length - 1; i >= 0; i--) {
       var m = chat.messages[i];
       if (m.at < since) break;
       if (chans.length && chans.indexOf(key(m.channel)) < 0) continue;
-      if (hasKeyword(m.text, a)) return m;
+      if (urgentOnly ? m.urgent : hasKeyword(m.text, a)) return m;
     }
     return null;
   }
@@ -1000,6 +1061,14 @@
   function renderAlerts() {
     var frame = $('alertFrame'), banner = $('alertBanner'), active = [];
     alertsForPage().forEach(function (a) {
+      // Timer and cue alerts: the server says which are up (the same for every screen)
+      if (a.trigger === 'timer' || a.trigger === 'cue') {
+        var on = ((alertState && alertState.active) || []).filter(function (x) { return x.name === a.name; })[0];
+        if (on) { var th = { a: a, when: on.kind, key: on.key, sub: on.sub, phase: on.phase }; if (!alertGone(th)) active.push(th); }
+        return;
+      }
+      // Chat trigger: an urgent message (or the Alert button) on the alert's channels
+      if (a.trigger === 'chat') { var um = chatHit(a); if (um) { var ch = { a: a, when: 'chat', msg: um }; if (!alertGone(ch)) active.push(ch); } return; }
       var sets = alertSets(a), hit = null, k;
       for (k = 0; k < sets.length && !hit; k++) {
         var S = sets[k], items = S.items, ci = -1, ni = -1, i;
@@ -1016,20 +1085,22 @@
     var liveKeys = {}; active.forEach(function (x) { liveKeys[alertKeyOf(x)] = 1; });
     for (var lk in alertSeenHere) if (!liveKeys[lk] && !(alertState.seen && alertState.seen[lk])) delete alertSeenHere[lk];
     active.sort(function (x, y) { return (x.when === 'next') - (y.when === 'next'); });   // NOW and chat first, then NEXT
-    var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg.id); }).join('|');
+    var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg ? x.msg.id : x.key + x.sub); }).join('|');
     if (sig === alertSig) return;
     alertSig = sig; alertSince = Date.now();
     if (!active.length) { frame.className = 'alert-frame hidden'; banner.className = 'alert-banner hidden'; return; }
     // NOW and chat alerts flash fast; NEXT alone pulses gently
     var urgentOnes = active.filter(function (x) { return x.when !== 'next'; }), hasNow = urgentOnes.length > 0;
     var lead = hasNow ? urgentOnes[0] : active[0];
-    var colorOf = function (a) { return ALERT_COLORS[String(a.color).toLowerCase()] || safeColor(a.color) || ALERT_COLORS.red; };
-    var color = colorOf(lead.a);
+    var colorOf = function (a, phase) {   // a two-step cue's STANDBY and GO can each have their own color
+      var c = phase === 'standby' && a.standbyColor ? a.standbyColor : phase === 'go' && a.goColor ? a.goColor : a.color;
+      return ALERT_COLORS[String(c).toLowerCase()] || safeColor(c) || ALERT_COLORS.red; };
+    var color = colorOf(lead.a, lead.phase);
     document.documentElement.style.setProperty('--alert', color);
     // Several alerts with different colors: the border is split between them (left to right), and each
     // alert in the banner sits on its own color
     var colors = [color];
-    active.forEach(function (x) { var c = colorOf(x.a); if (colors.indexOf(c) < 0) colors.push(c); });
+    active.forEach(function (x) { var c = colorOf(x.a, x.phase); if (colors.indexOf(c) < 0) colors.push(c); });
     if (colors.length > 1) {
       var stops = colors.map(function (c, i) { return c + ' ' + (i * 100 / colors.length) + '% ' + ((i + 1) * 100 / colors.length) + '%'; }).join(', ');
       frame.style.borderImage = 'linear-gradient(90deg, ' + stops + ') 1';
@@ -1038,13 +1109,17 @@
     frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next') + (colors.length > 1 ? ' multi' : '');
     banner.innerHTML = '<div class="al-row">' + active.map(function (x) {
-      var sub = x.when === 'chat'
+      var sub = x.when === 'timer' || x.when === 'cue' ? x.sub : x.when === 'chat'
         ? (x.msg.prodcom ? 'Transcript \u00b7 ' : 'Chat \u00b7 ') + x.msg.name + ': ' + (x.msg.text.length > 70 ? x.msg.text.slice(0, 68) + '\u2026' : x.msg.text)
         : (x.when === 'now' ? 'Now' : 'Next') + ': ' + x.item.title;
       if (x.where) sub = x.where + ' \u00b7 ' + sub;
-      return '<span class="al" style="background:' + colorOf(x.a) + '"><b>' + esc(x.a.name) + '</b><small>' + esc(sub) + '</small></span>';
+      var big = x.when === 'cue' && x.phase === 'standby' ? 'Standby: ' + x.a.name : x.when === 'cue' && x.phase === 'go' ? 'GO: ' + x.a.name : x.a.name;
+      return '<span class="al' + (x.phase ? ' cue-' + x.phase : '') + '" style="background:' + colorOf(x.a, x.phase) + '"><b>' + esc(big) + '</b><small>' + esc(sub) + '</small></span>';
     }).join(colors.length > 1 ? '' : '<span class="al-sep"></span>') + '</div>' +
-      '<button type="button" class="al-dismiss" title="' + (V().alertDismissAll ? 'Clear this alert on every page' : 'Clear this alert on this page') + '">Dismiss' + (V().alertDismissAll ? ' for everyone' : '') + '</button>';
+      // Cues are answered, like a cue light: "Acknowledge" lets the producer see this page has it
+      (active.every(function (x) { return x.when === 'cue' && x.phase !== 'go'; })
+        ? '<button type="button" class="al-dismiss" title="Tell the producer this page has the cue (and clear it here)">Acknowledge</button>'
+        : '<button type="button" class="al-dismiss" title="' + (V().alertDismissAll ? 'Clear this alert on every page' : 'Clear this alert on this page') + '">Dismiss' + (V().alertDismissAll ? ' for everyone' : '') + '</button>');
     var keys = active.map(alertKeyOf);
     banner.querySelector('.al-dismiss').onclick = function () { dismissAlerts(keys); };
   }
@@ -1176,7 +1251,7 @@
       if (cfg.logo && lg.getAttribute('src') !== cfg.logo) lg.setAttribute('src', cfg.logo);
       lg.className = 'logo' + (cfg.logoSize === 'small' || cfg.logoSize === 'large' ? ' ' + cfg.logoSize : '') + (cfg.logo ? '' : ' hidden');
     }
-    document.title = POPOUT ? 'Controls \u00b7 ' + ttl : ttl;
+    document.title = POPOUT ? (POPOUT === 'cues' ? 'Cues' : 'Controls') + ' \u00b7 ' + ttl : ttl;
     var p = pco && pco.plan;
     var ptxt = p ? [p.serviceType, p.dates, p.series, p.title].filter(Boolean).join('  ·  ') : '';
     // A plan picked by hand (click the plan name): say so, and until when
@@ -1286,7 +1361,7 @@
       es.addEventListener('pco', function (e) { onPCO(JSON.parse(e.data)); });
       es.addEventListener('live', function (e) { onLive(JSON.parse(e.data)); });
       es.addEventListener('planOverride', function (e) { onPlanOverride(JSON.parse(e.data)); });
-      es.addEventListener('alertState', function (e) { alertState = JSON.parse(e.data) || {}; renderAlerts(); });
+      es.addEventListener('alertState', function (e) { alertState = JSON.parse(e.data) || {}; renderAlerts(); emit('dash:alertState', alertState); });
       es.addEventListener('shure', function (e) { onShure(JSON.parse(e.data)); });
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
       es.addEventListener('spl', function (e) { onSpl(JSON.parse(e.data)); });
