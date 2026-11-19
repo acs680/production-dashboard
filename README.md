@@ -296,7 +296,8 @@ appears in:
 Alerts can also be set off by a **ProPresenter timer** or by a **cue** the producer presses:
 - **Timer:** pick a timer and a time (At, e.g. `2:00`). A countdown sets it off at or below that time, an
   elapsed timer at or past it, while the timer runs; it stays up until the timer is stopped or reset (or is
-  dismissed). In the stage message, `{item}` is the timer's name and `{text}` its time, e.g. "2:00 left".
+  dismissed), or for `keywordTimerSeconds` if that's set (Settings → Alerts → "Timer alerts stay up for"; 0 =
+  until the timer is stopped or reset). In the stage message, `{item}` is the timer's name and `{text}` its time, e.g. "2:00 left".
 - **Cue** (like a theatre cue light): the alert gets a tile in **Cues**, on pages with **Cues button**
   turned on (Settings → Pages; the Producer page has it on). The Cues button opens them in a drawer; put
   **Cues** in a layout column to keep them on screen, or **Pop out ↗** for a window of their own

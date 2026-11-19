@@ -58,6 +58,7 @@ const defaults = {
   keywordFlashSeconds: 0,
   keywordChatSeconds: 30,       // how long an alert set off by a chat message or ProdCom line stays up
   keywordItemSeconds: 60,
+  keywordTimerSeconds: 0,       // a timer alert stays up this long (0 = until the timer is stopped or reset)
   cueGoSeconds: 10,             // a two-step cue's GO shows this long, then clears
   cueOnSeconds: 0,              // a one-step cue shows this long, then clears (0 = until it's tapped off)       // how long an alert set off by the NOW / NEXT item's notes stays up (0 = while the item is NOW / NEXT)
   // Crew chat: people post from /chat; pages choose which channels to show
@@ -1894,6 +1895,8 @@ const alertKey = (a, h) => a.name + '|' + h.key;
 function alertBlocked(a, h) {
   const k = alertKey(a, h);
   if (alertState.dismissed[k] && alertState.dismissed[k].all) return true;
+  if (h.kind === 'timer') { const ts = Number(cfg.keywordTimerSeconds) || 0; return ts > 0 && alertState.seen[k] && Date.now() - alertState.seen[k] > ts * 1000; }
+  if (h.kind) return false;   // cues and chat end on their own
   const secs = Number(cfg.keywordItemSeconds) || 0;
   return (h.rank === 0 || h.rank === 2) && secs > 0 && alertState.seen[k] && Date.now() - alertState.seen[k] > secs * 1000;
 }
@@ -1902,8 +1905,11 @@ function alertTrack() {
   for (const a of keywordAlerts()) {
     const h = alertHits(a); if (!h) continue;
     const k = alertKey(a, h); live.add(k);
-    if (h.kind) active.push({ name: a.name, key: h.key, kind: h.kind, sub: h.sub, phase: h.phase || null });   // timer and cue alerts: the screens show these as the server says
-    else if ((h.rank === 0 || h.rank === 2) && !alertState.seen[k]) alertState.seen[k] = now;
+    if ((h.kind === 'timer' || (!h.kind && (h.rank === 0 || h.rank === 2))) && !alertState.seen[k]) alertState.seen[k] = now;
+    // timer and cue alerts: the screens show these as the server says (a timer alert past its time limit drops off)
+    const ts = Number(cfg.keywordTimerSeconds) || 0;
+    const timerExpired = h.kind === 'timer' && ts > 0 && now - alertState.seen[k] > ts * 1000;
+    if (h.kind && !timerExpired) active.push({ name: a.name, key: h.key, kind: h.kind, sub: h.sub, phase: h.phase || null });
   }
   alertState.active = active;
   for (const m of [alertState.seen, alertState.dismissed]) for (const k of Object.keys(m)) if (!live.has(k)) delete m[k];
@@ -2394,7 +2400,7 @@ const server = http.createServer(async (req, res) => {
       campuses: campusList.map(c => ({ id: c.id, name: c.name })),
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
-      keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0,
+      keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0, keywordTimerSeconds: Number(cfg.keywordTimerSeconds) || 0,
       chatEnabled: !!(cfg.chat && cfg.chat.enabled), chatAlertSeconds: Number(cfg.chat && cfg.chat.alertSeconds) || 15, controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
       intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
       secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));

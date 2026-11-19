@@ -975,7 +975,7 @@
   //  - a chat message or finished ProdCom line from the last keywordChatSeconds (optionally only some channels).
   var ALERT_COLORS = { red: '#ff4d4f', amber: '#ffb020', orange: '#ff8a1f', yellow: '#ffd60a', green: '#34d17a',
                        blue: '#4ea1ff', purple: '#c77dff', white: '#ffffff' };
-  var alertSig = '', alertSince = 0;
+  var alertSig = '', alertSince = 0, alertTextSig = '';
   // From the server: when each item alert came up and which were dismissed (the same for every screen)
   var alertState = {}, alertSeenHere = {};
   function alertKeyOf(x) {
@@ -1085,9 +1085,13 @@
     var liveKeys = {}; active.forEach(function (x) { liveKeys[alertKeyOf(x)] = 1; });
     for (var lk in alertSeenHere) if (!liveKeys[lk] && !(alertState.seen && alertState.seen[lk])) delete alertSeenHere[lk];
     active.sort(function (x, y) { return (x.when === 'next') - (y.when === 'next'); });   // NOW and chat first, then NEXT
-    var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg ? x.msg.id : x.key + x.sub); }).join('|');
-    if (sig === alertSig) return;
-    alertSig = sig; alertSince = Date.now();
+    // Which alerts are up (sig) decides when "Flash for" starts counting; a timer alert's text changes every
+    // second ("1:58 left"), which only redraws the banner (textSig) and must not restart the flashing
+    var sig = active.map(function (x) { return x.a.name + x.when + (x.where || '') + (x.item ? x.item.id : x.msg ? x.msg.id : x.key + (x.phase || '')); }).join('|');
+    var textSig = sig + '#' + active.map(function (x) { return x.sub || ''; }).join('|');
+    if (textSig === alertTextSig) return;
+    alertTextSig = textSig;
+    if (sig !== alertSig) { alertSig = sig; alertSince = Date.now(); }
     if (!active.length) { frame.className = 'alert-frame hidden'; banner.className = 'alert-banner hidden'; return; }
     // NOW and chat alerts flash fast; NEXT alone pulses gently
     var urgentOnes = active.filter(function (x) { return x.when !== 'next'; }), hasNow = urgentOnes.length > 0;
@@ -1106,7 +1110,8 @@
       frame.style.borderImage = 'linear-gradient(90deg, ' + stops + ') 1';
       frame.style.boxShadow = 'inset 3rem 0 3rem -1.5rem ' + colors[0] + ', inset -3rem 0 3rem -1.5rem ' + colors[colors.length - 1];
     } else { frame.style.borderImage = ''; frame.style.boxShadow = ''; }
-    frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next');
+    var flashSecs = cfg.keywordFlashSeconds || 0;   // a redraw keeps the steady border once "Flash for" has passed
+    frame.className = 'alert-frame ' + (hasNow ? 'now' : 'next') + (flashSecs > 0 && Date.now() - alertSince > flashSecs * 1000 ? ' steady' : '');
     banner.className = 'alert-banner ' + (hasNow ? 'now' : 'next') + (colors.length > 1 ? ' multi' : '');
     banner.innerHTML = '<div class="al-row">' + active.map(function (x) {
       var sub = x.when === 'timer' || x.when === 'cue' ? x.sub : x.when === 'chat'
