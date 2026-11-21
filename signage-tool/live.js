@@ -105,16 +105,26 @@ function createLive(o) {
     if (!proc && !restartTimer) start();
     const f = dir && path.join(dir, name);
     fs.readFile(f || '', (err, buf) => {
-      if (err) { res.writeHead(503, { 'Content-Type': 'text/plain', 'Retry-After': '2', 'Cache-Control': 'no-store' }); res.end(lastErr && !proc ? lastErr : 'Starting…'); return; }
+      if (err) { res.writeHead(503, { 'Content-Type': 'text/plain', 'Retry-After': '2', 'Cache-Control': 'no-store' }); res.end(lastErr && !proc ? lastErr : stalled(false) || 'Starting…'); return; }
       res.writeHead(200, { 'Content-Type': name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t',
         'Cache-Control': name.endsWith('.m3u8') ? 'no-store' : 'max-age=60' });
       res.end(buf);
     });
   }
 
+  // Running but nothing comes out: the device opened but sends no frames (on a Mac, typically no camera permission)
+  const STALL_MS = 12e3;
+  function stalled(ready) {
+    if (!proc || ready || Date.now() - startedAt < STALL_MS) return '';
+    const c = cfg();
+    if (c.source === 'url') return 'No video is coming from the stream address yet: check the address, and that the encoder is streaming.';
+    return 'The capture device opened, but no video is coming from it. ' + (process.platform === 'darwin'
+      ? 'On a Mac this usually means camera access isn’t allowed for the app that starts the tool: System Settings → Privacy & Security → Camera → turn on Terminal (or that app), then restart the tool. Also check that no other app (FaceTime, Zoom, a browser tab, OBS) is using it.'
+      : 'Check that no other program is using it, and (for a capture box) that it has a signal.');
+  }
   function status() {
-    return { enabled: enabled(), running: !!proc, ready: !!(dir && fs.existsSync(path.join(dir, 'index.m3u8'))),
-      error: proc ? '' : lastErr, since: proc ? startedAt : 0, watching: proc ? Date.now() - wantedAt < 10e3 : false };
+    const ready = !!(dir && fs.existsSync(path.join(dir, 'index.m3u8')));
+    return { enabled: enabled(), running: !!proc, ready, error: proc ? stalled(ready) : lastErr, since: proc ? startedAt : 0, watching: proc ? Date.now() - wantedAt < 10e3 : false };
   }
 
   // A frame from the stream being sent (the newest segment), to tell "the feed is black" from "the player isn't playing"

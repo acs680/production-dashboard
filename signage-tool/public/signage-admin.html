@@ -511,7 +511,7 @@
     if (!lvPrev) return;
     try {
       const st = await api('live-status');
-      const pl = lvPrev ? ` · preview: ${esc(lvPrev.state())} (${esc(lvPrev.engine())})` : '';
+      const pl = !lvPrev ? '' : !st.ready ? ' · preview: waiting for the stream' : ` · preview: ${esc(lvPrev.state())} (${esc(lvPrev.engine())})`;
       $('lvMsg').innerHTML = (st.error ? `<span class="bad">✗ ${esc(st.error)}</span>` : st.ready ? '<span class="ok">✓ Live</span>' : st.running ? 'Starting (a few seconds)…' : 'Connecting…') + pl;
     } catch { /* signed out */ }
     setTimeout(lvStatus, 2000);
