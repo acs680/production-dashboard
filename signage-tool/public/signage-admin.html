@@ -123,8 +123,9 @@
       <label class="f wide lv-url"><span>Stream address (rtsp://, srt://, rtmp://, udp:// or an https://….m3u8)</span><input data-l="url" placeholder="rtsp://192.168.1.50:554/stream1"></label>
       <label class="f"><span>Quality</span><select data-l="quality"><option value="480">480p (lightest)</option><option value="720">720p</option><option value="1080">1080p (sharpest)</option></select></label>
     </div>
-    <div class="row lv-on"><button id="lvFind" class="lv-dev">Find devices</button><button id="lvPreview">Preview</button><span id="lvMsg" class="muted"></span></div>
+    <div class="row lv-on"><button id="lvFind" class="lv-dev">Find devices</button><button id="lvPreview">Preview</button><button id="lvCheck" class="hidden">Check the picture</button><span id="lvMsg" class="muted"></span></div>
     <div id="lvBox" class="hidden" style="margin-top:0.6rem;max-width:32rem;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;position:relative"></div>
+    <div id="lvFrame" class="hidden" style="margin-top:0.6rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start"><img alt="A frame from the stream" style="max-width:20rem;width:100%;border-radius:8px;background:#000"><p class="muted" style="flex:1;min-width:14rem"></p></div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Live video box in a corner</h3>
     <div class="grid2">
       <label class="f"><span>Show the box</span><select data-b="when"><option value="off">Never</option><option value="always">Always</option><option value="service">Only while a service is on</option><option value="noservice">Only when no service is on</option></select></label>
@@ -471,20 +472,37 @@
     catch (er) { $('lvMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
   };
   // Preview: plays the real stream (as the screens would), after saving
-  function stopPreview() { if (lvPrev) { lvPrev.destroy && lvPrev.destroy(); lvPrev = null; } $('lvBox').classList.add('hidden'); $('lvBox').innerHTML = ''; $('lvPreview').textContent = 'Preview'; }
+  function stopPreview() { if (lvPrev) { lvPrev.destroy && lvPrev.destroy(); lvPrev = null; } $('lvBox').classList.add('hidden'); $('lvBox').innerHTML = ''; $('lvPreview').textContent = 'Preview'; $('lvCheck').classList.add('hidden'); $('lvFrame').classList.add('hidden'); }
+  // What the tool is actually sending: a frame from the stream (tells a black feed from a player that isn't playing)
+  $('lvCheck').onclick = async () => {
+    const box = $('lvFrame'), txt = box.querySelector('p'), img = box.querySelector('img');
+    box.classList.remove('hidden'); txt.textContent = 'Reading a frame from the stream…'; img.removeAttribute('src');
+    try {
+      const f = await api('live-frame');
+      if (!f.ok) { txt.textContent = f.message; return; }
+      img.src = f.image;
+      txt.innerHTML = `What the tool is sending: ${esc(f.size)}${f.fps ? ', ' + esc(f.fps) + ' fps' : ''}, ${f.audio ? 'with' : 'no'} sound, brightness ${f.brightness == null ? '?' : f.brightness + ' %'}.<br>` +
+        (f.black ? '<span class="bad">The picture is black: the device is sending black.</span> Mac: allow camera access (System Settings → Privacy & Security → Camera → Terminal, or the app that starts the tool) and restart the tool; check that no other app is using the camera. Capture box: check that it has a signal (its light), and the SDI cable.'
+          : 'The picture is fine here. If the preview above stays black, the browser isn’t playing the stream: see the player status, and try another browser.');
+    } catch (er) { txt.textContent = '✗ ' + er.message; }
+  };
   $('lvPreview').onclick = () => {
     if (lvPrev) return stopPreview();
     if (JSON.stringify(content) !== saved) { $('lvMsg').textContent = 'Save first, then preview.'; return; }
     const box = $('lvBox'); box.classList.remove('hidden'); $('lvPreview').textContent = 'Stop preview';
     box.innerHTML = '<video playsinline autoplay muted controls style="width:100%;height:100%"></video>';
     const v = box.querySelector('video'), src = '/signage/live/index.m3u8';
-    let hls = null, dead = false, t = null;
+    let hls = null, dead = false, t = null, perr = '';
+    v.addEventListener('error', () => { perr = v.error ? 'the browser couldn’t play it (' + (v.error.message || 'code ' + v.error.code) + ')' : ''; });
     const go = () => {
       if (dead) return;
-      if (window.Hls && Hls.isSupported()) { if (hls) hls.destroy(); hls = new Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 1 }); hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) t = setTimeout(go, 3000); }); hls.loadSource(src); hls.attachMedia(v); }
+      if (window.Hls && Hls.isSupported()) { if (hls) hls.destroy(); hls = new Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 1 }); hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) { perr = 'player: ' + (d.details || d.type) + (d.reason ? ' (' + d.reason + ')' : ''); t = setTimeout(go, 3000); } }); hls.on(Hls.Events.FRAG_BUFFERED, () => { perr = ''; }); hls.loadSource(src); hls.attachMedia(v); }
       else if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src + '?t=' + Date.now(); v.onerror = () => { t = setTimeout(go, 3000); }; }
     };
-    lvPrev = { destroy: () => { dead = true; clearTimeout(t); if (hls) hls.destroy(); } };
+    lvPrev = { destroy: () => { dead = true; clearTimeout(t); if (hls) hls.destroy(); },
+      state: () => perr ? perr : v.currentTime > 0 && !v.paused ? `playing (${Math.round(v.currentTime)} s${v.videoWidth ? ', ' + v.videoWidth + '×' + v.videoHeight : ''})` : v.readyState >= 2 ? 'loaded, not playing (press play)' : 'waiting for video…',
+      engine: () => hls ? 'hls.js' : 'the browser’s own HLS' };
+    $('lvCheck').classList.remove('hidden');
     if (window.Hls) go();
     else { const sc = document.createElement('script'); sc.src = '/signage/vendor/hls.light.min.js'; sc.onload = go; sc.onerror = go; document.head.appendChild(sc); }
     lvStatus();
@@ -493,7 +511,8 @@
     if (!lvPrev) return;
     try {
       const st = await api('live-status');
-      $('lvMsg').innerHTML = st.error ? `<span class="bad">✗ ${esc(st.error)}</span>` : st.ready ? '<span class="ok">✓ Live</span>' : st.running ? 'Starting (a few seconds)…' : 'Connecting…';
+      const pl = lvPrev ? ` · preview: ${esc(lvPrev.state())} (${esc(lvPrev.engine())})` : '';
+      $('lvMsg').innerHTML = (st.error ? `<span class="bad">✗ ${esc(st.error)}</span>` : st.ready ? '<span class="ok">✓ Live</span>' : st.running ? 'Starting (a few seconds)…' : 'Connecting…') + pl;
     } catch { /* signed out */ }
     setTimeout(lvStatus, 2000);
   }

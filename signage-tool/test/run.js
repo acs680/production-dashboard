@@ -153,6 +153,7 @@ async function main() {
     ok(sr && sr.status === 200 && (await sr.arrayBuffer()).byteLength > 1000, 'live segment served');
     ok((await call('/signage/live/..%2Fconfig.json')).code === 404, 'only stream files');
     r = await call('/api/signage/admin/live-status'); ok(r.j.running && r.j.ready, 'live status');
+    r = await call('/api/signage/admin/live-frame'); ok(r.j.ok && /^data:image\/jpeg/.test(r.j.image) && r.j.brightness > 3 && !r.j.black && r.j.audio, 'picture check: a frame from the stream');
     await wait(13000); r = await call('/api/signage/admin/live-status'); ok(!r.j.running, 'ffmpeg stops when no screen watches');
   } else console.log('(ffmpeg not installed: live video stream not tested)');
 

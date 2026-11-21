@@ -389,6 +389,7 @@ function createSignage(ctx) {
     try {
       if (route === 'content' && req.method === 'GET') return json(res, 200, { content, media: mediaList(), calendarErrors: eventsErr }), true;
       if (route === 'live-status' && req.method === 'GET') return json(res, 200, live.status()), true;
+      if (route === 'live-frame' && req.method === 'GET') return json(res, 200, await live.frame()), true;
       if (route === 'live-devices' && req.method === 'GET') return json(res, 200, await live.devices()), true;
       if (route === 'timer-names' && req.method === 'GET') { const t = await ctx.ppTimers(); return json(res, 200, { connected: t.connected, error: t.error || '', names: t.timers.map(x => x.name) }), true; }
       if (route === 'alerts' && req.method === 'GET') return json(res, 200, { status: cap.status(), active: cap.forScreens() }), true;

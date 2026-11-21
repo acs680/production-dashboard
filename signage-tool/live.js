@@ -117,6 +117,32 @@ function createLive(o) {
       error: proc ? '' : lastErr, since: proc ? startedAt : 0, watching: proc ? Date.now() - wantedAt < 10e3 : false };
   }
 
+  // A frame from the stream being sent (the newest segment), to tell "the feed is black" from "the player isn't playing"
+  function frame() {
+    if (!dir) return Promise.resolve({ ok: false, message: 'The live video isn’t running (press Preview first).' });
+    let segs = [];
+    try { segs = fs.readdirSync(dir).filter(f => /^seg_\d+\.ts$/.test(f)).sort(); } catch { /* gone */ }
+    if (!segs.length) return Promise.resolve({ ok: false, message: 'No video yet: still starting.' });
+    const seg = path.join(dir, segs[segs.length - 1]);
+    return new Promise(resolve => {
+      const ff = spawn(o.ffmpegPath() || 'ffmpeg', ['-hide_banner', '-loglevel', 'info', '-nostdin', '-i', seg, '-frames:v', '1',
+        '-vf', 'signalstats,metadata=mode=print:key=lavfi.signalstats.YAVG,scale=640:-2', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'], { windowsHide: true });
+      const out = [], err = [];
+      const t = setTimeout(() => ff.kill(), 10e3);
+      ff.stdout.on('data', d => out.push(d)); ff.stderr.on('data', d => err.push(d));
+      ff.on('error', e => { clearTimeout(t); resolve({ ok: false, message: e.message }); });
+      ff.on('close', () => {
+        clearTimeout(t);
+        const log = Buffer.concat(err).toString(), jpg = Buffer.concat(out);
+        const y = (log.match(/signalstats\.YAVG=([\d.]+)/) || [])[1], v = log.match(/Video: h264[^\n]*?(\d{2,5}x\d{2,5})[^\n]*?([\d.]+) fps/);
+        const a = /Audio: aac/.test(log);
+        if (!jpg.length) return resolve({ ok: false, message: 'Couldn’t read a frame from the stream.' });
+        const bright = y == null ? null : Math.round((Number(y) - 16) / 2.19);   // 0-100 %
+        resolve({ ok: true, image: 'data:image/jpeg;base64,' + jpg.toString('base64'), size: v ? v[1] : '', fps: v ? v[2] : '', audio: a, brightness: bright, black: bright != null && bright < 3 });
+      });
+    });
+  }
+
   // Capture devices on this computer, for the content area's lists
   function devices() {
     const ff = o.ffmpegPath() || 'ffmpeg';
@@ -135,7 +161,7 @@ function createLive(o) {
     } catch { /* none */ }
     return Promise.resolve({ video, audio, error: '' });
   }
-  return { handle, status, devices, stop, enabled };
+  return { handle, status, devices, frame, stop, enabled };
 }
 
 // ffmpeg's most useful line, in plain words where we know it

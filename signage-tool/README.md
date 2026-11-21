@@ -83,6 +83,9 @@ It only runs while a screen shows it.
 4. **Save**, then **Preview**: you should see the feed within about 10 seconds. The message says why if not
    (e.g. the device is busy in another program, or ffmpeg isn't found). If the device turns down ffmpeg's default
    frame rate or size (common on Macs, e.g. 29.97 vs 30 fps), the tool picks a mode the device lists by itself.
+   If the preview stays black, press **Check the picture**: it shows a frame from the stream the tool is sending.
+   Black there means the device sends black (camera permission on a Mac, or no SDI signal); a good picture there
+   means the browser isn't playing it (the status line shows the player's state).
    - **Mac:** the first time, macOS has to allow camera (and microphone) access for the app that starts the tool:
      System Settings → Privacy & Security → Camera / Microphone → turn on Terminal (or that app), then restart
      the tool. If the capture box only works at the source's own rate, set the SDI source to a steady format.
