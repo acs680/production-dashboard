@@ -14,6 +14,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { createCap } = require('./cap');
 
 const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
                     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
@@ -145,9 +146,12 @@ function createSignage(ctx) {
   // ctx: { root, latest, signedIn(req), serveFile(res, name), log, fetchWithTimeout }
   const dir = path.join(ctx.root, 'signage'), mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
   const blank = () => ({ display: { defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14 },
-                         calendars: [], slides: [] });
+                         calendars: [], slides: [], alerts: blankAlerts() });
+  const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60 });
   let content = blank();
-  try { content = { ...blank(), ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { /* first time */ }
+  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}) } }; } catch { /* first time */ }
+  // Emergency alerts (CAP): only fetched while turned on with a source added
+  const cap = createCap({ config: () => content.alerts, fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log });
   let events = [], eventsAt = 0, eventsErr = {};
 
   function save(next) {
@@ -167,6 +171,7 @@ function createSignage(ctx) {
                  eventDays: Math.max(1, Math.min(60, Number(d.eventDays) || 14)) },
       calendars: (Array.isArray(c.calendars) ? c.calendars : []).slice(0, 12).map(x => ({ name: clip(x.name, 60), url: clip(x.url, 2000).trim(), color: clip(x.color, 20) }))
         .filter(x => /^(https?|webcal):\/\//i.test(x.url)),
+      alerts: cleanAlerts(c.alerts || {}),
       slides: (Array.isArray(c.slides) ? c.slides : []).slice(0, 200).map((s, i) => ({
         id: clip(s.id || ('s' + Date.now().toString(36) + i), 40).replace(/[^\w-]/g, ''),
         type: TYPES.includes(s.type) ? s.type : 'text', title: clip(s.title, 120), enabled: s.enabled !== false,
@@ -177,6 +182,15 @@ function createSignage(ctx) {
         from: hhmm(s.from), to: hhmm(s.to), startDate: ymd(s.startDate), endDate: ymd(s.endDate),
       })),
     };
+  }
+  function cleanAlerts(a) {
+    const SEVS = ['Extreme', 'Severe', 'Moderate', 'Minor', 'Unknown'];
+    return { enabled: a.enabled === true, minSeverity: SEVS.includes(a.minSeverity) ? a.minSeverity : 'Moderate',
+      takeover: ['now', 'severe', 'extreme', 'off'].includes(a.takeover) ? a.takeover : 'now',
+      always: clip(a.always, 600), ignore: clip(a.ignore, 600), pollSeconds: Math.max(30, Math.min(900, Number(a.pollSeconds) || 60)),
+      sources: (Array.isArray(a.sources) ? a.sources : []).slice(0, 8).map(x => ({ name: clip(x.name, 60), kind: x.kind === 'url' ? 'url' : 'nws',
+        area: clip(x.area, 300).trim(), url: clip(x.url, 2000).trim(), match: clip(x.match, 300) }))
+        .filter(x => x.kind === 'nws' ? x.area : /^https?:\/\//i.test(x.url)) };
   }
   // Is a slide scheduled to show at this moment (this computer's local time)?
   function onNow(s, now = new Date()) {
@@ -263,15 +277,25 @@ function createSignage(ctx) {
         slides: content.slides.filter(s => onNow(s)).map(({ url, ...s }) => ({ ...s, url: s.type === 'web' ? url : '' })),
         events: events.filter(e => e.end >= now && e.start <= now + d.eventDays * 86400e3).slice(0, 60) }), true;
     }
+    // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
+    if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens() }), true;
     if (!p.startsWith('/api/signage/admin/')) return false;
     if (!ctx.signedIn(req)) return json(res, 401, { error: 'Please sign in' }), true;
     if (req.method !== 'GET' && req.headers['x-dashboard-admin'] !== '1') return json(res, 403, { error: 'Missing header' }), true;
     const route = p.slice('/api/signage/admin/'.length);
     try {
       if (route === 'content' && req.method === 'GET') return json(res, 200, { content, media: mediaList(), calendarErrors: eventsErr }), true;
+      if (route === 'alerts' && req.method === 'GET') return json(res, 200, { status: cap.status(), active: cap.forScreens() }), true;
+      if (route === 'test-alert-source' && req.method === 'POST') {
+        const src = cleanAlerts({ sources: [(await readBody(req, 8000)).source || {}] }).sources[0];
+        if (!src) return json(res, 200, { ok: false, message: 'Enter an area (NWS) or a feed address (https://…) first' }), true;
+        return json(res, 200, await cap.testSource(src)), true;
+      }
+      if (route === 'send-test-alert' && req.method === 'POST') { const b = await readBody(req, 2000); cap.sendTest(b.seconds, b.takeover); return json(res, 200, { ok: true }), true; }
+      if (route === 'clear-test-alert' && req.method === 'POST') { cap.clearTest(); return json(res, 200, { ok: true }), true; }
       if (route === 'content' && req.method === 'POST') {
         const next = clean(await readBody(req, 2e6));
-        save(next); refreshEvents(true).catch(() => {});
+        save(next); refreshEvents(true).catch(() => {}); cap.poll(true).catch(() => {});
         ctx.log(`Signage: content saved (${next.slides.length} slide${next.slides.length === 1 ? '' : 's'}, ${next.calendars.length} calendar${next.calendars.length === 1 ? '' : 's'})`);
         return json(res, 200, { ok: true, content: next }), true;
       }

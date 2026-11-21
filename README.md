@@ -860,6 +860,17 @@ and rehearsal times from Planning Center. A bar along the bottom always keeps th
   service it gives the screen back (default 12). It also stays off while Services Live is running.
 - **A dedicated signage TV:** open `http://<server-IP>:8080/signage` (always signage).
 - **To test a page:** add `?signage=1` to its address (`?signage=0` turns it off).
+- **Emergency alerts (CAP):** in the content area, *Emergency alerts* → On, then add sources:
+  - *National Weather Service* (free, no key): a state (`TN`), county/zone codes (`TNC001`, `TNZ062`, from
+    alerts.weather.gov), or the building's `latitude,longitude`.
+  - *Other CAP feed*: any CAP 1.2 address (county EMA, IPAWS public feed, ATOM or GeoJSON). For statewide or national
+    feeds, *Only areas containing* keeps alerts whose area or SAME/FIPS code matches (e.g. `Anderson, 047001`).
+  - Choose the lowest level to show, and which alerts fill the whole screen (default: severe or extreme happening
+    now, i.e. warnings); you can also list events that always fill the screen, and events never to show.
+    Everything else runs in a strip along the top. Cancelled, expired, test and exercise messages are left out.
+  - *Test: strip* / *Test: whole screen* puts a clearly marked test on every signage screen for 2 minutes.
+  - Screens check every 15 seconds. Alerts appear on `/signage` and on pages while they're showing signage
+    (not over the production dashboard during a service). The feed addresses stay on the server.
 - Light on the server: the TVs ask for the slide list once a minute and pictures/videos are plain files;
   nothing runs when no calendars are added.
 

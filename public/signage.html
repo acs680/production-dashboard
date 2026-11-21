@@ -11,7 +11,7 @@
   html { font-size: clamp(10px, 1vw, 40px); }
   html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: none; }
-  #stage { position: absolute; inset: 0; bottom: var(--bar, 0); }
+  #stage { position: absolute; inset: 0; top: var(--top, 0); bottom: var(--bar, 0); }
   .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 0.9s ease; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .layer.on { opacity: 1; }
   body.cut .layer { transition: none; }
@@ -42,12 +42,42 @@
   #barNext { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
   #barNext b { color: var(--text); font-weight: 700; }
   #barNext .tag { color: #04150b; background: var(--live); font-size: 0.7em; font-weight: 800; padding: 0.1em 0.45em; border-radius: 0.3em; margin-right: 0.5em; vertical-align: 0.15em; letter-spacing: 0.06em; }
+  /* Emergency alerts (CAP): a strip along the top, or the whole screen for the serious ones */
+  .sev-Extreme { --sev: #d1242f; --sev-ink: #fff; } .sev-Severe { --sev: #e8650a; --sev-ink: #fff; }
+  .sev-Moderate { --sev: #f2c200; --sev-ink: #1a1400; } .sev-Minor, .sev-Unknown { --sev: #2f81f7; --sev-ink: #fff; }
+  #abanner { position: absolute; left: 0; right: 0; top: 0; height: 5.6rem; display: flex; align-items: center; gap: 1.6rem; padding: 0 2rem;
+    background: var(--sev); color: var(--sev-ink); font-size: 2.3rem; white-space: nowrap; overflow: hidden; z-index: 5; }
+  #abanner .ico { font-weight: 900; font-size: 1.1em; flex: none; }
+  #abanner .cnt { flex: none; font-size: 0.75em; font-weight: 700; opacity: 0.85; }
+  #abanner .run { flex: 1; min-width: 0; overflow: hidden; }
+  #abanner .run span { display: inline-block; padding-right: 4rem; }
+  #abanner .run span.move { animation: crawl var(--dur, 20s) linear infinite; }
+  @keyframes crawl { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  #alert { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: #0b0d10; color: #fff; }
+  #alert .ah { background: var(--sev); color: var(--sev-ink); padding: 2rem 5rem; display: flex; align-items: center; gap: 2.4rem; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { filter: brightness(1.25); } }
+  #alert .ah h1 { font-size: 6.4rem; line-height: 1; font-weight: 900; text-transform: uppercase; letter-spacing: 0.01em; flex: 1; min-width: 0; }
+  #alert .ah .tag { font-size: 2.2rem; font-weight: 800; border: 0.25rem solid currentColor; border-radius: 0.6rem; padding: 0.3rem 0.9rem; flex: none; }
+  #alert .ah .cnt { font-size: 2.2rem; font-weight: 700; flex: none; }
+  #alert .ah h1.mid { font-size: 5rem; } #alert .ah h1.lng { font-size: 4rem; }
+  #alert .ab { flex: 1; min-height: 0; overflow: hidden; padding: 2.4rem 5rem 1rem; display: flex; flex-direction: column; gap: 1.5rem; border-left: 1.2rem solid var(--sev); }
+  #alert .ab h2 { font-size: 3rem; line-height: 1.2; font-weight: 700; color: #e6eaf0; }
+  #alert .meta { font-size: 2.6rem; color: #c9d1db; display: flex; flex-wrap: wrap; gap: 0.6rem 3rem; }
+  #alert .meta b { color: #fff; }
+  #alert .ins { font-size: 3.2rem; line-height: 1.3; font-weight: 700; white-space: pre-line; color: #fff; }
+  #alert .desc { font-size: 2.5rem; line-height: 1.35; white-space: pre-line; color: #c9d1db; overflow: hidden; flex: 1; min-height: 0;
+    -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+  #alert.long .ins { font-size: 2.7rem; } #alert.long .desc { font-size: 2.1rem; } #alert.long .ab h2 { font-size: 2.5rem; }
+  #alert .af { padding: 1.2rem 5rem 1.6rem; font-size: 2rem; color: #95a0ae; border-left: 1.2rem solid var(--sev); }
+  .hidden { display: none !important; }
   #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 2.4rem; }
 </style>
 </head>
 <body>
 <div id="stage"><div class="layer" id="L0"></div><div class="layer" id="L1"></div></div>
 <div id="bar"><span id="barClock"></span><span id="barNext"></span></div>
+<div id="abanner" class="hidden"></div>
+<div id="alert" class="hidden"></div>
 <div id="msg">Loading…</div>
 <script>
 /* Plain older JavaScript (like the dashboard's pages), for older TV browsers. */
@@ -155,7 +185,62 @@
     var h = parts.join(' &nbsp;·&nbsp; ');
     if ($('barNext').innerHTML !== h) $('barNext').innerHTML = h;
   }
+
+  // ---- Emergency alerts (CAP), checked every 15 seconds
+  var alerts = [], aIdx = 0, bIdx = 0, aSig = '';
+  // NWS text comes hard-wrapped with blank lines between paragraphs: reflow it for a big screen
+  function flow(t) { return String(t || '').replace(/\n{2,}/g, '\u2029').replace(/\n/g, ' ').replace(/\u2029/g, '\n').replace(/ {2,}/g, ' ').trim(); }
+  function until(a) { return a.expires ? 'Until ' + (dayName(a.expires) === 'Today' ? '' : dayName(a.expires) + ' ') + hm(a.expires) : ''; }
+  function loadAlerts() {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/alerts');
+    x.onload = function () {
+      var j; try { j = JSON.parse(x.responseText); } catch (e) { return; }
+      var list = (j.alerts || []).filter(function (a) { return !a.expires || a.expires > Date.now(); });
+      var sig = list.map(function (a) { return a.id + a.takeover; }).join('|');
+      if (sig !== aSig) { aSig = sig; alerts = list; aIdx = 0; bIdx = 0; showAlerts(); }
+    };
+    x.send();
+  }
+  function showAlerts() {
+    var big = alerts.filter(function (a) { return a.takeover; }), small = alerts.filter(function (a) { return !a.takeover; });
+    var A = $('alert'), B = $('abanner');
+    if (big.length) {
+      var a = big[aIdx % big.length], text = (a.instruction || '') + (a.description || '');
+      A.className = 'sev-' + a.severity + (text.length > 700 || (a.headline || '').length > 140 ? ' long' : '');
+      A.innerHTML = '<div class="ah"><span class="tag">' + (a.test ? 'TEST' : '⚠ ALERT') + '</span><h1 class="' + (a.event.length > 32 ? 'lng' : a.event.length > 20 ? 'mid' : '') + '">' + esc(a.event) + '</h1>' +
+        (big.length > 1 ? '<span class="cnt">' + (aIdx % big.length + 1) + ' of ' + big.length + '</span>' : '') + '</div>' +
+        '<div class="ab">' + (a.instruction ? '<p class="ins">' + esc(flow(a.instruction)) + '</p>' : '') + (a.headline ? '<h2>' + esc(a.headline) + '</h2>' : '') +
+        '<div class="meta">' + (a.area ? '<span><b>Area:</b> ' + esc(a.area.length > 220 ? a.area.slice(0, 220) + '…' : a.area) + '</span>' : '') +
+        (a.expires ? '<span><b>' + esc(until(a)) + '</b></span>' : '') + '</div>' +
+        (a.description ? '<p class="desc">' + esc(flow(a.description)) + '</p>' : '') + '</div>' +
+        '<div class="af">' + esc(a.sender || '') + (a.sent ? ' · issued ' + esc(dayName(a.sent)) + ' ' + hm(a.sent) : '') + '</div>';
+    } else { A.className = 'hidden'; A.innerHTML = ''; }
+    // the others along the top (also shown under a takeover, once it rotates away it's still there)
+    if (small.length) {
+      var b = small[bIdx % small.length];
+      B.className = 'sev-' + b.severity;
+      var line = '<b>' + esc(b.event.toUpperCase()) + '</b>' + (b.headline ? ' — ' + esc(b.headline) : '') + (b.expires ? ' · ' + esc(until(b)) : '') + (b.area ? ' · ' + esc(b.area) : '');
+      B.innerHTML = '<span class="ico">' + (b.test ? 'TEST' : '⚠') + '</span><div class="run"><span>' + line + '</span></div>' +
+        (small.length > 1 ? '<span class="cnt">' + (bIdx % small.length + 1) + '/' + small.length + '</span>' : '');
+      var run = B.querySelector('.run'), sp = run.firstChild;
+      if (sp.offsetWidth > run.clientWidth) {   // too long to fit: crawl (two copies, so it loops seamlessly)
+        sp.innerHTML = line + '<span style="padding-left:4rem">' + line + '</span>'; sp.className = 'move';
+        sp.style.setProperty('--dur', Math.max(12, sp.offsetWidth / 2 / (window.innerWidth / 14)) + 's');
+      }
+      document.documentElement.style.setProperty('--top', '5.6rem');
+    } else { B.className = 'hidden'; B.innerHTML = ''; document.documentElement.style.setProperty('--top', '0px'); }
+  }
+  // several at once: take turns
+  setInterval(function () {
+    var big = 0, small = 0; alerts.forEach(function (a) { if (a.takeover) big++; else small++; });
+    if (big > 1 || small > 1) { aIdx++; bIdx++; showAlerts(); }
+    if (alerts.some(function (a) { return a.expires && a.expires <= Date.now(); })) { aSig = ''; loadAlerts(); }
+  }, 15e3);
+
   load();
+  loadAlerts();
+  setInterval(loadAlerts, 15e3);
   setInterval(load, 60e3);
   setInterval(function () { tick(); bar(); }, 1000);
 })();

@@ -57,7 +57,12 @@
   .savebar.hidden, .hidden { display: none !important; }
   .gate { max-width: 360px; margin: 15vh auto; }
   .bar { height: 4px; background: var(--accent); width: 0; transition: width 0.2s; border-radius: 2px; }
-  @media (max-width: 700px) { .cal { grid-template-columns: 1fr; } }
+  .asrc { display: grid; grid-template-columns: 1fr 2.2fr 1.4fr auto auto; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; }
+  .asrc .k { grid-column: 1 / -1; font-size: 0.8em; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .alist div { padding: 0.3rem 0; border-bottom: 1px solid var(--line); color: var(--text); }
+  .sv { display: inline-block; font-size: 0.75em; font-weight: 800; border-radius: 4px; padding: 0.05rem 0.4rem; margin-right: 0.4rem; color: #fff; }
+  .sv-Extreme { background: #d1242f; } .sv-Severe { background: #e8650a; } .sv-Moderate { background: #f2c200; color: #1a1400; } .sv-Minor, .sv-Unknown { background: #2f81f7; }
+  @media (max-width: 700px) { .cal, .asrc { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -85,6 +90,23 @@
     <p class="help">iCal addresses: in Google Calendar, a calendar’s Settings → “Secret address in iCal format”; in Planning Center Calendar, the calendar feed’s iCal link; Outlook: Publish calendar → ICS. Read every 15 minutes. The addresses stay on this computer; screens only get the events.</p>
     <div id="cals"></div>
     <button id="addCal">+ Add calendar</button>
+  </div>
+  <div class="card" id="alertsCard"><h2>Emergency alerts (CAP)</h2>
+    <p class="help">Weather warnings and other emergency alerts in the Common Alerting Protocol. Serious ones fill the screen; the rest run along the top. Screens check every 15 seconds; this computer reads the sources at the time below. Alerts show on /signage and on pages while they’re showing signage.</p>
+    <div class="grid2">
+      <label class="f"><span>Alerts</span><select data-a="enabled"><option value="false">Off</option><option value="true">On</option></select></label>
+      <label class="f"><span>Show alerts that are at least</span><select data-a="minSeverity"><option value="Extreme">Extreme</option><option value="Severe">Severe</option><option value="Moderate">Moderate (watches and up)</option><option value="Minor">Minor (advisories and up)</option><option value="Unknown">Everything</option></select></label>
+      <label class="f"><span>Fill the whole screen for</span><select data-a="takeover"><option value="now">Severe or extreme, happening now (warnings)</option><option value="severe">Anything severe or extreme</option><option value="extreme">Extreme only</option><option value="off">Never (the top strip only)</option></select></label>
+      <label class="f"><span>Check the sources every (seconds)</span><input type="number" min="30" max="900" data-a="pollSeconds"></label>
+      <label class="f wide"><span>Always fill the screen for these (comma-separated event names)</span><input data-a="always" placeholder="Tornado Warning, Civil Emergency Message, Shelter in Place Warning"></label>
+      <label class="f wide"><span>Never show these</span><input data-a="ignore" placeholder="Special Weather Statement, Air Quality Alert"></label>
+    </div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Sources</h3>
+    <div id="asrc"></div>
+    <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button></div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
+    <div id="aNow" class="muted">…</div>
+    <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
   </div>
   <div class="card"><h2>Display</h2>
     <div class="grid2">
@@ -125,13 +147,13 @@
   async function load() {
     const j = await api('content');
     content = j.content; media = j.media; calErr = j.calendarErrors || {}; saved = JSON.stringify(content);
-    $('app').classList.remove('hidden'); draw();
+    $('app').classList.remove('hidden'); draw(); refreshAlerts();
   }
   function dirty() { $('savebar').classList.toggle('hidden', JSON.stringify(content) === saved); }
   $('discard').onclick = () => { content = JSON.parse(saved); draw(); };
   $('save').onclick = async () => {
     $('save').disabled = true;
-    try { const j = await api('content', { method: 'POST', headers: H, body: JSON.stringify(content) }); content = j.content; saved = JSON.stringify(content); $('saveMsg').textContent = 'Saved'; draw(); }
+    try { const j = await api('content', { method: 'POST', headers: H, body: JSON.stringify(content) }); content = j.content; saved = JSON.stringify(content); $('saveMsg').textContent = 'Saved'; draw(); setTimeout(refreshAlerts, 3000); }
     catch (e) { $('saveMsg').textContent = '✗ ' + e.message; }
     finally { $('save').disabled = false; }
   };
@@ -263,13 +285,59 @@
   });
   $('addCal').onclick = () => { content.calendars.push({ name: '', url: '', color: '#4ea1ff' }); draw(); };
 
+  // ---- emergency alerts (CAP)
+  let aStatus = [];
+  function drawAlerts() {
+    const a = content.alerts;
+    document.querySelectorAll('[data-a]').forEach(el => { const v = a[el.dataset.a]; el.value = typeof v === 'boolean' ? String(v) : v; });
+    $('asrc').innerHTML = a.sources.map((s, i) => { const st = aStatus[i];
+      return `<div class="asrc" data-s="${i}"><div class="k">${s.kind === 'nws' ? 'National Weather Service' : 'CAP feed'}</div>
+      <input data-sk="name" value="${esc(s.name)}" placeholder="${s.kind === 'nws' ? 'Weather' : 'Name, e.g. County EMA'}">
+      ${s.kind === 'nws' ? `<input data-sk="area" value="${esc(s.area)}" placeholder="Area: TN, or TNC001 / TNZ062, or 36.10,-84.13">` : `<input data-sk="url" value="${esc(s.url)}" placeholder="https://… (CAP 1.2 XML, ATOM or GeoJSON)">`}
+      <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Anderson, 047001">
+      <button data-stest>Test</button><button class="icon" data-sdel title="Remove">✕</button>
+      <div class="muted" data-sres style="grid-column:1/-1">${st && st.ok === false ? '<span class="bad">✗ ' + esc(st.error) + '</span>' : st && st.ok ? `<span class="ok">✓ Reading it: ${st.count} showing</span>` : ''}</div></div>`; }).join('')
+      || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude.</p>';
+  }
+  document.querySelectorAll('input[data-a]:not([type=number])').forEach(el => el.addEventListener('input', () => { content.alerts[el.dataset.a] = el.value; dirty(); }));
+  document.querySelectorAll('[data-a]').forEach(el => el.addEventListener('change', () => {
+    const k = el.dataset.a; content.alerts[k] = k === 'enabled' ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
+  }));
+  $('asrc').addEventListener('input', e => { const el = e.target.closest('[data-s]'); if (el && e.target.dataset.sk) { content.alerts.sources[+el.dataset.s][e.target.dataset.sk] = e.target.value; dirty(); } });
+  $('asrc').addEventListener('click', async e => {
+    const el = e.target.closest('[data-s]'); if (!el) return;
+    const i = +el.dataset.s;
+    if (e.target.closest('[data-sdel]')) { content.alerts.sources.splice(i, 1); aStatus.splice(i, 1); return draw(); }
+    if (e.target.closest('[data-stest]')) {
+      const out = el.querySelector('[data-sres]'); out.textContent = 'Checking…';
+      try { const j = await api('test-alert-source', { method: 'POST', headers: H, body: JSON.stringify({ source: content.alerts.sources[i] }) }); out.innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; }
+      catch (er) { out.innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
+    }
+  });
+  $('addNws').onclick = () => { content.alerts.sources.push({ name: 'Weather', kind: 'nws', area: '', url: '', match: '' }); draw(); };
+  $('addCap').onclick = () => { content.alerts.sources.push({ name: '', kind: 'url', area: '', url: '', match: '' }); draw(); };
+  async function refreshAlerts() {
+    try {
+      const j = await api('alerts'); aStatus = j.status || [];
+      $('aNow').innerHTML = !content.alerts.enabled && !j.active.length ? 'Alerts are off.' : j.active.length ? '<div class="alist">' + j.active.map(a =>
+        `<div><span class="sv sv-${esc(a.severity)}">${esc(a.severity)}</span><b>${esc(a.event)}</b>${a.test ? ' (test)' : ''}${a.takeover ? ' · fills the screen' : ' · top strip'}${a.expires ? ' · until ' + esc(new Date(a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}<br><small class="muted">${esc((a.area || '').slice(0, 160))}</small></div>`).join('') + '</div>'
+        : 'Nothing active.';
+      if (JSON.stringify(content) === saved) drawAlerts();   // don't redraw over unsaved typing
+    } catch { /* signed out */ }
+  }
+  setInterval(refreshAlerts, 15e3);
+  const sendTest = async takeover => { try { await api('send-test-alert', { method: 'POST', headers: H, body: JSON.stringify({ seconds: 120, takeover }) }); $('testMsg').textContent = 'Test showing on screens for 2 minutes (within 15 seconds).'; refreshAlerts(); } catch (e) { $('testMsg').textContent = '✗ ' + e.message; } };
+  $('testBanner').onclick = () => sendTest(false);
+  $('testFull').onclick = () => sendTest(true);
+  $('testClear').onclick = async () => { try { await api('clear-test-alert', { method: 'POST', headers: H, body: '{}' }); $('testMsg').textContent = 'Test ended.'; refreshAlerts(); } catch (e) { $('testMsg').textContent = '✗ ' + e.message; } };
+
   // ---- display
   function drawDisplay() { document.querySelectorAll('[data-d]').forEach(el => { const v = content.display[el.dataset.d]; el.value = typeof v === 'boolean' ? String(v) : v; }); }
   document.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => {
     const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
 
-  function draw() { drawSlides(); drawMedia(); drawCals(); drawDisplay(); dirty(); }
+  function draw() { drawSlides(); drawMedia(); drawCals(); drawAlerts(); drawDisplay(); dirty(); }
   load().catch(() => {});
 })();
 </script>
