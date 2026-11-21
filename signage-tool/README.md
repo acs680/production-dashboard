@@ -81,7 +81,11 @@ It only runs while a screen shows it.
    - *Stream from an encoder*: an `rtsp://`, `srt://`, `rtmp://`, `udp://` or `https://….m3u8` address.
 3. **Quality:** 480p, 720p (default, about 3 Mbit/s) or 1080p (about 5.5 Mbit/s): one stream, shared by all screens.
 4. **Save**, then **Preview**: you should see the feed within about 10 seconds. The message says why if not
-   (e.g. the device is busy in another program, or ffmpeg isn't found).
+   (e.g. the device is busy in another program, or ffmpeg isn't found). If the device turns down ffmpeg's default
+   frame rate or size (common on Macs, e.g. 29.97 vs 30 fps), the tool picks a mode the device lists by itself.
+   - **Mac:** the first time, macOS has to allow camera (and microphone) access for the app that starts the tool:
+     System Settings → Privacy & Security → Camera / Microphone → turn on Terminal (or that app), then restart
+     the tool. If the capture box only works at the source's own rate, set the SDI source to a steady format.
 5. **Where it shows:**
    - a **Live video** slide: the whole screen. Give it *Show: only while a service is on* (the default) and slides
      with *only when no service is on*, and the screen switches at the service time by itself. On its own, it

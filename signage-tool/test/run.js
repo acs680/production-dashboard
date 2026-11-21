@@ -23,6 +23,12 @@ const dash = http.createServer((req, res) => {
 });
 
 async function main() {
+  // ---- live video: picking a capture mode the device supports (Mac), and readable errors
+  const { pickMode, explain } = require('../live');
+  ok(JSON.stringify(pickMode(['Supported modes:', '  1280x720@[1.000000 30.000000]fps', '  640x480@[1.000000 30.000000]fps'])) === '{"size":"1280x720","rate":"30"}', 'FaceTime-style camera: 720p at 30');
+  ok(JSON.stringify(pickMode(['Supported modes:', '  1920x1080@[59.940060 59.940060]fps', '  1280x720@[59.940060 59.940060]fps'])) === '{"size":"1920x1080","rate":"59.940060"}', 'capture box: its own rate');
+  ok(pickMode(['Error opening input files: Input/output error']) === null, 'no mode list: nothing to pick');
+  ok(/Privacy & Security/.test(explain(['Cannot use FaceTime HD Camera (not authorized)'])), 'camera permission explained');
   const port = await freePort();
   await new Promise(r => dash.listen(0, r));
   const dashUrl = 'http://127.0.0.1:' + dash.address().port;

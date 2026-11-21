@@ -24,6 +24,7 @@ const PROTOCOLS = 'http,https,tcp,tls,crypto,udp,rtp,rtsp,rtsps,srt,rtmp,rtmps,h
 function createLive(o) {
   // o: { config: () => content.live, ffmpegPath: () => 'ffmpeg', log }
   let proc = null, procKey = '', dir = null, wantedAt = 0, startedAt = 0, lastErr = '', errLines = [], restartTimer = null, stopping = false;
+  const modeFor = {};   // Mac: a device that turned down ffmpeg's default frame rate/size -> { size, rate } it does support
 
   const cfg = () => o.config() || {};
   const TEST = process.env.SIGNAGE_LIVE_TEST_INPUT === 'lavfi';   // the test pattern stands in for a capture device
@@ -34,7 +35,10 @@ function createLive(o) {
       return ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'];
     if (c.source === 'url') return ['-protocol_whitelist', PROTOCOLS, '-rw_timeout', '15000000', '-i', c.url];
     if (process.platform === 'win32') return ['-f', 'dshow', '-rtbufsize', '512M', '-i', 'video=' + c.video + (c.audio ? ':audio=' + c.audio : '')];
-    if (process.platform === 'darwin') return ['-f', 'avfoundation', '-i', c.video + ':' + (c.audio || 'none')];
+    if (process.platform === 'darwin') {
+      const m = modeFor[c.video];
+      return ['-f', 'avfoundation', ...(m ? ['-framerate', m.rate, '-video_size', m.size] : []), '-i', c.video + ':' + (c.audio || 'none')];
+    }
     return ['-f', 'v4l2', '-i', c.video, ...(c.audio ? ['-f', 'alsa', '-i', c.audio] : [])];
   }
   function args(c, out) {
@@ -63,14 +67,20 @@ function createLive(o) {
     catch (e) { lastErr = e.message; proc = null; return; }
     const me = proc;
     o.log(`Live video: started (${c.source === 'url' ? 'stream' : 'capture ' + (c.video || 'test')})`);
-    me.stderr.on('data', d => { errLines.push(...String(d).split(/\r?\n/).filter(Boolean)); errLines = errLines.slice(-8); });
+    me.stderr.on('data', d => { errLines.push(...String(d).split(/\r?\n/).filter(Boolean)); errLines = errLines.slice(-60); });
     me.on('error', e => { lastErr = e.code === 'ENOENT' ? 'ffmpeg wasn’t found. Install it, or set its location under “This signage tool”.' : e.message; });
     me.on('exit', code => {
       if (proc !== me) return;
       proc = null;
       if (stopping) return;
-      const why = errLines.slice(-2).join(' · ') || `ffmpeg stopped (code ${code})`;
-      if (!/wasn’t found/.test(lastErr)) lastErr = why;
+      // The device turned down the frame rate or size: use one it listed, and try again straight away
+      const fix = process.platform === 'darwin' && c.source === 'device' && pickMode(errLines);
+      if (fix && JSON.stringify(fix) !== JSON.stringify(modeFor[c.video])) {
+        modeFor[c.video] = fix;
+        o.log(`Live video: ${c.video} needs a mode it supports; using ${fix.size} at ${fix.rate} fps`);
+        restartTimer = setTimeout(start, 300); return;
+      }
+      if (!/wasn’t found/.test(lastErr)) lastErr = explain(errLines) || `ffmpeg stopped (code ${code})`;
       o.log(`Live video: ${lastErr}`);
       if (Date.now() - wantedAt < IDLE_MS) restartTimer = setTimeout(start, Date.now() - startedAt < 10e3 ? 10e3 : 3e3);   // keep trying while screens want it
     });
@@ -128,6 +138,34 @@ function createLive(o) {
   return { handle, status, devices, stop, enabled };
 }
 
+// ffmpeg's most useful line, in plain words where we know it
+function explain(lines) {
+  const all = lines.join('\n');
+  if (/not authorized|permission|denied access|TCC/i.test(all))
+    return 'This computer hasn’t allowed the signage tool to use the camera/capture device. Mac: System Settings → Privacy & Security → Camera (and Microphone) → allow Terminal (or the app that starts the tool), then restart the tool.';
+  if (/Could not run graph|device already in use|busy|Could not set video options/i.test(all))
+    return 'The capture device is busy or refused the settings (close other programs using it, e.g. OBS, Zoom, a browser tab). ' + (lines.filter(l => /error|could not|fail/i.test(l)).slice(-1)[0] || '');
+  if (/Selected (framerate|video size)[^\n]*not supported/i.test(all)) return lines.filter(l => /Selected (framerate|video size)/i.test(l)).slice(-1)[0].replace(/^\[[^\]]*\]\s*/, '') + ' (and no listed mode worked)';
+  const useful = lines.filter(l => !/^\s*\[[^\]]*\]\s+\d+x\d+@/.test(l) && !/Supported modes|Error opening input files/i.test(l));
+  return useful.slice(-2).map(l => l.replace(/^\[[^\]]*\]\s*/, '')).join(' · ');
+}
+// "Supported modes:" from AVFoundation, e.g. "  1280x720@[1.000000 30.000000]fps" -> the biggest size, at 30 fps where the
+// range allows it, otherwise the device's own rate (e.g. 59.94 for a capture box on 1080p59.94)
+function pickMode(lines) {
+  if (!lines.some(l => /Supported modes/i.test(l))) return null;
+  const modes = [];
+  for (const l of lines) {
+    const m = l.match(/(\d+)x(\d+)@\[([\d.]+)\s+([\d.]+)\]fps/);
+    if (!m) continue;
+    const lo = +m[3], hi = +m[4];
+    const rate = lo <= 30.0001 && hi >= 29.9999 ? (hi >= 30 ? '30' : m[4]) : hi < 30 ? m[4] : lo <= 30 ? '30' : m[3];
+    modes.push({ size: m[1] + 'x' + m[2], rate, area: m[1] * m[2], fps: +rate });
+  }
+  if (!modes.length) return null;
+  modes.sort((a, b) => b.area - a.area || Math.abs(a.fps - 30) - Math.abs(b.fps - 30));
+  return { size: modes[0].size, rate: modes[0].rate };
+}
+
 const notFound = err => err && err.code === 'ENOENT' ? 'ffmpeg wasn’t found. Install it, or set its location under “This signage tool”.' : '';
 function parseDshow(out, err) {
   const video = [], audio = [];
@@ -158,4 +196,4 @@ function parseAvf(out, err) {
   return { video, audio, error: notFound(err) };
 }
 
-module.exports = { createLive, parseDshow, parseAvf, URL_OK };
+module.exports = { createLive, parseDshow, parseAvf, pickMode, explain, URL_OK };
