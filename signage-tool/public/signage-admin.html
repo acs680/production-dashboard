@@ -29,7 +29,7 @@
   .slides { display: flex; flex-direction: column; gap: 0.5rem; }
   .slide { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .slide.off { opacity: 0.55; }
-  .slide-head { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 0.7rem; }
+  .slide-head { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 0.7rem; flex-wrap: wrap; }
   .thumb { width: 96px; height: 54px; flex: none; border-radius: 6px; background: var(--panel-2) center/cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 0.8em; color: var(--muted); overflow: hidden; }
   .thumb video { width: 100%; height: 100%; object-fit: cover; }
   .slide-name { flex: 1; min-width: 0; }
@@ -82,7 +82,8 @@
     <div id="slides" class="slides"></div>
     <div class="add"><span class="muted">Add:</span>
       <button data-add="image">Picture</button><button data-add="video">Video</button><button data-add="web">Web page / Google Slides</button>
-      <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="services">Clock & next services</button></div>
+      <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="services">Clock & next services</button>
+      <button data-add="live">Live video</button><button data-add="countdown">Countdown</button></div>
   </div>
   <div class="card"><h2>Pictures and videos</h2>
     <p class="help">PNG, JPEG, GIF, WebP pictures and MP4, MOV, WebM videos (1920×1080 looks best). Drop files here or choose them.</p>
@@ -113,6 +114,36 @@
     <div id="aNow" class="muted">…</div>
     <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
   </div>
+  <div class="card" id="liveCard"><h2>Live video and countdowns</h2>
+    <p class="help">Show the service (or any video feed) on the screens: as a <b>Live video</b> slide (the whole screen) and/or in a box in a corner over the slides. The feed comes into this computer through a USB capture box (SDI or HDMI), or from an encoder’s stream on the network. It only runs while a screen shows it, and screens are a few seconds behind.</p>
+    <div class="grid2">
+      <label class="f"><span>Video source</span><select data-l="source"><option value="off">Off</option><option value="device">Capture device on this computer</option><option value="url">Stream from an encoder (address)</option></select></label>
+      <label class="f lv-dev"><span>Video device</span><select data-l="video" id="lvVideo"></select></label>
+      <label class="f lv-dev"><span>Audio device</span><select data-l="audio" id="lvAudio"></select></label>
+      <label class="f wide lv-url"><span>Stream address (rtsp://, srt://, rtmp://, udp:// or an https://….m3u8)</span><input data-l="url" placeholder="rtsp://192.168.1.50:554/stream1"></label>
+      <label class="f"><span>Quality</span><select data-l="quality"><option value="480">480p (lightest)</option><option value="720">720p</option><option value="1080">1080p (sharpest)</option></select></label>
+    </div>
+    <div class="row lv-on"><button id="lvFind" class="lv-dev">Find devices</button><button id="lvPreview">Preview</button><span id="lvMsg" class="muted"></span></div>
+    <div id="lvBox" class="hidden" style="margin-top:0.6rem;max-width:32rem;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;position:relative"></div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Live video box in a corner</h3>
+    <div class="grid2">
+      <label class="f"><span>Show the box</span><select data-b="when"><option value="off">Never</option><option value="always">Always</option><option value="service">Only while a service is on</option><option value="noservice">Only when no service is on</option></select></label>
+      <label class="f"><span>Corner</span><select data-b="corner"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></label>
+      <label class="f"><span>Size</span><select data-b="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+      <label class="f"><span>Sound</span><select data-b="sound"><option value="false">Off</option><option value="true">On</option></select></label>
+    </div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Countdown in a corner</h3>
+    <p class="help">Shown over the slides only while it’s counting down. For a full-screen countdown, add a <b>Countdown</b> slide.</p>
+    <div class="grid2">
+      <label class="f"><span>Count down to</span><select data-c="source"><option value="off">Off</option><option value="service">The next service (Planning Center)</option><option value="timer">A ProPresenter timer</option></select></label>
+      <label class="f cd-timer"><span>ProPresenter timer</span><input data-c="timer" list="timerNames" placeholder="e.g. Service Countdown"></label>
+      <label class="f cd-svc"><span>Show it from (minutes before)</span><input type="number" min="1" max="1440" data-c="within"></label>
+      <label class="f"><span>Label</span><input data-c="label" placeholder="Service starts in"></label>
+      <label class="f"><span>Corner</span><select data-c="corner"><option value="tr">Top right</option><option value="tl">Top left</option><option value="br">Bottom right</option><option value="bl">Bottom left</option></select></label>
+    </div>
+    <p class="muted" id="ppMsg" style="margin-top:0.4rem"></p>
+    <datalist id="timerNames"></datalist>
+  </div>
   <div class="card"><h2>Display</h2>
     <div class="grid2">
       <label class="f"><span>Each slide shows for (seconds)</span><input type="number" min="3" max="600" data-d="defaultSeconds"></label>
@@ -121,12 +152,14 @@
       <label class="f"><span>Bar along the bottom</span><select data-d="ticker"><option value="true">On: clock and what’s next</option><option value="false">Off</option></select></label>
       <label class="f"><span>In the bar: next service / rehearsal times</span><select data-d="tickerPlanTimes"><option value="true">Show</option><option value="false">Hide</option></select></label>
       <label class="f"><span>In the bar: next calendar event</span><select data-d="tickerEvents"><option value="true">Show</option><option value="false">Hide</option></select></label>
+      <label class="f"><span>A service without an end time lasts (minutes)</span><input type="number" min="15" max="360" data-d="serviceMinutes"></label>
     </div>
   </div>
   <div class="card"><h2>This signage tool</h2>
     <p class="help">The production dashboard shows this tool’s player on its pages during off-hours (set there: Settings → Pages → Off-hours signage, with this tool’s address <code id="selfUrl"></code>). For the next service and rehearsal times in the bottom bar, this tool reads them from the dashboard.</p>
     <div class="grid2">
       <label class="f wide"><span>Production dashboard address (optional)</span><input id="dashUrl" placeholder="http://192.168.1.10:8080"></label>
+      <label class="f wide"><span>ffmpeg program, for live video (empty = the one on the PATH)</span><input id="ffPath" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></label>
     </div>
     <div class="row"><button id="dashTest">Test</button><button id="dashSave" class="primary">Save address</button><span id="dashMsg" class="muted"></span></div>
   </div>
@@ -138,7 +171,8 @@
   const $ = id => document.getElementById(id);
   const H = { 'Content-Type': 'application/json', 'X-Dashboard-Admin': '1' };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', services: 'Clock & next services' };
+  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', services: 'Clock & next services', live: 'Live video', countdown: 'Countdown' };
+  const WHEN = { '': 'Any time', service: 'Only while a service is on', noservice: 'Only when no service is on' };
   const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   let content = null, saved = '', media = [], open = {}, calErr = {};
 
@@ -172,7 +206,7 @@
   // ---- this tool: the dashboard address (for the next service times)
   $('selfUrl').textContent = location.origin;
   function drawTool(t) {
-    $('dashUrl').value = t.dashboardUrl || '';
+    $('dashUrl').value = t.dashboardUrl || ''; $('ffPath').value = t.ffmpegPath || '';
     const d = t.dashboard || {};
     $('dashMsg').innerHTML = !t.dashboardUrl ? 'Not set: the bottom bar shows no service times.' : d.ok ? '<span class="ok">✓ Reading the service times</span>' : d.ok === false ? `<span class="bad">✗ ${esc(d.error)}</span>` : '';
     if (t.dashboardUrl) { $('dashLink').href = t.dashboardUrl + '/settings'; $('dashLink').classList.remove('hidden'); } else $('dashLink').classList.add('hidden');
@@ -183,12 +217,13 @@
     return j;
   }
   $('dashTest').onclick = async () => { $('dashMsg').textContent = 'Checking…'; try { const j = await tool('test-dashboard', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value }) }); $('dashMsg').innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
-  $('dashSave').onclick = async () => { try { drawTool(await tool('settings', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value }) })); } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
+  $('dashSave').onclick = async () => { try { drawTool(await tool('settings', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value, ffmpegPath: $('ffPath').value }) })); } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
 
   async function load() {
     const j = await api('content');
     $('signOut').classList.remove('hidden');
     tool('settings').then(drawTool).catch(() => {});
+    loadTimerNames();
     content = j.content; media = j.media; calErr = j.calendarErrors || {}; saved = JSON.stringify(content);
     $('app').classList.remove('hidden'); draw(); refreshAlerts();
   }
@@ -208,6 +243,7 @@
     if (s.days && s.days.length) parts.push(s.days.map(d => DAYS[d]).join(' '));
     if (s.from || s.to) parts.push((s.from || '…') + '–' + (s.to || '…'));
     if (s.startDate || s.endDate) parts.push((s.startDate || '…') + ' to ' + (s.endDate || '…'));
+    if (s.when) parts.push(s.when === 'service' ? 'during services' : 'outside services');
     return parts.length ? parts.join(' · ') : 'Always';
   }
   function thumb(s) {
@@ -216,6 +252,8 @@
       return s.type === 'image' ? `<div class="thumb" style="background-image:url('${u}')"></div>` : `<div class="thumb"><video src="${u}#t=1" muted preload="metadata"></video></div>`;
     }
     if (s.type === 'text') return `<div class="thumb" style="background:${esc(s.bg || '#14213d')};color:${esc(s.color || '#fff')}">Aa</div>`;
+    if (s.type === 'live') return `<div class="thumb" style="background:#000;color:#ff5a5a">● LIVE</div>`;
+    if (s.type === 'countdown') return `<div class="thumb" style="background:${esc(s.bg || '#0b0d10')};color:${esc(s.color || '#fff')}">0:00</div>`;
     return `<div class="thumb">${esc(TYPE[s.type])}</div>`;
   }
   function field(label, html, wide) { return `<label class="f${wide ? ' wide' : ''}"><span>${label}</span>${html}</label>`; }
@@ -231,6 +269,14 @@
     if (s.type === 'text') h += field('Heading', `<input data-k="heading" value="${v('heading')}">`, true) + field('Text', `<textarea data-k="body">${v('body')}</textarea>`, true) +
       field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#14213d'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`);
     if (s.type === 'calendar') h += field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Coming up">`);
+    if (s.type === 'live') h += field('Fit', `<select data-k="fit"><option value="contain" ${s.fit === 'contain' ? 'selected' : ''}>Show it all (bars)</option><option value="cover" ${s.fit !== 'contain' ? 'selected' : ''}>Fill the screen (crop)</option></select>`) +
+      field('Sound', `<select data-k="sound"><option value="false" ${s.sound ? '' : 'selected'}>Off</option><option value="true" ${s.sound ? 'selected' : ''}>On</option></select>`) +
+      `<div class="f wide muted">The video comes from the source under <b>Live video and countdowns</b> below. A live video slide on its own (e.g. “Only while a service is on”) stays on screen for as long as it’s scheduled. Sound needs the TV’s browser to allow it (see the README); otherwise it plays muted.</div>`;
+    if (s.type === 'countdown') h += field('Counts down to', `<input data-k="source" value="${v('source')}" list="timerNames" placeholder="Empty = the next service (Planning Center)">`) +
+      field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Service starts in">`) + field('At zero, show', `<input data-k="after" value="${v('after')}" placeholder="Starting now">`) +
+      field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#0b0d10'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`) +
+      `<div class="f wide muted">Leave “Counts down to” empty for the next service time from Planning Center, or type a ProPresenter timer’s name (the list shows the timers ProPresenter has now, through the dashboard).</div>`;
+    h += field('Show', `<select data-k="when">${Object.entries(WHEN).map(([k, t]) => `<option value="${k}" ${(s.when || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`);
     h += field(s.type === 'video' ? 'Show for (seconds; blank = the whole video)' : 'Show for (seconds; blank = the default)', `<input type="number" min="3" max="3600" data-k="seconds" value="${s.seconds == null ? '' : s.seconds}">`);
     h += `<div class="f wide"><span>Days (none = every day)</span><div class="chips">${DAYS.map((d, k) => `<button type="button" class="chip${(s.days || []).includes(k) ? ' on' : ''}" data-day="${k}">${d}</button>`).join('')}</div></div>`;
     h += field('From (time of day)', `<input type="time" data-k="from" value="${v('from')}">`) + field('Until', `<input type="time" data-k="to" value="${v('to')}">`);
@@ -261,7 +307,7 @@
     const s = content.slides[+el.dataset.i];
     if (e.target.matches('[data-on]')) { s.enabled = e.target.checked; return draw(); }
     const k = e.target.dataset.k; if (!k) return;
-    s[k] = k === 'seconds' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value;
+    s[k] = k === 'seconds' ? (e.target.value === '' ? null : Number(e.target.value)) : k === 'sound' ? e.target.value === 'true' : e.target.value;
     // Redraw only for choices that change the editor (a picture, colors); typed boxes keep focus moving normally
     if (e.target.tagName === 'SELECT' || e.target.type === 'color') return draw();
     summary(el, s); dirty();
@@ -274,7 +320,9 @@
   $('slides').addEventListener('input', e => { const el = e.target.closest('[data-i]'), k = e.target.dataset.k; if (el && k && e.target.tagName !== 'SELECT' && e.target.type !== 'number') { const s = content.slides[+el.dataset.i]; s[k] = e.target.value; summary(el, s); dirty(); } });
   document.querySelector('.add').addEventListener('click', e => {
     const b = e.target.closest('[data-add]'); if (!b) return;
-    const s = { id: 's' + Date.now().toString(36), type: b.dataset.add, title: '', enabled: true, media: '', url: '', fit: 'cover', seconds: null, heading: '', body: '', bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '' };
+    const t = b.dataset.add;
+    const s = { id: 's' + Date.now().toString(36), type: t, title: '', enabled: true, media: '', url: '', fit: t === 'live' ? 'contain' : 'cover', seconds: null, heading: '', body: '',
+      bg: t === 'countdown' ? '#0b0d10' : '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: t === 'live' ? 'service' : '', sound: false, source: '', after: '' };
     content.slides.push(s); open[s.id] = true; draw();
   });
 
@@ -393,13 +441,77 @@
   $('testFull').onclick = () => sendTest(true);
   $('testClear').onclick = async () => { try { await api('clear-test-alert', { method: 'POST', headers: H, body: '{}' }); $('testMsg').textContent = 'Test ended.'; refreshAlerts(); } catch (e) { $('testMsg').textContent = '✗ ' + e.message; } };
 
+  // ---- live video and countdowns
+  let devs = null, lvPrev = null;
+  function opts(list, cur, none) {
+    const l = [...(list || [])];
+    if (cur && !l.some(x => x.value === cur)) l.unshift({ value: cur, label: cur + ' (not found right now)' });
+    return (none ? `<option value="">${none}</option>` : '') + l.map(x => `<option value="${esc(x.value)}" ${x.value === cur ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
+  }
+  function drawLive() {
+    const L = content.live, B = content.display.box, C = content.display.countdown;
+    document.querySelectorAll('[data-l]').forEach(el => { if (el.tagName !== 'SELECT' || el.dataset.l === 'source' || el.dataset.l === 'quality') el.value = L[el.dataset.l] ?? ''; });
+    $('lvVideo').innerHTML = opts(devs && devs.video, L.video, devs ? '— choose —' : 'Press “Find devices”');
+    $('lvAudio').innerHTML = opts(devs && devs.audio, L.audio, 'No sound');
+    document.querySelectorAll('[data-b]').forEach(el => { el.value = String(B[el.dataset.b]); });
+    document.querySelectorAll('[data-c]').forEach(el => { el.value = C[el.dataset.c] ?? ''; });
+    document.querySelectorAll('.lv-dev').forEach(el => el.classList.toggle('hidden', L.source !== 'device'));
+    document.querySelectorAll('.lv-url').forEach(el => el.classList.toggle('hidden', L.source !== 'url'));
+    document.querySelectorAll('.lv-on').forEach(el => el.classList.toggle('hidden', L.source === 'off'));
+    document.querySelectorAll('.cd-timer').forEach(el => el.classList.toggle('hidden', C.source !== 'timer'));
+    document.querySelectorAll('.cd-svc').forEach(el => el.classList.toggle('hidden', C.source !== 'service'));
+  }
+  const lvSet = (el, obj, k) => { obj[k] = el.type === 'number' ? Number(el.value) : el.value === 'true' ? true : el.value === 'false' ? false : el.value; dirty(); };
+  document.querySelectorAll('[data-l]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { lvSet(el, content.live, el.dataset.l); if (el.tagName === 'SELECT') drawLive(); }));
+  document.querySelectorAll('[data-b]').forEach(el => el.addEventListener('change', () => lvSet(el, content.display.box, el.dataset.b)));
+  document.querySelectorAll('[data-c]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { lvSet(el, content.display.countdown, el.dataset.c); if (el.tagName === 'SELECT') drawLive(); }));
+  $('lvFind').onclick = async () => {
+    $('lvMsg').textContent = 'Looking…';
+    try { devs = await api('live-devices'); $('lvMsg').innerHTML = devs.error ? `<span class="bad">✗ ${esc(devs.error)}</span>` : `Found ${devs.video.length} video and ${devs.audio.length} audio device${devs.audio.length === 1 ? '' : 's'}.`; drawLive(); }
+    catch (er) { $('lvMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
+  };
+  // Preview: plays the real stream (as the screens would), after saving
+  function stopPreview() { if (lvPrev) { lvPrev.destroy && lvPrev.destroy(); lvPrev = null; } $('lvBox').classList.add('hidden'); $('lvBox').innerHTML = ''; $('lvPreview').textContent = 'Preview'; }
+  $('lvPreview').onclick = () => {
+    if (lvPrev) return stopPreview();
+    if (JSON.stringify(content) !== saved) { $('lvMsg').textContent = 'Save first, then preview.'; return; }
+    const box = $('lvBox'); box.classList.remove('hidden'); $('lvPreview').textContent = 'Stop preview';
+    box.innerHTML = '<video playsinline autoplay muted controls style="width:100%;height:100%"></video>';
+    const v = box.querySelector('video'), src = '/signage/live/index.m3u8';
+    let hls = null, dead = false, t = null;
+    const go = () => {
+      if (dead) return;
+      if (window.Hls && Hls.isSupported()) { if (hls) hls.destroy(); hls = new Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 1 }); hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) t = setTimeout(go, 3000); }); hls.loadSource(src); hls.attachMedia(v); }
+      else if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src + '?t=' + Date.now(); v.onerror = () => { t = setTimeout(go, 3000); }; }
+    };
+    lvPrev = { destroy: () => { dead = true; clearTimeout(t); if (hls) hls.destroy(); } };
+    if (window.Hls) go();
+    else { const sc = document.createElement('script'); sc.src = '/signage/vendor/hls.light.min.js'; sc.onload = go; sc.onerror = go; document.head.appendChild(sc); }
+    lvStatus();
+  };
+  async function lvStatus() {
+    if (!lvPrev) return;
+    try {
+      const st = await api('live-status');
+      $('lvMsg').innerHTML = st.error ? `<span class="bad">✗ ${esc(st.error)}</span>` : st.ready ? '<span class="ok">✓ Live</span>' : st.running ? 'Starting (a few seconds)…' : 'Connecting…';
+    } catch { /* signed out */ }
+    setTimeout(lvStatus, 2000);
+  }
+  async function loadTimerNames() {
+    try {
+      const t = await api('timer-names');
+      $('timerNames').innerHTML = t.names.map(n => `<option value="${esc(n)}">`).join('');
+      $('ppMsg').innerHTML = t.connected ? `ProPresenter timers (through the dashboard): ${t.names.map(esc).join(', ') || 'none'}` : `ProPresenter timers aren’t available: ${esc(t.error || 'not connected')}. They come through the production dashboard (its address is under “This signage tool”).`;
+    } catch { /* signed out */ }
+  }
+
   // ---- display
   function drawDisplay() { document.querySelectorAll('[data-d]').forEach(el => { const v = content.display[el.dataset.d]; el.value = typeof v === 'boolean' ? String(v) : v; }); }
   document.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => {
     const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
 
-  function draw() { drawSlides(); drawMedia(); drawCals(); drawAlerts(); drawDisplay(); dirty(); }
+  function draw() { drawSlides(); drawMedia(); drawCals(); drawAlerts(); drawLive(); drawDisplay(); dirty(); }
   load().catch(() => {});
 })();
 </script>

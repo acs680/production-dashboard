@@ -2305,7 +2305,8 @@ const admin = require('./admin')({
 
 // ---------------------------------------------------------------- off-hours signage (a separate tool: signage-tool/)
 // Pages show the tool's player (signageUrl + /signage) in a frame during off-hours (public/app.js). The tool reads the
-// next service times from here for its bottom bar: the same times its player shows, nothing else.
+// next service times (/api/dashboard/plan-times, for its bottom bar) and the ProPresenter timers (/api/dashboard/pp-timers,
+// for its countdowns) from here: read only, and nothing the TVs don't already show.
 const signageUrl = () => String(cfg.signageUrl || '').trim().replace(/\/+$/, '');
 function handleSignage(req, res, url) {
   const p = url.pathname;
@@ -2314,6 +2315,14 @@ function handleSignage(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ ok: !!pco.ok, at: Date.now(), plan: { serviceType: (pco.plan && pco.plan.serviceType) || '', title: (pco.plan && pco.plan.title) || '' },
       planTimes: (pco.planTimes || []).slice(0, 20).map(t => ({ name: t.name || '', type: t.type || '', startsAt: t.startsAt || null, endsAt: t.endsAt || null })) }));
+    return true;
+  }
+  // ProPresenter timers for the tool's countdowns (every timer, not just the ones pages show); read only
+  if (p === '/api/dashboard/pp-timers' && req.method === 'GET') {
+    const cur = latest.pp || {}, list = ppTimersAll.length ? ppTimersAll : cur.allTimers || cur.timers || [];
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ connected: !!cur.connected, error: cur.connected ? '' : cur.error || 'ProPresenter isn’t connected', at: Date.now(),
+      timers: cur.connected ? list.slice(0, 40).map(t => ({ name: t.name || '', type: t.type || 'countdown', seconds: Number(t.seconds) || 0, state: t.state || '' })) : [] }));
     return true;
   }
   // Old addresses from when signage was built in: on to the tool (TVs pointed at /signage keep working)

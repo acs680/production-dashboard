@@ -850,8 +850,9 @@ password. See **[signage-tool/README.md](signage-tool/README.md)** to install it
   page, and set how many hours before a service it gives the screen back (default 12). It also stays off
   while Services Live is running, and when Planning Center can't be reached.
 - **To test a page:** add `?signage=1` to its address (`?signage=0` turns it off).
-- **Service times for the tool:** the tool reads the next service and rehearsal times from
-  `http://<server-IP>:8080/api/dashboard/plan-times` (set the dashboard's address in the tool's content area).
+- **Service times and timers for the tool:** the tool reads the next service and rehearsal times from
+  `http://<server-IP>:8080/api/dashboard/plan-times`, and ProPresenter's timers (for its countdowns) from
+  `/api/dashboard/pp-timers` (set the dashboard's address in the tool's content area). Both are read only.
 - **Old addresses:** `http://<server-IP>:8080/signage` and `/signage/admin` go on to the tool.
 - **Moving from the built-in signage:** your content in the `signage/` folder is kept; the signage tool copies it
   on its first start (see its README).

@@ -21,11 +21,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { createCap } = require('./cap');
+const { createLive, URL_OK } = require('./live');
 
 const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
                     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;          // 2 GB per file
-const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services'];
+const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services', 'live', 'countdown'];
+const CORNERS = ['tl', 'tr', 'bl', 'br'];
+const WHEN = ['', 'service', 'noservice'];   // a slide or the live box: any time, only while a service is on, only when none is
 
 // ---------------------------------------------------------------- iCal (RFC 5545), enough for calendar feeds
 // Wall-clock time in an IANA time zone -> epoch ms (DST-safe, no libraries)
@@ -151,19 +154,28 @@ function one(e, t, len, cal) {
 function createSignage(ctx) {
   // ctx: { dataDir (content.json, media/, pushed-alerts.json), serveFile(res, name), log, fetchWithTimeout,
   //        pco(): { planTimes, plan } (the next service times, from the dashboard),
+  //        ppTimers(): Promise<{ connected, at, timers: [{ name, type, seconds, state }] }> (ProPresenter, via the dashboard),
+  //        ffmpegPath(): the ffmpeg program, for live video,
   //        auth: { hasPassword(), check(pw), signedIn(req), signIn(res), signOut(res), setup(pw) },
   //        info: { standalone, settingsUrl, passwordHelp } for the content area's page }
   const dir = ctx.dataDir, mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
-  const blank = () => ({ display: { defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14 },
-                         calendars: [], slides: [], alerts: blankAlerts() });
+  const blankDisplay = () => ({ defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14, serviceMinutes: 75,
+    box: { when: 'off', corner: 'br', size: 'medium', sound: false },
+    countdown: { source: 'off', timer: '', label: 'Service starts in', within: 60, corner: 'tr' } });
+  const blankLive = () => ({ source: 'off', video: '', audio: '', url: '', quality: '720' });
+  const blank = () => ({ display: blankDisplay(),
+                         calendars: [], slides: [], alerts: blankAlerts(), live: blankLive() });
   const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '' });
   let content = blank();
-  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}) } }; } catch { /* first time */ }
+  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}) }, live: { ...blankLive(), ...(c.live || {}) },
+    display: { ...blankDisplay(), ...(c.display || {}), box: { ...blankDisplay().box, ...((c.display || {}).box || {}) }, countdown: { ...blankDisplay().countdown, ...((c.display || {}).countdown || {}) } } }; } catch { /* first time */ }
   // Emergency alerts (CAP): only fetched while turned on with a source added
   const pushedFile = path.join(dir, 'pushed-alerts.json');
   const cap = createCap({ config: () => content.alerts, fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log, store: {
     load: () => JSON.parse(fs.readFileSync(pushedFile, 'utf8')),
     save: o => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(pushedFile + '.tmp', JSON.stringify(o)); fs.renameSync(pushedFile + '.tmp', pushedFile); } } });
+  // Live video (live.js): ffmpeg only while a screen shows it
+  const live = createLive({ config: () => content.live, ffmpegPath: () => (ctx.ffmpegPath && ctx.ffmpegPath()) || 'ffmpeg', log: ctx.log });
   let events = [], eventsAt = 0, eventsErr = {};
 
   function save(next) {
@@ -180,7 +192,13 @@ function createSignage(ctx) {
     return {
       display: { defaultSeconds: Math.max(3, Math.min(600, Number(d.defaultSeconds) || 10)), transition: d.transition === 'cut' ? 'cut' : 'fade',
                  ticker: d.ticker !== false, tickerPlanTimes: d.tickerPlanTimes !== false, tickerEvents: d.tickerEvents !== false,
-                 eventDays: Math.max(1, Math.min(60, Number(d.eventDays) || 14)) },
+                 eventDays: Math.max(1, Math.min(60, Number(d.eventDays) || 14)), serviceMinutes: Math.max(15, Math.min(360, Number(d.serviceMinutes) || 75)),
+                 box: (b => ({ when: ['off', 'always', 'service', 'noservice'].includes(b.when) ? b.when : 'off', corner: CORNERS.includes(b.corner) ? b.corner : 'br',
+                   size: ['small', 'medium', 'large'].includes(b.size) ? b.size : 'medium', sound: b.sound === true }))(d.box || {}),
+                 countdown: (k => ({ source: ['off', 'service', 'timer'].includes(k.source) ? k.source : 'off', timer: clip(k.timer, 80).trim(), label: clip(k.label, 80),
+                   within: Math.max(1, Math.min(1440, Number(k.within) || 60)), corner: CORNERS.includes(k.corner) ? k.corner : 'tr' }))(d.countdown || {}) },
+      live: (l => ({ source: ['off', 'device', 'url'].includes(l.source) ? l.source : 'off', video: clip(l.video, 300), audio: clip(l.audio, 300),
+        url: URL_OK.test(String(l.url || '').trim()) ? clip(l.url, 2000).trim() : '', quality: ['480', '720', '1080'].includes(String(l.quality)) ? String(l.quality) : '720' }))(c.live || {}),
       calendars: (Array.isArray(c.calendars) ? c.calendars : []).slice(0, 12).map(x => ({ name: clip(x.name, 60), url: clip(x.url, 2000).trim(), color: clip(x.color, 20) }))
         .filter(x => /^(https?|webcal):\/\//i.test(x.url)),
       alerts: cleanAlerts(c.alerts || {}),
@@ -191,7 +209,8 @@ function createSignage(ctx) {
         seconds: s.seconds === '' || s.seconds == null ? null : Math.max(3, Math.min(3600, Number(s.seconds) || 10)),
         heading: clip(s.heading, 200), body: clip(s.body, 2000), bg: clip(s.bg, 30), color: clip(s.color, 30),
         days: (Array.isArray(s.days) ? s.days : []).map(Number).filter(x => x >= 0 && x <= 6),
-        from: hhmm(s.from), to: hhmm(s.to), startDate: ymd(s.startDate), endDate: ymd(s.endDate),
+        from: hhmm(s.from), to: hhmm(s.to), startDate: ymd(s.startDate), endDate: ymd(s.endDate), when: WHEN.includes(s.when) ? s.when : '',
+        sound: s.sound === true, source: clip(s.source, 80).trim(), after: clip(s.after, 120),
       })),
     };
   }
@@ -224,6 +243,7 @@ function createSignage(ctx) {
   // Is a slide scheduled to show at this moment (this computer's local time)?
   function onNow(s, now = new Date()) {
     if (!s.enabled) return false;
+    if (s.when && (s.when === 'service') !== serviceOn(now.getTime())) return false;
     const p2 = n => String(n).padStart(2, '0'), today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, hm = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
     if (s.startDate && today < s.startDate) return false;
     if (s.endDate && today > s.endDate) return false;
@@ -233,6 +253,16 @@ function createSignage(ctx) {
     if (s.to) return hm < s.to;
     return true;
   }
+
+  // Is a service on right now (from the plan times; one without an end time lasts display.serviceMinutes)?
+  function services() {
+    const len = (content.display.serviceMinutes || 75) * 60e3;
+    return ((ctx.pco() || {}).planTimes || []).filter(t => t.type === 'service').map(t => ({ start: Date.parse(t.startsAt), end: t.endsAt ? Date.parse(t.endsAt) : Date.parse(t.startsAt) + len }))
+      .filter(t => Number.isFinite(t.start) && Number.isFinite(t.end));
+  }
+  const serviceOn = (now = Date.now()) => services().some(t => now >= t.start && now < t.end);
+  // The next time "service on" changes (so screens switch right on time instead of at their next minute check)
+  const nextChange = (now = Date.now()) => services().flatMap(t => [t.start, t.end]).filter(x => x > now && x - now < 6 * 3600e3).sort((a, b) => a - b)[0] || null;
 
   // Calendar feeds: read every 15 minutes, only when there are any
   async function refreshEvents(force) {
@@ -307,12 +337,18 @@ function createSignage(ctx) {
     if (p === '/api/signage/now') {
       await refreshEvents(false).catch(() => {});
       const now = Date.now(), d = content.display;
-      return json(res, 200, { display: d, now, planTimes: planTimes(),
+      const on = serviceOn(now), b = d.box || {};
+      return json(res, 200, { display: d, now, planTimes: planTimes(), serviceOn: on, nextChange: nextChange(now),
+        live: { enabled: live.enabled(), box: live.enabled() && (b.when === 'always' || (b.when === 'service' && on) || (b.when === 'noservice' && !on)) },
         slides: content.slides.filter(s => onNow(s)).map(({ url, ...s }) => ({ ...s, url: s.type === 'web' ? url : '' })),
         events: events.filter(e => e.end >= now && e.start <= now + d.eventDays * 86400e3).slice(0, 60) }), true;
     }
     // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
     if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens() }), true;
+    // Live video (HLS) and the ProPresenter timers (from the dashboard), for screens
+    if (p.startsWith('/signage/live/')) return live.handle(req, res, p), true;
+    if (p === '/signage/vendor/hls.light.min.js') return ctx.serveFile(res, 'vendor/hls.light.min.js'), true;
+    if (p === '/api/signage/timers') return json(res, 200, await ctx.ppTimers()), true;
     // Alerts pushed by an alerting platform: the secret is the last part of the address (or an X-Webhook-Token /
     // Authorization: Bearer header on /api/signage/cap-webhook). A wrong secret looks like any unknown address.
     if (p === '/api/signage/cap-webhook' || p.startsWith('/api/signage/cap-webhook/')) {
@@ -352,6 +388,9 @@ function createSignage(ctx) {
     const route = p.slice('/api/signage/admin/'.length);
     try {
       if (route === 'content' && req.method === 'GET') return json(res, 200, { content, media: mediaList(), calendarErrors: eventsErr }), true;
+      if (route === 'live-status' && req.method === 'GET') return json(res, 200, live.status()), true;
+      if (route === 'live-devices' && req.method === 'GET') return json(res, 200, await live.devices()), true;
+      if (route === 'timer-names' && req.method === 'GET') { const t = await ctx.ppTimers(); return json(res, 200, { connected: t.connected, error: t.error || '', names: t.timers.map(x => x.name) }), true; }
       if (route === 'alerts' && req.method === 'GET') return json(res, 200, { status: cap.status(), active: cap.forScreens() }), true;
       if (route === 'test-alert-source' && req.method === 'POST') {
         const src = cleanAlerts({ sources: [(await readBody(req, 8000)).source || {}] }).sources[0];
@@ -411,7 +450,7 @@ function createSignage(ctx) {
       return json(res, 404, { error: 'Not found' }), true;
     } catch (e) { return json(res, 400, { error: e.message }), true; }
   }
-  return { handle, _test: { parseIcs, eventsBetween, onNow, clean } };
+  return { handle, stop: () => live.stop('the tool is closing'), _test: { parseIcs, eventsBetween, onNow, clean } };
 }
 
 

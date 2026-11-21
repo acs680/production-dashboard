@@ -2,7 +2,8 @@
 
 Digital signage and emergency alerts for information screens: pictures, videos, announcements, web pages,
 upcoming calendar events, a clock with the next service and rehearsal times, and emergency alerts (National
-Weather Service, any CAP feed, or alerting platforms that push webhooks, such as Emergent).
+Weather Service, any CAP feed, or alerting platforms that push webhooks, such as Emergent), plus live video (an
+SDI feed through a USB capture box) and countdowns to the service or to ProPresenter timers.
 
 It's its own program, separate from the production dashboard. It can run on the dashboard's computer or another
 one. The dashboard (optional) shows its player on its pages during off-hours and gives it the next service times.
@@ -11,6 +12,8 @@ one. The dashboard (optional) shows its player on its pages during off-hours and
 signage TVs ───────────────► signage tool  :8090/signage          (always signage)
 dashboard TVs ─ off-hours ─► signage tool  :8090/signage          (in a frame over the dashboard page)
 signage tool ── every minute ─► production dashboard /api/dashboard/plan-times   (next service times)
+signage tool ── for countdowns ─► production dashboard /api/dashboard/pp-timers  (ProPresenter timers)
+SDI ─► USB capture box ─► signage tool (ffmpeg) ─► TVs        (live video, only while shown)
 alert feeds / webhooks ────► signage tool
 ```
 
@@ -40,9 +43,10 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
 
 ## 2. Content and scheduling
 `http://<this computer's IP>:8090/signage/admin`
-  - **Slides:** picture, video, announcement (heading + text, colors), web page, calendar list, or
-    "clock + next services". Each slide can have its own length, days of the week, a time window
-    (e.g. 07:00–21:00) and first/last dates. Videos play to the end unless a length is set.
+  - **Slides:** picture, video, announcement (heading + text, colors), web page, calendar list,
+    "clock + next services", **live video** or **countdown** (see section 4). Each slide can have its own length,
+    days of the week, a time window (e.g. 07:00–21:00), first/last dates, and **Show: only while a service is on /
+    only when no service is on** (from the plan times). Videos play to the end unless a length is set.
   - **Pictures and videos:** drag files in (PNG, JPG, GIF, WebP, MP4, WebM; up to 2 GB each). They are kept
     in the tool's `data/` folder (not in git).
   - **Calendars:** paste an iCal (.ics) address and press Test.
@@ -50,7 +54,8 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
       (or the public address for a public calendar).
     - Planning Center Calendar: *Feeds* / subscribe → copy the iCal link.
     The addresses stay on the server; TVs only get the event names and times. Feeds are read every 15 minutes.
-  - **Display:** default slide length, fade or cut, and what the bottom bar shows.
+  - **Display:** default slide length, fade or cut, what the bottom bar shows, and how long a service without an
+    end time in Planning Center lasts (for "while a service is on"; default 75 minutes).
 
 ## 3. Screens
 - **A dedicated signage TV:** open `http://<this computer's IP>:8090/signage` (always signage).
@@ -60,7 +65,40 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
 - If the dashboard pages are opened over https, give the tool an https address too (browsers won't show an http
   page inside an https one).
 
-## 4. Emergency alerts
+## 4. Live video and countdowns (e.g. a lobby TV)
+A lobby screen can rotate announcements with a countdown before the service, then switch to the service video by
+itself when it starts. Content area → **Live video and countdowns**.
+
+**Live video** comes into this computer and goes to every screen as one shared stream (a few seconds behind).
+It only runs while a screen shows it.
+1. **Install ffmpeg** (free): Windows `winget install ffmpeg`; Mac: Homebrew from https://brew.sh, then
+   `brew install ffmpeg`. If it isn't found, put its location (e.g. `C:\ffmpeg\bin\ffmpeg.exe`) under
+   *This signage tool* → *ffmpeg program*.
+2. **The feed:**
+   - *Capture device on this computer*: connect the SDI (or HDMI) to a USB capture box (Blackmagic, Magewell,
+     AJA, Elgato and similar UVC devices), press **Find devices**, and choose its video and audio devices.
+     Interlaced SDI (1080i) is de-interlaced.
+   - *Stream from an encoder*: an `rtsp://`, `srt://`, `rtmp://`, `udp://` or `https://….m3u8` address.
+3. **Quality:** 480p, 720p (default, about 3 Mbit/s) or 1080p (about 5.5 Mbit/s): one stream, shared by all screens.
+4. **Save**, then **Preview**: you should see the feed within about 10 seconds. The message says why if not
+   (e.g. the device is busy in another program, or ffmpeg isn't found).
+5. **Where it shows:**
+   - a **Live video** slide: the whole screen. Give it *Show: only while a service is on* (the default) and slides
+     with *only when no service is on*, and the screen switches at the service time by itself. On its own, it
+     stays on screen for as long as it's scheduled.
+   - the **box in a corner** over the slides: never / always / only during or outside services; corner and size.
+6. **Sound:** off by default. Browsers only play sound by themselves when allowed: in Chrome or Edge in kiosk
+   mode, start the browser with `--autoplay-policy=no-user-gesture-required`. Without that it plays muted.
+   An emergency alert that fills the screen mutes it.
+
+**Countdowns**, to the next service time (Planning Center) or to a **ProPresenter timer** (e.g. the
+"Service Countdown" timer the media team runs; the tool reads ProPresenter's timers through the production
+dashboard, so set its address under *This signage tool*):
+- a **Countdown** slide: the whole screen, with a heading and what to show at zero ("Starting now");
+- a **countdown in a corner** over the slides: only while it's counting down, and for the next service only
+  within the minutes set (default 60).
+
+## 5. Emergency alerts
 In the content area, *Emergency alerts* → On, then add sources:
 
 - *National Weather Service* (free, no key): a state (`TN`), county/zone codes (`TNC001`, `TNZ062`, from
@@ -118,13 +156,16 @@ In the content area, *Emergency alerts* → On, then add sources:
 - Screens check every 15 seconds. Alerts appear on `/signage` and on dashboard pages while they're showing
   signage (not over the production dashboard during a service). The feed addresses and webhook secrets stay on the server.
 
-## 5. Light on the computer
+## 6. Light on the computer
 The TVs ask for the slide list once a minute and alerts every 15 seconds; pictures and videos are plain files.
-Nothing is fetched when no calendars or alert feeds are added. `GET /health` answers `{"ok":true}` for monitoring.
+Nothing is fetched when no calendars or alert feeds are added. ffmpeg (live video) runs only while a screen shows
+the live video, and ProPresenter timers are only read while a screen shows a countdown to one. `GET /health` answers `{"ok":true}` for monitoring.
 
 ## Testing
 ```bash
 node test/run.js
 ```
 Runs the tool on a spare port against temporary data and checks sign-in, content, the player's data, the dashboard
-service times, and the alert webhooks (CAP, Emergent, the platform's own JSON, all clears, drills, restarts).
+service times and ProPresenter timers, service-aware scheduling, the live video stream (with ffmpeg's test pattern
+in place of a capture box, if ffmpeg is installed), and the alert webhooks (CAP, Emergent, the platform's own
+JSON, all clears, drills, restarts).

@@ -9,14 +9,16 @@ const http = require('http'), fs = require('fs'), os = require('os'), path = req
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'signage-test-'));
 let failed = 0, passed = 0, child = null, cookie = '';
+const HAVE_FFMPEG = (() => { try { require('child_process').execFileSync('ffmpeg', ['-hide_banner', '-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ok = (c, m) => { if (c) passed++; else { failed++; console.log('FAIL ' + m); } };
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // A stand-in dashboard: /api/dashboard/plan-times
-const soon = new Date(Date.now() + 26 * 3600e3).toISOString();
+let svc = { name: 'Sunday 9:00', type: 'service', startsAt: new Date(Date.now() + 26 * 3600e3).toISOString(), endsAt: null };
 const dash = http.createServer((req, res) => {
-  if (req.url === '/api/dashboard/plan-times') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: true, plan: { serviceType: 'Sunday', title: 'Week 3' }, planTimes: [{ name: 'Sunday 9:00', type: 'service', startsAt: soon, endsAt: null }] })); }
+  if (req.url === '/api/dashboard/plan-times') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: true, plan: { serviceType: 'Sunday', title: 'Week 3' }, planTimes: [svc] })); }
+  if (req.url === '/api/dashboard/pp-timers') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ connected: true, timers: [{ name: 'Service Countdown', type: 'countdown', seconds: 290, state: 'running' }] })); }
   res.writeHead(404); res.end();
 });
 
@@ -26,7 +28,7 @@ async function main() {
   const dashUrl = 'http://127.0.0.1:' + dash.address().port;
   fs.writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port, dataDir: path.join(tmp, 'data') }));
   const start = () => {
-    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json'), '--no-import'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json'), '--no-import'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SIGNAGE_LIVE_TEST_INPUT: 'lavfi', SIGNAGE_LIVE_IDLE_MS: '6000' } });
     child.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d)); child.stderr.on('data', d => process.stderr.write(d));
   };
   const base = 'http://127.0.0.1:' + port;
@@ -117,6 +119,37 @@ async function main() {
   // test alerts from the content area
   await call('/api/signage/admin/send-test-alert', { method: 'POST', headers: A, body: '{"takeover":true}' }); s = await scr(); ok(s.length === 1 && s[0].test && s[0].takeover, 'test alert');
   await call('/api/signage/admin/clear-test-alert', { method: 'POST', headers: A, body: '{}' }); ok((await scr()).length === 0, 'test alert ended');
+  // ---- countdowns: ProPresenter timers through the dashboard
+  r = await call('/api/signage/timers'); ok(r.j.connected && r.j.timers[0].name === 'Service Countdown' && r.j.timers[0].seconds === 290, 'timers from the dashboard');
+  r = await call('/api/signage/admin/timer-names'); ok(r.j.names.includes('Service Countdown'), 'timer names for the content area');
+
+  // ---- service-aware slides and the live box
+  const c2 = (await call('/api/signage/admin/content')).j.content;
+  c2.slides = [{ type: 'text', heading: 'Welcome', when: 'noservice' }, { type: 'countdown', source: 'Service Countdown', when: 'noservice' }, { type: 'live', when: 'service', sound: true }];
+  c2.display.box = { when: 'noservice', corner: 'br', size: 'medium' }; c2.display.countdown = { source: 'service', within: 30 };
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c2) }); ok(r.code === 200 && r.j.content.slides[2].sound === true && r.j.content.display.countdown.within === 30, 'live/countdown content saved');
+  r = await call('/api/signage/now'); ok(!r.j.serviceOn && r.j.slides.map(x => x.type).join() === 'text,countdown' && !r.j.live.enabled && !r.j.live.box, 'no service: slides outside services; live off');
+  svc = { ...svc, startsAt: new Date(Date.now() - 10 * 60e3).toISOString() };   // a service started 10 minutes ago
+  await call('/api/tool/settings', { method: 'POST', headers: A, body: JSON.stringify({ dashboardUrl: dashUrl }) });   // (re-reads the times now)
+  r = await call('/api/signage/now'); ok(r.j.serviceOn && r.j.slides.map(x => x.type).join() === 'live' && r.j.nextChange > Date.now(), 'service on: only the live slide, and when it ends');
+  ok((await call('/signage/live/index.m3u8')).code === 404, 'live video off: nothing');
+  ok((await call('/api/tool/settings', { method: 'POST', headers: A, body: JSON.stringify({ dashboardUrl: dashUrl, ffmpegPath: 'C:\\Windows\\notepad.exe' }) })).code === 400, 'ffmpeg location must be ffmpeg');
+  ok((await call('/signage/vendor/hls.light.min.js')).t.includes('Hls'), 'player library served');
+  c2.live = { source: 'url', url: 'file:///etc/passwd' };
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c2) }); ok(r.j.content.live.url === '', 'local files refused as a stream');
+  if (HAVE_FFMPEG) {
+    c2.live = { source: 'device', video: 'test', quality: '480' };
+    await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c2) });
+    r = await call('/api/signage/now'); ok(r.j.live.enabled, 'live video on');
+    let pl = null; for (let i = 0; i < 40 && !(pl && pl.code === 200); i++) { pl = await call('/signage/live/index.m3u8'); if (pl.code !== 200) await wait(500); }
+    ok(pl.code === 200 && /#EXTM3U/.test(pl.t), 'live playlist ready');
+    const seg = (pl.t.match(/seg_\d+\.ts/g) || [])[0], sr = seg && await fetch(base + '/signage/live/' + seg);
+    ok(sr && sr.status === 200 && (await sr.arrayBuffer()).byteLength > 1000, 'live segment served');
+    ok((await call('/signage/live/..%2Fconfig.json')).code === 404, 'only stream files');
+    r = await call('/api/signage/admin/live-status'); ok(r.j.running && r.j.ready, 'live status');
+    await wait(13000); r = await call('/api/signage/admin/live-status'); ok(!r.j.running, 'ffmpeg stops when no screen watches');
+  } else console.log('(ffmpeg not installed: live video stream not tested)');
+
   // re-saving keeps the secrets
   const cur = (await call('/api/signage/admin/content')).j.content;
   r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(cur) }); ok(r.j.content.alerts.sources[0].token === tokE3, 'secret kept on save');

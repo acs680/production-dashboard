@@ -69,12 +69,31 @@
     -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
   #alert.long .ins { font-size: 2.7rem; } #alert.long .desc { font-size: 2.1rem; } #alert.long .ab h2 { font-size: 2.5rem; }
   #alert .af { padding: 1.2rem 5rem 1.6rem; font-size: 2rem; color: #95a0ae; border-left: 1.2rem solid var(--sev); }
+  /* Live video (slide or a box in a corner) and countdowns */
+  .livew { position: relative; width: 100%; height: 100%; background: #000; }
+  .livew video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .layer:not(.contain) .livew video { object-fit: cover; }
+  .lmsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa4b2; font-size: 2.2rem; text-align: center; padding: 2rem; }
+  #lbox { position: absolute; z-index: 3; background: #000; border-radius: 0.8rem; overflow: hidden; box-shadow: 0 0.6rem 2.4rem rgba(0,0,0,0.6); aspect-ratio: 16 / 9; }
+  #lbox .lmsg { font-size: 1.4rem; }
+  #lbox.small { width: 24%; } #lbox.medium { width: 34%; } #lbox.large { width: 46%; }
+  .tl { top: calc(var(--top, 0px) + 2rem); left: 2rem; } .tr { top: calc(var(--top, 0px) + 2rem); right: 2rem; }
+  .bl { bottom: calc(var(--bar, 0px) + 2rem); left: 2rem; } .br { bottom: calc(var(--bar, 0px) + 2rem); right: 2rem; }
+  .cd { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2rem; text-align: center; padding: 4rem; }
+  .cd .cdl { font-size: 4.4rem; font-weight: 700; opacity: 0.9; }
+  .cd .cdt { font-size: 19rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -0.02em; }
+  .cd .cdt.word { font-size: 9rem; letter-spacing: 0; }
+  #ccd { position: absolute; z-index: 4; background: rgba(13, 16, 20, 0.88); border: 1px solid #2a313c; border-radius: 0.8rem; padding: 1rem 1.8rem; text-align: center; }
+  #ccd .cdl { font-size: 1.7rem; color: var(--muted); font-weight: 700; }
+  #ccd .cdt { font-size: 4.4rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
   .hidden { display: none !important; }
   #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 2.4rem; }
 </style>
 </head>
 <body>
 <div id="stage"><div class="layer" id="L0"></div><div class="layer" id="L1"></div></div>
+<div id="lbox" class="hidden"></div>
+<div id="ccd" class="hidden"><div class="cdl"></div><div class="cdt"></div></div>
 <div id="bar"><span id="barClock"></span><span id="barNext"></span></div>
 <div id="abanner" class="hidden"></div>
 <div id="alert" class="hidden"></div>
@@ -92,13 +111,108 @@
     var diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400e3);
     return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   }
-  var data = null, list = [], idx = -1, front = 0, timer = null, video = null;
+  var data = null, list = [], idx = -1, front = 0, timer = null, video = null, skew = 0, ncTimer = null, current = null;
+  var lives = [null, null], boxLive = null, timers = { list: [], got: 0 };
+
+  // ---- Live video (HLS from this tool: /signage/live/index.m3u8). Safari/iOS/many TVs play it natively; others use
+  // hls.js (loaded only when needed). It reconnects by itself, and is muted while an emergency alert fills the screen.
+  var LIVE = '/signage/live/index.m3u8', hlsWait = null;
+  function withHls(cb) {
+    if (window.Hls) return cb();
+    if (hlsWait) return hlsWait.push(cb);
+    hlsWait = [cb];
+    var sc = document.createElement('script'); sc.src = '/signage/vendor/hls.light.min.js';
+    sc.onload = function () { var l = hlsWait; hlsWait = null; l.forEach(function (f) { f(); }); };
+    sc.onerror = function () { var l = hlsWait; hlsWait = null; l.forEach(function (f) { f(); }); };
+    document.head.appendChild(sc);
+  }
+  function alertUp() { return $('alert').className.indexOf('hidden') < 0; }
+  function Live(box, sound) {
+    box.innerHTML = '<video playsinline autoplay muted></video><div class="lmsg">Connecting to the live video…</div>';
+    var v = box.querySelector('video'), m = box.querySelector('.lmsg'), dead = false, hls = null, retry = null, lastT = -1, still = 0;
+    var native = !!v.canPlayType('application/vnd.apple.mpegurl');   // Safari, iOS, many TVs
+    function say(t) { m.textContent = t; m.style.display = t ? '' : 'none'; }
+    function play() {
+      v.muted = !sound || alertUp();
+      var p = v.play(); if (p && p.catch) p.catch(function () { v.muted = true; var q = v.play(); if (q && q.catch) q.catch(function () {}); });   // sound needs the browser to allow it
+    }
+    v.addEventListener('playing', function () { say(''); });
+    function again() { if (dead) return; clearTimeout(retry); say('Connecting to the live video…'); retry = setTimeout(go, 3000); }
+    function go() {
+      if (dead) return;
+      if (hls) { hls.destroy(); hls = null; }
+      if (window.Hls && window.Hls.isSupported()) {
+        hls = new window.Hls({ liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 6, manifestLoadingMaxRetry: 1, backBufferLength: 20 });
+        hls.on(window.Hls.Events.ERROR, function (e, d) { if (d && d.fatal) again(); });
+        hls.on(window.Hls.Events.MANIFEST_PARSED, play);
+        hls.loadSource(LIVE); hls.attachMedia(v);
+      } else if (native) { v.onerror = again; v.onloadedmetadata = play; v.src = LIVE + '?t=' + Date.now(); }
+      else say('This screen can’t play the live video');
+    }
+    var stall = setInterval(function () {   // stuck for 15 s: reconnect
+      if (dead || v.paused && !v.currentTime) return;
+      if (v.currentTime === lastT) { if (++still >= 3) { still = 0; again(); } } else { still = 0; lastT = v.currentTime; }
+    }, 5000);
+    withHls(go);   // hls.js where the browser supports it (recommended), the browser's own HLS otherwise
+    return { mute: function (on) { v.muted = on || !sound; },
+      destroy: function () { dead = true; clearTimeout(retry); clearInterval(stall); if (hls) hls.destroy(); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} box.innerHTML = ''; } };
+  }
+  function muteLives() { var on = alertUp(); lives.forEach(function (l) { if (l) l.mute(on); }); if (boxLive) boxLive.mute(on); }
+  // The box in a corner: when the settings say, and not while a live video slide fills the screen
+  function applyBox() {
+    var b = (data && data.display && data.display.box) || {}, want = !!(data && data.live && data.live.box) && !(current && current.type === 'live'), el = $('lbox');
+    if (want && !boxLive) { el.className = (b.size || 'medium') + ' ' + (b.corner || 'br'); boxLive = Live(el, !!b.sound); }
+    else if (!want && boxLive) { boxLive.destroy(); boxLive = null; el.className = 'hidden'; }
+    else if (want) el.className = (b.size || 'medium') + ' ' + (b.corner || 'br');
+  }
+
+  // ---- Countdowns: to the next service (Planning Center plan times) or to a ProPresenter timer (via the dashboard)
+  function fmt(secs) { secs = Math.max(0, Math.round(secs)); var h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), x = secs % 60; return h ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x); }
+  function remaining(src) {   // { secs, running } or null
+    if (!src || src === 'service') {
+      var n = Date.now() + skew, t = ((data && data.planTimes) || []).filter(function (p) { return p.type === 'service' && p.start > n; })[0];
+      return t ? { secs: (t.start - n) / 1000, running: true } : null;
+    }
+    var name = src.toLowerCase(), tm = timers.list.filter(function (x) { return x.name.toLowerCase() === name; })[0];
+    if (!tm) return null;
+    var run = tm.state === 'running' || tm.state === 'overrunning', s = tm.seconds;
+    if (run) s += (tm.type === 'elapsed' ? 1 : -1) * (Date.now() - timers.got) / 1000;
+    return { secs: tm.type === 'elapsed' ? -1 : s, running: run };
+  }
+  function needTimers() {
+    var k = data && data.display && data.display.countdown;
+    return (k && k.source === 'timer' && k.timer) || list.some(function (s) { return s.type === 'countdown' && s.source; });
+  }
+  function loadTimers() {
+    if (!data || !needTimers()) return;
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/timers');
+    x.onload = function () { try { var j = JSON.parse(x.responseText); timers = { list: j.timers || [], got: Date.now() }; } catch (e) {} };
+    x.send();
+  }
+  function countdowns() {
+    var els = document.querySelectorAll('[data-cd]'), i;
+    for (i = 0; i < els.length; i++) {
+      var r = remaining(els[i].getAttribute('data-cd')), done = !r || r.secs <= 0;
+      var txt = done ? (els[i].getAttribute('data-after') || (r ? 'Starting now' : '')) : fmt(r.secs);
+      if (els[i].textContent !== txt) { els[i].textContent = txt; els[i].className = 'cdt' + (done ? ' word' : ''); }
+    }
+    // in the corner: only while it's actually counting down (and within the minutes set, for the next service)
+    var k = (data && data.display && data.display.countdown) || {}, c = $('ccd'), show = false;
+    if (k.source && k.source !== 'off' && !(current && current.type === 'countdown')) {
+      var rr = remaining(k.source === 'timer' ? k.timer : 'service');
+      show = !!rr && rr.running && rr.secs > 0 && (k.source === 'timer' || rr.secs <= (k.within || 60) * 60);
+      if (show) { c.firstChild.textContent = k.label || ''; c.lastChild.textContent = fmt(rr.secs); }
+    }
+    c.className = show ? (k.corner || 'tr') : 'hidden';
+  }
 
   function load() {
     var x = new XMLHttpRequest();
     x.open('GET', '/api/signage/now');
     x.onload = function () {
       try { data = JSON.parse(x.responseText); } catch (e) { return; }
+      skew = (data.now || Date.now()) - Date.now();
       $('msg').style.display = 'none';
       document.body.className = data.display && data.display.transition === 'cut' ? 'cut' : '';
       var shown = !!(data.display && data.display.ticker);
@@ -106,8 +220,11 @@
       document.documentElement.style.setProperty('--bar', shown ? '5.2rem' : '0px');
       // the slides scheduled for now; with none, the built-in "coming up" slide (never a blank screen)
       list = (data.slides || []).length ? data.slides : [{ id: '_services', type: 'services' }];
-      if (idx < 0) next();
-      bar();
+      // the slide on screen isn't scheduled any more (e.g. a service just started): move on now
+      if (idx < 0 || (current && !list.some(function (s) { return s.id === current.id; }))) { idx = -1; next(); }
+      applyBox(); bar(); loadTimers();
+      clearTimeout(ncTimer);
+      if (data.nextChange) ncTimer = setTimeout(load, Math.max(1000, data.nextChange - data.now + 1500));
     };
     x.onerror = function () { $('msg').textContent = 'Can’t reach the dashboard'; };
     x.send();
@@ -117,6 +234,9 @@
     var d = data || {};
     if (s.type === 'image') return '<img src="/signage/media/' + encodeURIComponent(s.media) + '" alt="">';
     if (s.type === 'video') return '<video src="/signage/media/' + encodeURIComponent(s.media) + '" muted playsinline autoplay preload="auto"></video>';
+    if (s.type === 'live') return '<div class="livew" data-live></div>';
+    if (s.type === 'countdown') return '<div class="cd" style="background:' + esc(s.bg || '#0b0d10') + ';color:' + esc(s.color || '#ffffff') + '"><div class="cdl">' +
+      esc(s.heading || (s.source ? s.source : 'Service starts in')) + '</div><div class="cdt" data-cd="' + esc(s.source || 'service') + '" data-after="' + esc(s.after || '') + '"></div></div>';
     if (s.type === 'web') return '<iframe src="' + esc(s.url) + '" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>';
     if (s.type === 'text') return '<div class="text" style="background:' + esc(s.bg || '#14213d') + ';color:' + esc(s.color || '#ffffff') + '">' +
       (s.heading ? '<h1>' + esc(s.heading) + '</h1>' : '') + (s.body ? '<p>' + esc(s.body) + '</p>' : '') + '</div>';
@@ -145,11 +265,22 @@
     if (!list.length) return;
     idx = (idx + 1) % list.length;
     var s = list[idx], back = 1 - front, el = $('L' + back);
+    var secs0 = (s.seconds || (data && data.display && data.display.defaultSeconds) || 10) * 1000;
+    if (current && current.id === s.id && s.type === 'live' && lives[front]) { current = s; timer = setTimeout(next, secs0); return; }   // the same live video again: keep it playing
+    if (lives[back]) { lives[back].destroy(); lives[back] = null; }
+    current = s;
     el.className = 'layer' + (s.fit === 'contain' ? ' contain' : '');
     el.innerHTML = render(s);
     tick();
     var secs = (s.seconds || (data && data.display && data.display.defaultSeconds) || 10) * 1000;
-    var show = function () { el.className += ' on'; $('L' + front).className = $('L' + front).className.replace(' on', ''); front = back; };
+    var show = function () {
+      el.className += ' on'; $('L' + front).className = $('L' + front).className.replace(' on', '');
+      var old = front; front = back;
+      if (lives[old]) setTimeout(function () { if (front !== old && lives[old]) { lives[old].destroy(); lives[old] = null; } }, 1200);   // after the fade
+      applyBox(); countdowns();
+    };
+    var lw = el.querySelector('[data-live]');
+    if (lw) { lives[back] = Live(lw, !!s.sound); show(); timer = setTimeout(next, secs); return; }
     var img = el.querySelector('img'), v = el.querySelector('video');
     if (img) {
       img.onload = function () { show(); timer = setTimeout(next, secs); };
@@ -230,6 +361,7 @@
       }
       document.documentElement.style.setProperty('--top', '5.6rem');
     } else { B.className = 'hidden'; B.innerHTML = ''; document.documentElement.style.setProperty('--top', '0px'); }
+    muteLives();
   }
   // several at once: take turns
   setInterval(function () {
@@ -242,7 +374,8 @@
   loadAlerts();
   setInterval(loadAlerts, 15e3);
   setInterval(load, 60e3);
-  setInterval(function () { tick(); bar(); }, 1000);
+  setInterval(function () { tick(); bar(); countdowns(); }, 1000);
+  setInterval(loadTimers, 5000);
 })();
 </script>
 </body>

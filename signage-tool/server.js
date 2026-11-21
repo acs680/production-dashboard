@@ -28,7 +28,7 @@ const arg = name => { const a = ARGS.find(x => x.startsWith(`--${name}=`)); retu
 const cfgPath = path.resolve(ROOT, arg('config') || 'config.json');
 const COOKIE = 'signage_session';          // not the dashboard's cookie name: on one computer both share cookies
 const SESSION_HOURS = 12;
-const DEFAULTS = { port: 8090, dashboardUrl: '', dataDir: 'data' };
+const DEFAULTS = { port: 8090, dashboardUrl: '', dataDir: 'data', ffmpegPath: '' };
 
 if (typeof fetch !== 'function') { console.error('The signage tool needs Node.js 18 or newer (https://nodejs.org).'); process.exit(1); }
 
@@ -116,19 +116,36 @@ async function pollDashboard() {
 setInterval(() => { if (pcoState.ok !== false && Date.now() - pcoState.at < 59e3) return; pollDashboard().catch(() => {}); }, 15e3);
 pollDashboard().catch(() => {});
 
+// ProPresenter timers, also from the dashboard (it already reads ProPresenter). Only asked for while a screen shows a
+// countdown to a timer; one answer serves every screen for a second.
+let ppCache = { at: 0, value: null, pending: null };
+function ppTimers() {
+  const u = cleanUrl(cfg.dashboardUrl);
+  if (!u) return Promise.resolve({ connected: false, error: 'no dashboard address set', at: Date.now(), timers: [] });
+  if (ppCache.value && Date.now() - ppCache.at < 1000) return Promise.resolve(ppCache.value);
+  if (ppCache.pending) return ppCache.pending;
+  ppCache.pending = fetchWithTimeout(u + '/api/dashboard/pp-timers', { headers: { Accept: 'application/json' } }, 3000)
+    .then(async r => { if (!r.ok) throw new Error(r.status === 404 ? 'the dashboard is too old for ProPresenter timers' : 'HTTP ' + r.status); return r.json(); })
+    .then(j => ({ connected: !!j.connected, error: j.error || '', at: Date.now(), timers: (Array.isArray(j.timers) ? j.timers : []).map(t => ({ name: String(t.name || ''), type: t.type || 'countdown', seconds: Number(t.seconds) || 0, state: t.state || '' })) }))
+    .catch(e => ({ connected: false, error: e.message, at: Date.now(), timers: [] }))
+    .then(v => { ppCache = { at: Date.now(), value: v, pending: null }; return v; });
+  return ppCache.pending;
+}
+
 // ---------------------------------------------------------------- HTTP
-const MIME = { '.html': 'text/html; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 function serveFile(res, name) {
-  fs.readFile(path.join(ROOT, 'public', path.basename(name)), (err, buf) => {
+  const rel = /^vendor\/[\w.-]+\.js$/.test(name) ? name : path.basename(name);   // the pages, and the vendored player library
+  fs.readFile(path.join(ROOT, 'public', rel), (err, buf) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    const head = { 'Content-Type': MIME[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
+    const head = { 'Content-Type': MIME[path.extname(name)] || 'application/octet-stream', 'Cache-Control': rel.startsWith('vendor/') ? 'max-age=86400' : 'no-cache', 'X-Content-Type-Options': 'nosniff' };
     if (name === 'signage-admin.html') head['X-Frame-Options'] = 'SAMEORIGIN';   // the player may be framed (by the dashboard); the content area not
     res.writeHead(200, head); res.end(buf);
   });
 }
 const signage = createSignage({
   dataDir: DATA, serveFile, fetchWithTimeout, log: m => console.log(m), auth,
-  pco: () => pco,
+  pco: () => pco, ppTimers, ffmpegPath: () => String(cfg.ffmpegPath || '').trim() || 'ffmpeg',
   info: { standalone: true, get settingsUrl() { return cleanUrl(cfg.dashboardUrl) ? cleanUrl(cfg.dashboardUrl) + '/settings' : ''; },
           passwordHelp: 'The signage tool’s own password (not the dashboard’s).' },
 });
@@ -142,12 +159,13 @@ const body = (req, max = 8000) => new Promise((resolve, reject) => {
 async function handleTool(req, res, p) {
   if (!auth.signedIn(req)) return json(res, 401, { error: 'Please sign in' });
   if (req.method !== 'GET' && req.headers['x-dashboard-admin'] !== '1') return json(res, 403, { error: 'Missing header' });
-  if (p === '/api/tool/settings' && req.method === 'GET') return json(res, 200, { dashboardUrl: cfg.dashboardUrl || '', port: PORT, dashboard: pcoState });
+  if (p === '/api/tool/settings' && req.method === 'GET') return json(res, 200, { dashboardUrl: cfg.dashboardUrl || '', ffmpegPath: cfg.ffmpegPath || '', port: PORT, dashboard: pcoState });
   if (p === '/api/tool/settings' && req.method === 'POST') {
-    const u = cleanUrl((await body(req)).dashboardUrl);
+    const b = await body(req), u = cleanUrl(b.dashboardUrl), ff = String(b.ffmpegPath == null ? cfg.ffmpegPath || '' : b.ffmpegPath).trim().slice(0, 500);
     if (u && !/^https?:\/\/[^\s/]+$/i.test(u)) return json(res, 400, { error: 'Use the dashboard’s address, like http://192.168.1.10:8080' });
-    writeCfg({ ...cfg, dashboardUrl: u }); await pollDashboard();
-    return json(res, 200, { ok: true, dashboardUrl: u, dashboard: pcoState });
+    if (ff && !/(^|[\\/])ffmpeg(\.exe)?$/i.test(ff)) return json(res, 400, { error: 'The ffmpeg location should end in ffmpeg (or ffmpeg.exe), e.g. C:\\ffmpeg\\bin\\ffmpeg.exe' });
+    writeCfg({ ...cfg, dashboardUrl: u, ffmpegPath: ff }); ppCache = { at: 0, value: null, pending: null }; await pollDashboard();
+    return json(res, 200, { ok: true, dashboardUrl: u, ffmpegPath: ff, dashboard: pcoState });
   }
   if (p === '/api/tool/test-dashboard' && req.method === 'POST') {
     const u = cleanUrl((await body(req)).dashboardUrl);
@@ -172,6 +190,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.requestTimeout = 0;   // video uploads can take a while
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Close the other program, or start with --port=<another port>.` : e.message); process.exit(1); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { signage.stop(); setTimeout(() => process.exit(0), 300); });   // no ffmpeg left behind
 server.listen(PORT, () => {
   console.log(`Signage tool running: http://localhost:${PORT}/signage  (content: http://<this computer's IP>:${PORT}/signage/admin)`);
   if (!auth.hasPassword()) console.log('First visit to the content area sets its password.');
