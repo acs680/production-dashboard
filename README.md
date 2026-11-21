@@ -838,85 +838,23 @@ day, e.g. the sound tech from a 6:30 call time to the end of the last service, a
 
 In `config.json`: `{ "type": "dose", "weighting": "A", "since": "06:30", "hours": 7, "standard": "niosh" }`.
 
-## 4e. Off-hours signage (slides, videos and calendars between services)
-When nothing is scheduled for a while, a page can turn into an information display (like Rise Vision):
-pictures, videos, announcements, web pages, upcoming calendar events, and a clock with the next service
-and rehearsal times from Planning Center. A bar along the bottom always keeps the next service times.
+## 4e. Off-hours signage (the signage tool)
+When nothing is scheduled for a while, a page can turn into an information display: slides, videos,
+announcements, web pages, calendar events and emergency alerts, with the next service and rehearsal times
+along the bottom. That comes from the **signage tool**, a separate program in the `signage-tool` folder
+that runs on this computer or another one. Its content, schedules and alerts are edited there, with its own
+password. See **[signage-tool/README.md](signage-tool/README.md)** to install it.
 
-- **Content and scheduling** live in their own area, separate from Settings: `http://<server-IP>:8080/signage/admin`
-  (same password as Settings).
-  - **Slides:** picture, video, announcement (heading + text, colors), web page, calendar list, or
-    "clock + next services". Each slide can have its own length, days of the week, a time window
-    (e.g. 07:00–21:00) and first/last dates. Videos play to the end unless a length is set.
-  - **Pictures and videos:** drag files in (PNG, JPG, GIF, WebP, MP4, WebM; up to 2 GB each). They are kept
-    in the `signage/` folder next to the dashboard (not in git).
-  - **Calendars:** paste an iCal (.ics) address and press Test.
-    - Google Calendar: calendar settings → *Integrate calendar* → *Secret address in iCal format*
-      (or the public address for a public calendar).
-    - Planning Center Calendar: *Feeds* / subscribe → copy the iCal link.
-    The addresses stay on the server; TVs only get the event names and times. Feeds are read every 15 minutes.
-  - **Display:** default slide length, fade or cut, and what the bottom bar shows.
-- **Which pages show it:** Settings → Pages → a page → *Off-hours signage*, and how many hours before a
-  service it gives the screen back (default 12). It also stays off while Services Live is running.
-- **A dedicated signage TV:** open `http://<server-IP>:8080/signage` (always signage).
+- **Connect them:** Settings → Pages → *Off-hours signage* → **Signage tool address**, e.g.
+  `http://192.168.1.10:8090` (an address the TVs can open). Then turn on *Show signage off-hours* for each
+  page, and set how many hours before a service it gives the screen back (default 12). It also stays off
+  while Services Live is running, and when Planning Center can't be reached.
 - **To test a page:** add `?signage=1` to its address (`?signage=0` turns it off).
-- **Emergency alerts (CAP):** in the content area, *Emergency alerts* → On, then add sources:
-  - *National Weather Service* (free, no key): a state (`TN`), county/zone codes (`TNC001`, `TNZ062`, from
-    alerts.weather.gov), or the building's `latitude,longitude`.
-  - *Other CAP feed*: any CAP 1.2 address (county EMA, IPAWS public feed, ATOM or GeoJSON). For statewide or national
-    feeds, *Only areas containing* keeps alerts whose area or SAME/FIPS code matches (e.g. `Anderson, 047001`).
-  - Choose the lowest level to show, and which alerts fill the whole screen (default: severe or extreme happening
-    now, i.e. warnings); you can also list events that always fill the screen, and events never to show.
-    Everything else runs in a strip along the top. Cancelled, expired, test and exercise messages are left out.
-  - *Webhook*: for alerting systems that only **push** (a school or district mass-notification platform with a
-    "webhook" or "CAP endpoint" setting) instead of publishing a feed. Add *Webhook*, Save, and copy the address
-    it shows (`…/api/signage/cap-webhook/<secret>`) into the platform's webhook setting. Choose **CAP** as the
-    format if the platform offers it; its own JSON or form fields work too (title / message / severity / location
-    and similar names are found automatically; *Its own JSON fields* maps any others, e.g.
-    `event=alert.type, description=alert.body`). Instead of the secret in the address, the platform may send it
-    as an `X-Webhook-Token` or `Authorization: Bearer` header to `…/api/signage/cap-webhook`.
-    - An **all clear** or cancel message takes the alert down (a CAP Cancel, or the platform's own message
-      saying cancel / all clear / ended / resolved). Otherwise it shows until it expires, or for *Show an alert with
-      no end time for* (60 minutes by default). *Take down what it sent* clears it by hand.
-    - A message with no level counts as *No level given* (Severe by default, which fills the screen).
-    - Test and drill messages are left out unless *Test and drill messages → Show, marked TEST*: turn that on
-      while setting up, send a test from the platform, and press *Check* (or watch *Right now*).
-    - Pushed alerts are kept in `signage/pushed-alerts.json`, so a restart doesn't lose one mid-emergency.
-    - *New secret* changes the address (the old one stops working); give the platform the new one.
-    - *Only these alert types* limits what this webhook shows. Use it whenever the platform has silent alerts:
-      a webhook doesn't say whether an alert is silent, and a silent alert must never appear on a public screen.
-    - **The platform has to be able to reach this computer from the internet.** Don't port-forward 8080: that
-      would put the whole dashboard on the internet. Open only the webhook path, over https:
-      - **A Cloudflare Tunnel you already have** (e.g. the one the paging bridge uses for Emergent): the tunnel
-        can send to any computer on the network, not just the one it runs on. In Cloudflare Zero Trust →
-        Networks → Tunnels → that tunnel → *Public hostnames*, add a hostname (e.g. `signage-alerts.<domain>`)
-        with **Path** `^/api/signage/cap-webhook/` and **Service** `http://<this computer's IP>:8080`. Give this
-        computer a reserved IP address. If a WAF / custom rule only lets webhook POSTs through, add this path to it.
-        Put `https://signage-alerts.<domain>` in *This dashboard's public address*.
-      - Tailscale Funnel: turn on Funnel for the tailnet in the Tailscale admin console, then on this computer run
-        `tailscale funnel --bg --set-path /api/signage/cap-webhook http://127.0.0.1:8080/api/signage/cap-webhook`
-        and put `https://<computer-name>.<tailnet>.ts.net` in *This dashboard's public address*.
-      Then open the webhook address in a browser from a phone off the network: it should say
-      "Signage alert webhook". Any other address on that hostname should not reach the dashboard.
-  - **Emergent (E3)**: both of its webhook formats are understood. Add a second webhook in Emergent's *Webhook*
-    Power-Up next to any existing one (e.g. the paging bridge's), with:
-    - the URL: the webhook address from the content area;
-    - format **E3 Standard** (or CAP Standard: both work);
-    - **Notify on alert** and **Notify on end** both on. The alert stays on screen until Emergent says it has
-      ended (24 hours at most; *Take down what it sent* clears it sooner). A type change replaces it, and late
-      or repeated webhooks are ignored;
-    - *Groups & alerts*: only the alert types meant for everyone to see, never silent ones. Also list those
-      types in *Only these alert types*;
-    - the username / password / extra header fields can stay empty: the secret is in the address (filling them
-      in does no harm).
-    Emergent's messages carry the alert type and group but no text or level: the screen shows the type (e.g.
-    *Lockdown*) and the group as the area, at *No level given* (Severe fills the screen). Drills show only with
-    *Test and drill messages → Show, marked TEST*.
-  - *Test: strip* / *Test: whole screen* puts a clearly marked test on every signage screen for 2 minutes.
-  - Screens check every 15 seconds. Alerts appear on `/signage` and on pages while they're showing signage
-    (not over the production dashboard during a service). The feed addresses and webhook secrets stay on the server.
-- Light on the server: the TVs ask for the slide list once a minute and pictures/videos are plain files;
-  nothing runs when no calendars are added.
+- **Service times for the tool:** the tool reads the next service and rehearsal times from
+  `http://<server-IP>:8080/api/dashboard/plan-times` (set the dashboard's address in the tool's content area).
+- **Old addresses:** `http://<server-IP>:8080/signage` and `/signage/admin` go on to the tool.
+- **Moving from the built-in signage:** your content in the `signage/` folder is kept; the signage tool copies it
+  on its first start (see its README).
 
 ## 5. Run it and point the TVs at it
 - Windows: double-click `start-windows.bat`. To start it at boot, add a shortcut to it in `shell:startup`.

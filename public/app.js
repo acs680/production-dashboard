@@ -1340,11 +1340,13 @@
   if (pick) usePick();
   // ---- Off-hours signage (Settings → Pages → Off-hours signage): when nothing in the scheduled plan is within
   // signageHours (no call, rehearsal or service coming up or under way, and Services Live isn't running), this page
-  // shows the signage player (/signage) over the dashboard. The player is only loaded while it shows, so it costs
-  // nothing during services. It never switches without a working Planning Center plan to go by.
+  // shows the signage tool's player (cfg.signageUrl + /signage; the tool is separate: signage-tool/) over the dashboard.
+  // The player is only loaded while it shows, so it costs nothing during services. It never switches without a working
+  // Planning Center plan to go by, or without the tool's address.
   // ?signage=1 shows it now (to try it), ?signage=0 never.
   var signageEl = null;
   function offHours() {
+    if (!cfg.signageUrl) return false;
     if (QS.signage === '1') return true;
     if (QS.signage === '0' || !cfg.views || !V().signage || POPOUT) return false;
     if (!schedPco || !schedPco.ok || (live && live.currentItemId)) return false;
@@ -1359,10 +1361,12 @@
     var on = offHours();
     if (on && !signageEl) {
       signageEl = document.createElement('iframe');
-      signageEl.id = 'signageFrame'; signageEl.src = '/signage?embed=1'; signageEl.setAttribute('allow', 'autoplay; fullscreen');
+      signageEl.id = 'signageFrame'; signageEl.src = cfg.signageUrl + '/signage?embed=1'; signageEl.setAttribute('allow', 'autoplay; fullscreen');
       signageEl.title = 'Signage';
       document.body.appendChild(signageEl);
       toggleClass(document.body, 'signage-on', true);
+    } else if (on && signageEl && signageEl.src.indexOf(cfg.signageUrl + '/') !== 0) {
+      signageEl.src = cfg.signageUrl + '/signage?embed=1';                      // the tool's address changed in Settings
     } else if (!on && signageEl) {
       signageEl.parentNode.removeChild(signageEl); signageEl = null;          // back to the dashboard; the player is gone
       toggleClass(document.body, 'signage-on', false);

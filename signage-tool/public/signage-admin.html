@@ -71,13 +71,14 @@
 <body>
 <header class="top"><h1>Signage content</h1>
   <a class="btn" href="/signage" target="_blank" rel="noopener">Open the player ↗</a>
-  <a class="btn" href="/settings">Settings</a></header>
-<div id="gate" class="card gate hidden"><h2>Sign in</h2><p class="help">Use the dashboard’s settings password.</p>
-  <form id="gateForm" class="row"><input id="gatePw" type="password" placeholder="Password" autocomplete="current-password"><button class="primary">Sign in</button></form>
+  <a class="btn hidden" id="dashLink" href="#" target="_blank" rel="noopener">Dashboard settings ↗</a>
+  <button id="signOut" class="hidden">Sign out</button></header>
+<div id="gate" class="card gate hidden"><h2 id="gateTitle">Sign in</h2><p class="help" id="gateHelp">Use the signage tool’s password.</p>
+  <form id="gateForm" class="row"><input id="gatePw" type="password" placeholder="Password" autocomplete="current-password"><button class="primary" id="gateBtn">Sign in</button></form>
   <p id="gateErr" class="bad"></p></div>
 <main id="app" class="hidden">
   <div class="card"><h2>Slides</h2>
-    <p class="help">Shown in this order, each for its time (a video plays to its end). Give a slide days, times or dates to show it only then. Pages show these when nothing is scheduled for a while (Settings → Pages → Off-hours signage); <a href="/signage" target="_blank" rel="noopener">/signage</a> shows them on any screen.</p>
+    <p class="help">Shown in this order, each for its time (a video plays to its end). Give a slide days, times or dates to show it only then. Production dashboard pages show these when nothing is scheduled for a while (the dashboard’s Settings → Pages → Off-hours signage); <a href="/signage" target="_blank" rel="noopener">/signage</a> shows them on any screen.</p>
     <div id="slides" class="slides"></div>
     <div class="add"><span class="muted">Add:</span>
       <button data-add="image">Picture</button><button data-add="video">Video</button><button data-add="web">Web page / Google Slides</button>
@@ -107,7 +108,7 @@
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Sources</h3>
     <div id="asrc"></div>
     <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button><button id="addHook">+ Webhook (alerting system pushes to us)</button></div>
-    <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This dashboard’s public address for webhooks (optional, e.g. your Tailscale Funnel or Cloudflare Tunnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://church-mac.tail1234.ts.net"></label>
+    <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This signage tool’s public address for webhooks (optional, e.g. your Cloudflare Tunnel or Tailscale Funnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://church-mac.tail1234.ts.net"></label>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
     <div id="aNow" class="muted">…</div>
     <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
@@ -121,6 +122,13 @@
       <label class="f"><span>In the bar: next service / rehearsal times</span><select data-d="tickerPlanTimes"><option value="true">Show</option><option value="false">Hide</option></select></label>
       <label class="f"><span>In the bar: next calendar event</span><select data-d="tickerEvents"><option value="true">Show</option><option value="false">Hide</option></select></label>
     </div>
+  </div>
+  <div class="card"><h2>This signage tool</h2>
+    <p class="help">The production dashboard shows this tool’s player on its pages during off-hours (set there: Settings → Pages → Off-hours signage, with this tool’s address <code id="selfUrl"></code>). For the next service and rehearsal times in the bottom bar, this tool reads them from the dashboard.</p>
+    <div class="grid2">
+      <label class="f wide"><span>Production dashboard address (optional)</span><input id="dashUrl" placeholder="http://192.168.1.10:8080"></label>
+    </div>
+    <div class="row"><button id="dashTest">Test</button><button id="dashSave" class="primary">Save address</button><span id="dashMsg" class="muted"></span></div>
   </div>
 </main>
 <div id="savebar" class="savebar hidden"><span class="muted" id="saveMsg">Unsaved changes</span><button id="discard">Discard</button><button id="save" class="primary">Save</button></div>
@@ -141,15 +149,46 @@
     if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
     return j;
   }
-  function showGate() { $('gate').classList.remove('hidden'); $('app').classList.add('hidden'); $('gatePw').focus(); }
+  // Sign-in: the tool's own password; the first visit creates it
+  let setupMode = false;
+  async function showGate() {
+    let st = {}; try { st = await (await fetch('/api/signage/session/status')).json(); } catch { /* offline */ }
+    setupMode = !st.hasPassword && st.canSetup;
+    $('gateTitle').textContent = setupMode ? 'Create a password' : 'Sign in';
+    $('gateHelp').textContent = setupMode ? 'This is the first visit: choose the password for the signage content area (at least 6 characters). It’s separate from the dashboard’s.' : (st.passwordHelp || 'Use the signage tool’s password.');
+    $('gateBtn').textContent = setupMode ? 'Create password' : 'Sign in';
+    $('gatePw').autocomplete = setupMode ? 'new-password' : 'current-password';
+    $('gate').classList.remove('hidden'); $('app').classList.add('hidden'); $('signOut').classList.add('hidden'); $('gatePw').focus();
+  }
   $('gateForm').onsubmit = async e => {
     e.preventDefault();
-    const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard-Admin': '1' }, body: JSON.stringify({ password: $('gatePw').value }) });
+    const r = await fetch('/api/signage/session/' + (setupMode ? 'setup' : 'login'), { method: 'POST', headers: H, body: JSON.stringify({ password: $('gatePw').value }) });
     if (!r.ok) { $('gateErr').textContent = (await r.json().catch(() => ({}))).error || 'Couldn’t sign in'; return; }
+    $('gatePw').value = ''; $('gateErr').textContent = '';
     $('gate').classList.add('hidden'); load();
   };
+  $('signOut').onclick = async () => { await fetch('/api/signage/session/logout', { method: 'POST', headers: H, body: '{}' }).catch(() => {}); location.reload(); };
+
+  // ---- this tool: the dashboard address (for the next service times)
+  $('selfUrl').textContent = location.origin;
+  function drawTool(t) {
+    $('dashUrl').value = t.dashboardUrl || '';
+    const d = t.dashboard || {};
+    $('dashMsg').innerHTML = !t.dashboardUrl ? 'Not set: the bottom bar shows no service times.' : d.ok ? '<span class="ok">✓ Reading the service times</span>' : d.ok === false ? `<span class="bad">✗ ${esc(d.error)}</span>` : '';
+    if (t.dashboardUrl) { $('dashLink').href = t.dashboardUrl + '/settings'; $('dashLink').classList.remove('hidden'); } else $('dashLink').classList.add('hidden');
+  }
+  async function tool(path, opts) {
+    const r = await fetch('/api/tool/' + path, opts), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    return j;
+  }
+  $('dashTest').onclick = async () => { $('dashMsg').textContent = 'Checking…'; try { const j = await tool('test-dashboard', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value }) }); $('dashMsg').innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
+  $('dashSave').onclick = async () => { try { drawTool(await tool('settings', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value }) })); } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
+
   async function load() {
     const j = await api('content');
+    $('signOut').classList.remove('hidden');
+    tool('settings').then(drawTool).catch(() => {});
     content = j.content; media = j.media; calErr = j.calendarErrors || {}; saved = JSON.stringify(content);
     $('app').classList.remove('hidden'); draw(); refreshAlerts();
   }

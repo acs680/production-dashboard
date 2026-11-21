@@ -48,6 +48,7 @@ if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
 const defaults = {
   port: 8080,
   title: 'Worship Dashboard',
+  signageUrl: '',               // the signage tool's address (signage-tool/), e.g. http://192.168.1.10:8090; '' = no off-hours signage
   logo: { data: '', size: 'medium' },   // picture shown left of the title on every page (Settings → General)
   showServiceCountdown: true,
   serviceLength: 75,            // the service clock: a service without an end time in Planning Center counts as this many minutes
@@ -2302,10 +2303,27 @@ const admin = require('./admin')({
   },
 });
 
-// ---------------------------------------------------------------- digital signage (off-hours; signage.js)
-// Its own content area (/signage/admin) and player (/signage); content in signage/, not config.json
-const signage = require('./signage').createSignage({ root: ROOT, latest, fetchWithTimeout, serveFile, log: m => console.log(m),
-  signedIn: req => admin.signedIn(req) });
+// ---------------------------------------------------------------- off-hours signage (a separate tool: signage-tool/)
+// Pages show the tool's player (signageUrl + /signage) in a frame during off-hours (public/app.js). The tool reads the
+// next service times from here for its bottom bar: the same times its player shows, nothing else.
+const signageUrl = () => String(cfg.signageUrl || '').trim().replace(/\/+$/, '');
+function handleSignage(req, res, url) {
+  const p = url.pathname;
+  if (p === '/api/dashboard/plan-times' && req.method === 'GET') {
+    const pco = latest.pco || {};
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: !!pco.ok, at: Date.now(), plan: { serviceType: (pco.plan && pco.plan.serviceType) || '', title: (pco.plan && pco.plan.title) || '' },
+      planTimes: (pco.planTimes || []).slice(0, 20).map(t => ({ name: t.name || '', type: t.type || '', startsAt: t.startsAt || null, endsAt: t.endsAt || null })) }));
+    return true;
+  }
+  // Old addresses from when signage was built in: on to the tool (TVs pointed at /signage keep working)
+  if (p === '/signage' || p === '/signage/' || p === '/signage/admin' || p === '/signage/admin/') {
+    if (!signageUrl()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Signage is a separate tool now (signage-tool/). Set its address in Settings → Pages → Off-hours signage.'); return true; }
+    res.writeHead(302, { Location: signageUrl() + p.replace(/\/$/, '') + url.search }); res.end();
+    return true;
+  }
+  return false;
+}
 
 if (LINK) {
   linkAgent = Link.createAgent({
@@ -2372,7 +2390,7 @@ const server = http.createServer(async (req, res) => {
   if (await handleAlertDismiss(req, res, url)) return;
   if (analytics && analytics.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
-  if (await signage.handle(req, res, url)) return;
+  if (handleSignage(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
   if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');
   if (url.pathname === '/comms' || url.pathname === '/comms/') return serveFile(res, 'comms.html');
@@ -2404,7 +2422,7 @@ const server = http.createServer(async (req, res) => {
       prodcomEnabled: !!pc.enabled || BUILTIN || DEMO, transcriptSource: BUILTIN ? 'Transcript' : 'ProdCom', prodcomOnDashboard: !!pc.showOnDashboard,
       prodcomDashboardLines: pc.dashboardLines, prodcomProductionLines: pc.productionLines,
       splEnabled: !!splCfg.enabled || DEMO, splOnDashboard: !!splCfg.showOnDashboard,
-      views: publicViews(), aliases: VIEW_ALIASES,
+      views: publicViews(), aliases: VIEW_ALIASES, signageUrl: signageUrl(),
       micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '',
       campus: thisCampus ? { id: thisCampus.id, name: thisCampus.name } : null,
       campuses: campusList.map(c => ({ id: c.id, name: c.name })),

@@ -149,6 +149,7 @@ module.exports = function createAdmin(ctx) {
         errs.push({ path: p.join('.'), message: `must be a ${int ? 'whole ' : ''}number from ${lo} to ${hi}` });
     };
     if (!c || typeof c !== 'object' || Array.isArray(c)) return [{ path: '', message: 'Settings are not in the expected format' }];
+    if (c.signageUrl != null && String(c.signageUrl).trim() && !/^https?:\/\/[^\s/]+\/?$/i.test(String(c.signageUrl).trim())) errs.push({ path: 'signageUrl', message: 'use the signage tool’s address, like http://192.168.1.10:8090' });
     num(['port'], 1, 65535); num(['serviceLength'], 10, 360); num(['serviceLead'], 0, 120); num(['keywordFlashSeconds'], 0, 3600); num(['chat', 'keepHours'], 1, 168, false); num(['chat', 'alertSeconds'], 3, 600); num(['keywordChatSeconds'], 5, 3600); num(['keywordItemSeconds'], 0, 3600); num(['keywordTimerSeconds'], 0, 3600); num(['cueGoSeconds'], 1, 600); num(['cueOnSeconds'], 0, 3600);
     if (get(c, ['chat', 'channels']) != null && !Array.isArray(get(c, ['chat', 'channels']))) errs.push({ path: 'chat.channels', message: 'must be a list' });
     if (c.keywordAlerts != null && !Array.isArray(c.keywordAlerts)) errs.push({ path: 'keywordAlerts', message: 'must be a list' });
@@ -571,7 +572,7 @@ module.exports = function createAdmin(ctx) {
     }
   }
 
-  // for other parts with their own pages (e.g. the signage content area): is this request signed in to Settings?
+  // is this request signed in to Settings? (for parts with their own pages)
   const signedIn = req => validToken(cookieToken(req));
   return { handle, validate, test, signedIn };
 };

@@ -1,7 +1,7 @@
 /*
  * Emergency alerts for the signage player, in the Common Alerting Protocol (CAP 1.2, OASIS).
  *
- * Sources (set in the signage content area, /signage/admin):
+ * Sources (set in the content area, /signage/admin):
  * - "nws": the National Weather Service's active alerts (api.weather.gov, free, no key). The area is a state ("TN"),
  *   NWS zone / county codes ("TNZ062", "TNC001"), or a point ("36.10,-84.13").
  * - "url": any CAP feed: a single CAP 1.2 <alert>, a document holding several <alert>s (IPAWS public feeds), an ATOM
@@ -12,7 +12,7 @@
  *   reads the body: CAP 1.2 XML, CAP-shaped or NWS GeoJSON JSON, or the platform's own JSON / form fields (common
  *   names like title, message, severity are found by themselves; "fields" maps any others). An all-clear / cancel
  *   message takes the alert down; otherwise it stays until it expires (or for "minutes" when the message has no end).
- *   What was pushed is kept in signage/pushed-alerts.json, so a restart in the middle of an emergency keeps it.
+ *   What was pushed is kept in data/pushed-alerts.json, so a restart in the middle of an emergency keeps it.
  *   Emergent (E3) webhooks are recognised in both of its formats (E3 Standard JSON, CAP Standard); see emergentCap().
  *
  * The addresses stay on the server (an IPAWS address can carry an access pin); screens only get the alert text.

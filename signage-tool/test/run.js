@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+/*
+ * Tests for the signage tool: starts the real server.js on a spare port with temporary settings and data, and a
+ * stand-in production dashboard for the service times. Run: node test/run.js
+ */
+'use strict';
+const { spawn } = require('child_process');
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'signage-test-'));
+let failed = 0, passed = 0, child = null, cookie = '';
+const ok = (c, m) => { if (c) passed++; else { failed++; console.log('FAIL ' + m); } };
+const freePort = () => new Promise(r => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// A stand-in dashboard: /api/dashboard/plan-times
+const soon = new Date(Date.now() + 26 * 3600e3).toISOString();
+const dash = http.createServer((req, res) => {
+  if (req.url === '/api/dashboard/plan-times') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: true, plan: { serviceType: 'Sunday', title: 'Week 3' }, planTimes: [{ name: 'Sunday 9:00', type: 'service', startsAt: soon, endsAt: null }] })); }
+  res.writeHead(404); res.end();
+});
+
+async function main() {
+  const port = await freePort();
+  await new Promise(r => dash.listen(0, r));
+  const dashUrl = 'http://127.0.0.1:' + dash.address().port;
+  fs.writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port, dataDir: path.join(tmp, 'data') }));
+  const start = () => {
+    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json'), '--no-import'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d)); child.stderr.on('data', d => process.stderr.write(d));
+  };
+  const base = 'http://127.0.0.1:' + port;
+  const call = async (p, o = {}) => {
+    const r = await fetch(base + p, { redirect: 'manual', ...o, headers: { ...(o.headers || {}), cookie } });
+    const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch { /* html */ }
+    return { code: r.status, j, t, loc: r.headers.get('location') };
+  };
+  const up = async () => { for (let i = 0; i < 50; i++) { try { await fetch(base + '/health'); return; } catch { await wait(100); } } throw new Error('server did not start'); };
+  start(); await up();
+  const A = { 'x-dashboard-admin': '1', 'content-type': 'application/json' };
+
+  // ---- sign-in: first visit sets the password
+  let r = await call('/api/signage/session/status'); ok(r.j && !r.j.hasPassword && r.j.canSetup, 'no password at first');
+  ok((await call('/api/signage/admin/content')).code === 401, 'content area needs sign-in');
+  ok((await call('/api/signage/session/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"secret1"}' })).code === 403, 'setup needs the header');
+  ok((await call('/api/signage/session/setup', { method: 'POST', headers: A, body: '{"password":"123"}' })).code === 400, 'short password refused');
+  ok((await call('/api/signage/session/setup', { method: 'POST', headers: A, body: '{"password":"secret1"}' })).code === 200, 'password set');
+  ok((await call('/api/signage/session/setup', { method: 'POST', headers: A, body: '{"password":"other12"}' })).code === 409, 'second setup refused');
+  ok((await call('/api/signage/admin/content')).code === 200, 'signed in after setup');
+  const cfgOnDisk = JSON.parse(fs.readFileSync(path.join(tmp, 'config.json'), 'utf8'));
+  ok(cfgOnDisk.admin && cfgOnDisk.admin.passwordHash && !JSON.stringify(cfgOnDisk).includes('secret1'), 'password stored hashed');
+  await call('/api/signage/session/logout', { method: 'POST', headers: A, body: '{}' });
+  ok((await call('/api/signage/admin/content')).code === 401, 'signed out');
+  ok((await call('/api/signage/session/login', { method: 'POST', headers: A, body: '{"password":"nope"}' })).code === 401, 'wrong password');
+  ok((await call('/api/signage/session/login', { method: 'POST', headers: A, body: '{"password":"secret1"}' })).code === 200, 'right password');
+
+  // ---- pages and addresses
+  ok((await call('/')).loc === '/signage', '/ goes to the player');
+  r = await call('/signage'); ok(r.code === 200 && /<html/i.test(r.t), 'player page');
+  r = await call('/signage/admin'); ok(r.code === 200 && /Signage content/.test(r.t), 'content area page');
+  r = await fetch(base + '/signage/admin'); ok(r.headers.get('x-frame-options') === 'SAMEORIGIN', 'content area cannot be framed');
+  r = await fetch(base + '/signage'); ok(!r.headers.get('x-frame-options'), 'player can be framed by the dashboard');
+
+  // ---- the dashboard's service times
+  r = await call('/api/tool/test-dashboard', { method: 'POST', headers: A, body: JSON.stringify({ dashboardUrl: dashUrl }) }); ok(r.j.ok && /next is/.test(r.j.message), 'dashboard test: ' + (r.j && r.j.message));
+  r = await call('/api/tool/test-dashboard', { method: 'POST', headers: A, body: JSON.stringify({ dashboardUrl: base }) }); ok(!r.j.ok, 'a non-dashboard address is refused');
+  r = await call('/api/tool/settings', { method: 'POST', headers: A, body: JSON.stringify({ dashboardUrl: dashUrl + '/' }) }); ok(r.j.ok && r.j.dashboardUrl === dashUrl && r.j.dashboard.ok, 'dashboard address saved');
+  r = await call('/api/signage/now'); ok(r.j.planTimes.length === 1 && r.j.planTimes[0].name === 'Sunday 9:00' && r.j.planTimes[0].plan === 'Sunday · Week 3', 'player gets the service times');
+  r = await call('/api/signage/session/status'); ok(r.j.settingsUrl === dashUrl + '/settings', 'link to the dashboard settings');
+
+  // ---- content
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify({ slides: [{ type: 'text', heading: 'Welcome', body: 'Hello' }], alerts: { enabled: true, sources: [{ kind: 'webhook', name: 'Emergent', only: 'Lockdown, Shelter in Place, Evacuate, Hold' }, { kind: 'webhook', name: 'Other' }] } }) });
+  ok(r.code === 200, 'content saved');
+  const [tokE3, tokOther] = r.j.content.alerts.sources.map(s => s.token);
+  r = await call('/api/signage/now'); ok(r.j.slides.length === 1 && r.j.slides[0].heading === 'Welcome', 'player gets the slides');
+  ok(!JSON.stringify(r.j).includes(tokE3), 'webhook secret not on screens');
+
+  // ---- webhooks
+  const scr = async () => (await call('/api/signage/alerts')).j.alerts;
+  const hook = (tok, b, ct = 'application/json', extra = {}) => call('/api/signage/cap-webhook/' + tok, { method: 'POST', headers: { 'content-type': ct, ...extra }, body: b });
+  ok((await call('/api/signage/cap-webhook/' + 'a'.repeat(40), { method: 'POST', body: '{}' })).code === 404, 'wrong secret: not found');
+  ok((await call('/api/signage/cap-webhook/' + tokE3)).code === 200, 'GET on the webhook says what it is');
+  const e3 = (event, id, type, drill = false) => JSON.stringify({ event, alert: { id, name: type, created_at: new Date().toISOString(), account: { id: 1, name: 'County Schools' },
+    group: { id: 2, name: 'Lincoln Elementary' }, alert_type: { id: null, name: type }, launched_by: { id: 0, name: 'Front office' }, is_drill: drill, is_external: false } });
+  const cap = (id, event, msgType, type, drill = false) => `<?xml version="1.0"?><alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>e3-alert-${id}-${event}</identifier><sender>emergent</sender><sent>2026-11-21T15:00:00-05:00</sent><status>${drill ? 'Exercise' : 'Actual'}</status><msgType>${msgType}</msgType><scope>Private</scope><info><event>${type}</event><urgency>Immediate</urgency><severity>Unknown</severity><certainty>Observed</certainty><parameter><valueName>alert_id</valueName><value>${id}</value></parameter><parameter><valueName>group_name</valueName><value>Lincoln Elementary</value></parameter></info></alert>`;
+  // Emergent E3 Standard
+  await hook(tokE3, e3('alert.created', 101, 'Lockdown'), 'application/json', { authorization: 'Basic ZTM6eA==' }); let s = await scr();
+  ok(s.length === 1 && s[0].event === 'Lockdown' && s[0].area === 'Lincoln Elementary' && s[0].takeover && s[0].expires > Date.now() + 23 * 3600e3, 'E3 lockdown fills the screen until ended');
+  await hook(tokE3, e3('alert.created', 101, 'Lockdown')); ok((await scr()).length === 1, 'E3 retry not doubled');
+  await hook(tokE3, e3('alert.cancelled', 101, 'Lockdown')); await hook(tokE3, e3('alert.updated', 101, 'Shelter in Place')); s = await scr();
+  ok(s.length === 1 && s[0].event === 'Shelter in Place', 'E3 type change');
+  await hook(tokE3, e3('alert.created', 102, 'Hold')); await hook(tokE3, e3('alert.updated', 102, 'Evacuate')); await hook(tokE3, e3('alert.cancelled', 102, 'Hold')); s = await scr();
+  ok(s.some(x => x.event === 'Evacuate') && !s.some(x => x.event === 'Hold'), 'E3 type change out of order');
+  // restart in the middle of an emergency
+  child.kill(); await wait(300); start(); await up();
+  ok((await scr()).length === 2, 'alerts survive a restart');
+  await hook(tokE3, e3('alert.ended', 101, 'Shelter in Place')); s = await scr(); ok(s.length === 1 && s[0].event === 'Evacuate', 'E3 end takes only that alert down');
+  await hook(tokE3, e3('alert.updated', 101, 'Shelter in Place')); ok(!(await scr()).some(x => x.event === 'Shelter in Place'), 'late webhook after the end ignored');
+  await hook(tokE3, e3('alert.ended', 102, 'Evacuate')); ok((await scr()).length === 0, 'all ended');
+  r = await hook(tokE3, e3('alert.created', 103, 'Silent Panic')); ok((await scr()).length === 0 && r.j.added === 0, 'type not in “only these” (silent) not shown');
+  r = await hook(tokE3, e3('alert.created', 104, 'Lockdown', true)); ok((await scr()).length === 0 && r.j.tests === 1, 'drill hidden');
+  // Emergent CAP Standard
+  await hook(tokE3, cap(201, 'alert.created', 'Alert', 'Lockdown'), 'application/xml'); ok((await scr()).length === 1, 'E3 CAP alert');
+  await hook(tokE3, cap(201, 'alert.ended', 'Cancel', 'Lockdown'), 'application/xml'); ok((await scr()).length === 0, 'E3 CAP end');
+  // Other platforms: plain CAP, own JSON, form fields
+  const plain = `<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>X-1</identifier><sender>s</sender><sent>2026-11-21T10:00:00-05:00</sent><status>Actual</status><msgType>Alert</msgType><info><event>Tornado Warning</event><urgency>Immediate</urgency><severity>Extreme</severity><certainty>Observed</certainty><area><areaDesc>Anderson</areaDesc></area></info></alert>`;
+  await hook(tokOther, plain, 'application/cap+xml'); s = await scr(); ok(s.length === 1 && s[0].event === 'Tornado Warning' && s[0].takeover, 'plain CAP alert');
+  await hook(tokOther, plain.replace('X-1', 'X-2').replace('<msgType>Alert</msgType>', '<msgType>Cancel</msgType><references>s,X-1,2026-11-21T10:00:00-05:00</references>'), 'application/xml'); ok((await scr()).length === 0, 'plain CAP cancel');
+  await hook(tokOther, JSON.stringify({ data: { id: 7, title: 'Shelter in place', message: 'Move to interior rooms.', location: 'Main' } })); s = await scr();
+  ok(s.length === 1 && s[0].event === 'Shelter in place' && s[0].severity === 'Severe', 'own JSON');
+  await hook(tokOther, JSON.stringify({ status: 'All Clear', title: 'All clear' })); ok((await scr()).length === 0, 'own JSON all clear');
+  await call('/api/signage/cap-webhook', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-webhook-token': tokOther }, body: 'title=Evacuate&message=Leave+now&severity=critical' });
+  s = await scr(); ok(s.length === 1 && s[0].severity === 'Extreme', 'form fields with header secret');
+  await call('/api/signage/admin/clear-pushed', { method: 'POST', headers: A, body: JSON.stringify({ token: tokOther }) }); ok((await scr()).length === 0, 'take down by hand');
+  ok((await hook(tokOther, 'hello', 'text/plain')).code === 400, 'junk refused');
+  // test alerts from the content area
+  await call('/api/signage/admin/send-test-alert', { method: 'POST', headers: A, body: '{"takeover":true}' }); s = await scr(); ok(s.length === 1 && s[0].test && s[0].takeover, 'test alert');
+  await call('/api/signage/admin/clear-test-alert', { method: 'POST', headers: A, body: '{}' }); ok((await scr()).length === 0, 'test alert ended');
+  // re-saving keeps the secrets
+  const cur = (await call('/api/signage/admin/content')).j.content;
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(cur) }); ok(r.j.content.alerts.sources[0].token === tokE3, 'secret kept on save');
+}
+
+main().catch(e => { failed++; console.log('FAIL ' + e.stack); }).finally(() => {
+  if (child) child.kill(); dash.close(); fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(failed ? `${failed} failed, ${passed} passed` : `All ${passed} checks passed`);
+  process.exit(failed ? 1 : 0);
+});

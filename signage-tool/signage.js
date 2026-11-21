@@ -3,15 +3,18 @@
  * announcements and upcoming calendar events when no service or rehearsal is near, with the next service and
  * rehearsal times along the bottom.
  *
- * Kept apart from the production side on purpose:
- * - Its content and schedules live in signage/ (content.json and media/), edited at /signage/admin (signed in with
- *   the Settings password), not in config.json. Settings → Pages only says which pages switch to it, and when.
+ * Kept apart from the production dashboard on purpose:
+ * - Its content and schedules live in data/ (content.json and media/), edited at /signage/admin (its own password).
+ *   The dashboard's Settings → Pages only says which pages switch to it, and when.
  * - It does no work while nobody uses it: calendar feeds are read every 15 minutes only if there are any; the player
  *   (/signage) is a separate page that a dashboard page loads only while it's in off-hours mode.
  * - Calendar feeds are iCal addresses (Google Calendar's "secret address in iCal format", Planning Center Calendar's
  *   iCal feed, Outlook...). They stay on the server; screens only get the events.
+ * - It's a separate tool (server.js next to this file), on the dashboard's computer or another one. The dashboard
+ *   shows its player (/signage) in a frame during off-hours, and gives it the next service times
+ *   (/api/dashboard/plan-times on the dashboard); nothing else is shared.
  * - Emergency alerts (cap.js) are read from feeds, or pushed by an alerting platform to
- *   /api/signage/cap-webhook/<secret>: the only signage address worth opening to the internet (see README 4e).
+ *   /api/signage/cap-webhook/<secret>: the only signage address worth opening to the internet (see README).
  */
 'use strict';
 const fs = require('fs');
@@ -146,8 +149,11 @@ function one(e, t, len, cal) {
 
 // ---------------------------------------------------------------- the module
 function createSignage(ctx) {
-  // ctx: { root, latest, signedIn(req), serveFile(res, name), log, fetchWithTimeout }
-  const dir = path.join(ctx.root, 'signage'), mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
+  // ctx: { dataDir (content.json, media/, pushed-alerts.json), serveFile(res, name), log, fetchWithTimeout,
+  //        pco(): { planTimes, plan } (the next service times, from the dashboard),
+  //        auth: { hasPassword(), check(pw), signedIn(req), signIn(res), signOut(res), setup(pw) },
+  //        info: { standalone, settingsUrl, passwordHelp } for the content area's page }
+  const dir = ctx.dataDir, mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
   const blank = () => ({ display: { defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14 },
                          calendars: [], slides: [], alerts: blankAlerts() });
   const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '' });
@@ -253,7 +259,7 @@ function createSignage(ctx) {
 
   // The next plan times from Planning Center (services, rehearsals, calls), for the ticker and the "services" slide
   function planTimes() {
-    const pco = ctx.latest.pco || {}, now = Date.now();
+    const pco = ctx.pco() || {}, now = Date.now();
     return (pco.planTimes || []).map(t => ({ name: t.name || (t.type === 'service' ? 'Service' : t.type === 'rehearsal' ? 'Rehearsal' : ''), type: t.type,
       start: Date.parse(t.startsAt), end: t.endsAt ? Date.parse(t.endsAt) : null })).filter(t => t.start && (t.end || t.start + 2 * 3600e3) > now)
       .sort((a, b) => a.start - b.start).slice(0, 8)
@@ -320,8 +326,28 @@ function createSignage(ctx) {
       const r = cap.receive(src, body, req.headers['content-type']);
       return json(res, r.ok ? 200 : 400, r), true;
     }
+    // Sign-in for the content area: the dashboard's Settings password, or (on its own) signage's own password
+    if (p.startsWith('/api/signage/session/')) {
+      const r = p.slice('/api/signage/session/'.length), A = ctx.auth, info = ctx.info || {};
+      if (r === 'status') return json(res, 200, { hasPassword: A.hasPassword(), signedIn: A.signedIn(req), canSetup: !!A.setup, standalone: !!info.standalone,
+        settingsUrl: info.settingsUrl || '', passwordHelp: info.passwordHelp || '' }), true;
+      if (req.method !== 'POST' || req.headers['x-dashboard-admin'] !== '1') return json(res, 403, { error: 'Missing header' }), true;
+      let b; try { b = await readBody(req, 4000); } catch { return json(res, 400, { error: 'Bad request' }), true; }
+      if (r === 'setup') {
+        if (!A.setup) return json(res, 400, { error: 'Set the password in the dashboard’s Settings first' }), true;
+        if (A.hasPassword()) return json(res, 409, { error: 'A password is already set' }), true;
+        if (!b.password || String(b.password).length < 6) return json(res, 400, { error: 'Use at least 6 characters' }), true;
+        A.setup(String(b.password)); A.signIn(res); return json(res, 200, { ok: true }), true;
+      }
+      if (r === 'login') {
+        if (!A.check(b.password)) { await new Promise(t => setTimeout(t, 1000)); return json(res, 401, { error: 'Wrong password' }), true; }
+        A.signIn(res); return json(res, 200, { ok: true }), true;
+      }
+      if (r === 'logout') { A.signOut(res); return json(res, 200, { ok: true }), true; }
+      return json(res, 404, { error: 'Not found' }), true;
+    }
     if (!p.startsWith('/api/signage/admin/')) return false;
-    if (!ctx.signedIn(req)) return json(res, 401, { error: 'Please sign in' }), true;
+    if (!ctx.auth.signedIn(req)) return json(res, 401, { error: 'Please sign in' }), true;
     if (req.method !== 'GET' && req.headers['x-dashboard-admin'] !== '1') return json(res, 403, { error: 'Missing header' }), true;
     const route = p.slice('/api/signage/admin/'.length);
     try {
@@ -387,5 +413,6 @@ function createSignage(ctx) {
   }
   return { handle, _test: { parseIcs, eventsBetween, onNow, clean } };
 }
+
 
 module.exports = { createSignage, eventsBetween, parseIcs };
