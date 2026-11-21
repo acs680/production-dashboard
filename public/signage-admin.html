@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signage content</title>
+<style>
+  :root { --bg: #0d1014; --panel: #151a21; --panel-2: #1c222b; --line: #2a313c; --text: #eef0f3; --muted: #95a0ae; --dim: #66707d;
+          --accent: #4ea1ff; --accent-ink: #00142b; --ok: #34d17a; --warn: #ffb020; --bad: #ff5d5f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .top { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1.2rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; flex-wrap: wrap; }
+  .top h1 { font-size: 1.15rem; margin: 0 auto 0 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 1rem 1.2rem 6rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
+  .card h2 { margin: 0 0 0.3rem; font-size: 1.1rem; }
+  .help { color: var(--muted); font-size: 0.9em; margin: 0 0 0.8rem; }
+  button, .btn, input, select, textarea { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.7rem; }
+  button, .btn { cursor: pointer; text-decoration: none; display: inline-block; }
+  button:hover, .btn:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  button.icon { padding: 0.25rem 0.55rem; background: transparent; border-color: transparent; color: var(--muted); }
+  button.icon:hover { color: var(--text); }
+  input, select, textarea { background: var(--bg); width: 100%; min-width: 0; }
+  textarea { min-height: 5rem; resize: vertical; }
+  .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .muted { color: var(--muted); }
+  .slides { display: flex; flex-direction: column; gap: 0.5rem; }
+  .slide { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .slide.off { opacity: 0.55; }
+  .slide-head { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 0.7rem; }
+  .thumb { width: 96px; height: 54px; flex: none; border-radius: 6px; background: var(--panel-2) center/cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 0.8em; color: var(--muted); overflow: hidden; }
+  .thumb video { width: 100%; height: 100%; object-fit: cover; }
+  .slide-name { flex: 1; min-width: 0; }
+  .slide-name b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slide-name small { color: var(--muted); }
+  .slide-body { border-top: 1px solid var(--line); padding: 0.8rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.7rem 1rem; }
+  .f { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  .f.wide { grid-column: 1 / -1; }
+  .f > span { color: var(--muted); font-size: 0.8em; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .chip { border-radius: 999px; padding: 0.25rem 0.7rem; font-size: 0.9em; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+  .add { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
+  .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.6rem; }
+  .m { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+  .m .thumb { width: 100%; height: 90px; border-radius: 0; }
+  .m div.cap { padding: 0.35rem 0.5rem; font-size: 0.85em; display: flex; gap: 0.3rem; align-items: center; }
+  .m div.cap span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 1rem; text-align: center; color: var(--muted); margin-bottom: 0.8rem; }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.7rem 1rem; }
+  .cal { display: grid; grid-template-columns: 1fr 2.5fr 7rem auto auto; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; padding: 0.7rem 1.2rem; background: var(--panel); border-top: 1px solid var(--line); display: flex; gap: 0.6rem; align-items: center; justify-content: flex-end; }
+  .savebar.hidden, .hidden { display: none !important; }
+  .gate { max-width: 360px; margin: 15vh auto; }
+  .bar { height: 4px; background: var(--accent); width: 0; transition: width 0.2s; border-radius: 2px; }
+  @media (max-width: 700px) { .cal { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="top"><h1>Signage content</h1>
+  <a class="btn" href="/signage" target="_blank" rel="noopener">Open the player ↗</a>
+  <a class="btn" href="/settings">Settings</a></header>
+<div id="gate" class="card gate hidden"><h2>Sign in</h2><p class="help">Use the dashboard’s settings password.</p>
+  <form id="gateForm" class="row"><input id="gatePw" type="password" placeholder="Password" autocomplete="current-password"><button class="primary">Sign in</button></form>
+  <p id="gateErr" class="bad"></p></div>
+<main id="app" class="hidden">
+  <div class="card"><h2>Slides</h2>
+    <p class="help">Shown in this order, each for its time (a video plays to its end). Give a slide days, times or dates to show it only then. Pages show these when nothing is scheduled for a while (Settings → Pages → Off-hours signage); <a href="/signage" target="_blank" rel="noopener">/signage</a> shows them on any screen.</p>
+    <div id="slides" class="slides"></div>
+    <div class="add"><span class="muted">Add:</span>
+      <button data-add="image">Picture</button><button data-add="video">Video</button><button data-add="web">Web page / Google Slides</button>
+      <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="services">Clock & next services</button></div>
+  </div>
+  <div class="card"><h2>Pictures and videos</h2>
+    <p class="help">PNG, JPEG, GIF, WebP pictures and MP4, MOV, WebM videos (1920×1080 looks best). Drop files here or choose them.</p>
+    <div id="drop" class="drop">Drop pictures and videos here, or <label class="btn">choose files<input id="files" type="file" multiple accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" class="hidden"></label>
+      <div id="upMsg" class="muted" style="margin-top:0.5rem"></div><div class="bar" id="upBar"></div></div>
+    <div id="media" class="media"></div>
+  </div>
+  <div class="card"><h2>Calendars</h2>
+    <p class="help">iCal addresses: in Google Calendar, a calendar’s Settings → “Secret address in iCal format”; in Planning Center Calendar, the calendar feed’s iCal link; Outlook: Publish calendar → ICS. Read every 15 minutes. The addresses stay on this computer; screens only get the events.</p>
+    <div id="cals"></div>
+    <button id="addCal">+ Add calendar</button>
+  </div>
+  <div class="card"><h2>Display</h2>
+    <div class="grid2">
+      <label class="f"><span>Each slide shows for (seconds)</span><input type="number" min="3" max="600" data-d="defaultSeconds"></label>
+      <label class="f"><span>Between slides</span><select data-d="transition"><option value="fade">Fade</option><option value="cut">Cut</option></select></label>
+      <label class="f"><span>Calendar events, the next (days)</span><input type="number" min="1" max="60" data-d="eventDays"></label>
+      <label class="f"><span>Bar along the bottom</span><select data-d="ticker"><option value="true">On: clock and what’s next</option><option value="false">Off</option></select></label>
+      <label class="f"><span>In the bar: next service / rehearsal times</span><select data-d="tickerPlanTimes"><option value="true">Show</option><option value="false">Hide</option></select></label>
+      <label class="f"><span>In the bar: next calendar event</span><select data-d="tickerEvents"><option value="true">Show</option><option value="false">Hide</option></select></label>
+    </div>
+  </div>
+</main>
+<div id="savebar" class="savebar hidden"><span class="muted" id="saveMsg">Unsaved changes</span><button id="discard">Discard</button><button id="save" class="primary">Save</button></div>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const H = { 'Content-Type': 'application/json', 'X-Dashboard-Admin': '1' };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', services: 'Clock & next services' };
+  const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  let content = null, saved = '', media = [], open = {}, calErr = {};
+
+  async function api(path, opts) {
+    const r = await fetch('/api/signage/admin/' + path, opts);
+    if (r.status === 401) { showGate(); throw new Error('Please sign in'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    return j;
+  }
+  function showGate() { $('gate').classList.remove('hidden'); $('app').classList.add('hidden'); $('gatePw').focus(); }
+  $('gateForm').onsubmit = async e => {
+    e.preventDefault();
+    const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard-Admin': '1' }, body: JSON.stringify({ password: $('gatePw').value }) });
+    if (!r.ok) { $('gateErr').textContent = (await r.json().catch(() => ({}))).error || 'Couldn’t sign in'; return; }
+    $('gate').classList.add('hidden'); load();
+  };
+  async function load() {
+    const j = await api('content');
+    content = j.content; media = j.media; calErr = j.calendarErrors || {}; saved = JSON.stringify(content);
+    $('app').classList.remove('hidden'); draw();
+  }
+  function dirty() { $('savebar').classList.toggle('hidden', JSON.stringify(content) === saved); }
+  $('discard').onclick = () => { content = JSON.parse(saved); draw(); };
+  $('save').onclick = async () => {
+    $('save').disabled = true;
+    try { const j = await api('content', { method: 'POST', headers: H, body: JSON.stringify(content) }); content = j.content; saved = JSON.stringify(content); $('saveMsg').textContent = 'Saved'; draw(); }
+    catch (e) { $('saveMsg').textContent = '✗ ' + e.message; }
+    finally { $('save').disabled = false; }
+  };
+  window.addEventListener('beforeunload', e => { if (content && JSON.stringify(content) !== saved) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---- slides
+  function schedText(s) {
+    const parts = [];
+    if (s.days && s.days.length) parts.push(s.days.map(d => DAYS[d]).join(' '));
+    if (s.from || s.to) parts.push((s.from || '…') + '–' + (s.to || '…'));
+    if (s.startDate || s.endDate) parts.push((s.startDate || '…') + ' to ' + (s.endDate || '…'));
+    return parts.length ? parts.join(' · ') : 'Always';
+  }
+  function thumb(s) {
+    if ((s.type === 'image' || s.type === 'video') && s.media) {
+      const u = '/signage/media/' + encodeURIComponent(s.media);
+      return s.type === 'image' ? `<div class="thumb" style="background-image:url('${u}')"></div>` : `<div class="thumb"><video src="${u}#t=1" muted preload="metadata"></video></div>`;
+    }
+    if (s.type === 'text') return `<div class="thumb" style="background:${esc(s.bg || '#14213d')};color:${esc(s.color || '#fff')}">Aa</div>`;
+    return `<div class="thumb">${esc(TYPE[s.type])}</div>`;
+  }
+  function field(label, html, wide) { return `<label class="f${wide ? ' wide' : ''}"><span>${label}</span>${html}</label>`; }
+  function slideBody(s, i) {
+    const v = k => esc(s[k] == null ? '' : s[k]), mediaOpts = t => ['<option value="">— choose —</option>', ...media.filter(m => m.type === t).map(m => `<option ${m.name === s.media ? 'selected' : ''}>${esc(m.name)}</option>`)].join('');
+    let h = field('Name (just for this list)', `<input data-k="title" value="${v('title')}" placeholder="${esc(TYPE[s.type])}">`);
+    if (s.type === 'image' || s.type === 'video') {
+      h += field(s.type === 'image' ? 'Picture' : 'Video', `<select data-k="media">${mediaOpts(s.type)}</select>`);
+      h += field('Fit', `<select data-k="fit"><option value="cover" ${s.fit !== 'contain' ? 'selected' : ''}>Fill the screen (crop)</option><option value="contain" ${s.fit === 'contain' ? 'selected' : ''}>Show it all (bars)</option></select>`);
+    }
+    if (s.type === 'web') h += field('Address', `<input data-k="url" value="${v('url')}" placeholder="https://docs.google.com/presentation/d/…/embed?start=true&loop=true">`, true) +
+      `<div class="f wide muted">Google Slides: File → Share → Publish to web → Embed, and paste the address from the embed code (the part in src="…"). Any web page that allows being shown inside another page works (some sites don’t).</div>`;
+    if (s.type === 'text') h += field('Heading', `<input data-k="heading" value="${v('heading')}">`, true) + field('Text', `<textarea data-k="body">${v('body')}</textarea>`, true) +
+      field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#14213d'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`);
+    if (s.type === 'calendar') h += field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Coming up">`);
+    h += field(s.type === 'video' ? 'Show for (seconds; blank = the whole video)' : 'Show for (seconds; blank = the default)', `<input type="number" min="3" max="3600" data-k="seconds" value="${s.seconds == null ? '' : s.seconds}">`);
+    h += `<div class="f wide"><span>Days (none = every day)</span><div class="chips">${DAYS.map((d, k) => `<button type="button" class="chip${(s.days || []).includes(k) ? ' on' : ''}" data-day="${k}">${d}</button>`).join('')}</div></div>`;
+    h += field('From (time of day)', `<input type="time" data-k="from" value="${v('from')}">`) + field('Until', `<input type="time" data-k="to" value="${v('to')}">`);
+    h += field('First day', `<input type="date" data-k="startDate" value="${v('startDate')}">`) + field('Last day', `<input type="date" data-k="endDate" value="${v('endDate')}">`);
+    return h;
+  }
+  function drawSlides() {
+    const box = $('slides');
+    box.innerHTML = content.slides.length ? content.slides.map((s, i) => `<div class="slide${s.enabled ? '' : ' off'}" data-i="${i}">
+      <div class="slide-head">${thumb(s)}<div class="slide-name"><b>${esc(s.title || (s.type === 'image' || s.type === 'video' ? s.media : '') || s.heading || TYPE[s.type])}</b>
+        <small>${esc(TYPE[s.type])} · ${s.type === 'video' && !s.seconds ? 'whole video' : (s.seconds || content.display.defaultSeconds) + ' s'} · ${esc(schedText(s))}</small></div>
+        <label class="row muted"><input type="checkbox" data-on ${s.enabled ? 'checked' : ''} style="width:auto"> Show</label>
+        <button class="icon" data-mv="-1" title="Move up" ${i ? '' : 'disabled'}>↑</button><button class="icon" data-mv="1" title="Move down" ${i < content.slides.length - 1 ? '' : 'disabled'}>↓</button>
+        <button data-edit>${open[s.id] ? 'Done' : 'Edit'}</button><button class="icon" data-del title="Remove">✕</button></div>
+      ${open[s.id] ? `<div class="slide-body">${slideBody(s, i)}</div>` : ''}</div>`).join('')
+      : '<p class="muted">No slides yet: the player shows the clock and the next service times. Add a slide below.</p>';
+  }
+  $('slides').addEventListener('click', e => {
+    const el = e.target.closest('[data-i]'); if (!el) return;
+    const i = +el.dataset.i, s = content.slides[i];
+    if (e.target.closest('[data-edit]')) { open[s.id] = !open[s.id]; return draw(); }
+    if (e.target.closest('[data-del]')) { if (confirm('Remove this slide?')) { content.slides.splice(i, 1); draw(); } return; }
+    const mv = e.target.closest('[data-mv]'); if (mv) { const j = i + +mv.dataset.mv; [content.slides[i], content.slides[j]] = [content.slides[j], content.slides[i]]; return draw(); }
+    const d = e.target.closest('[data-day]'); if (d) { const k = +d.dataset.day; s.days = (s.days || []).includes(k) ? s.days.filter(x => x !== k) : [...(s.days || []), k].sort(); return draw(); }
+  });
+  $('slides').addEventListener('change', e => {
+    const el = e.target.closest('[data-i]'); if (!el) return;
+    const s = content.slides[+el.dataset.i];
+    if (e.target.matches('[data-on]')) { s.enabled = e.target.checked; return draw(); }
+    const k = e.target.dataset.k; if (!k) return;
+    s[k] = k === 'seconds' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value;
+    // Redraw only for choices that change the editor (a picture, colors); typed boxes keep focus moving normally
+    if (e.target.tagName === 'SELECT' || e.target.type === 'color') return draw();
+    summary(el, s); dirty();
+  });
+  function summary(el, s) {   // just the slide's one-line summary
+    const n = el.querySelector('.slide-name');
+    if (n) n.innerHTML = `<b>${esc(s.title || (s.type === 'image' || s.type === 'video' ? s.media : '') || s.heading || TYPE[s.type])}</b>` +
+      `<small>${esc(TYPE[s.type])} · ${s.type === 'video' && !s.seconds ? 'whole video' : (s.seconds || content.display.defaultSeconds) + ' s'} · ${esc(schedText(s))}</small>`;
+  }
+  $('slides').addEventListener('input', e => { const el = e.target.closest('[data-i]'), k = e.target.dataset.k; if (el && k && e.target.tagName !== 'SELECT' && e.target.type !== 'number') { const s = content.slides[+el.dataset.i]; s[k] = e.target.value; summary(el, s); dirty(); } });
+  document.querySelector('.add').addEventListener('click', e => {
+    const b = e.target.closest('[data-add]'); if (!b) return;
+    const s = { id: 's' + Date.now().toString(36), type: b.dataset.add, title: '', enabled: true, media: '', url: '', fit: 'cover', seconds: null, heading: '', body: '', bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '' };
+    content.slides.push(s); open[s.id] = true; draw();
+  });
+
+  // ---- media
+  function drawMedia() {
+    $('media').innerHTML = media.length ? media.map(m => `<div class="m">${m.type === 'image' ? `<div class="thumb" style="background-image:url('/signage/media/${encodeURIComponent(m.name)}')"></div>` : `<div class="thumb"><video src="/signage/media/${encodeURIComponent(m.name)}#t=1" muted preload="metadata"></video></div>`}
+      <div class="cap"><span title="${esc(m.name)}">${esc(m.name)}</span><small class="muted">${(m.size / 1048576).toFixed(m.size > 1048576 * 10 ? 0 : 1)} MB</small><button class="icon" data-delm="${esc(m.name)}" title="Delete">✕</button></div></div>`).join('')
+      : '<p class="muted">Nothing uploaded yet.</p>';
+  }
+  $('media').addEventListener('click', async e => {
+    const b = e.target.closest('[data-delm]'); if (!b) return;
+    if (!confirm('Delete ' + b.dataset.delm + '?')) return;
+    try { media = (await api('media/' + encodeURIComponent(b.dataset.delm), { method: 'DELETE', headers: H })).media; draw(); } catch (er) { alert(er.message); }
+  });
+  function upload(files) {
+    files = [...files]; if (!files.length) return;
+    const one = (i) => {
+      if (i >= files.length) { $('upMsg').textContent = 'Uploaded ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '.'; $('upBar').style.width = '0'; return; }
+      const f = files[i], x = new XMLHttpRequest();
+      x.open('POST', '/api/signage/admin/upload?name=' + encodeURIComponent(f.name)); x.setRequestHeader('X-Dashboard-Admin', '1');
+      x.upload.onprogress = ev => { if (ev.lengthComputable) { $('upBar').style.width = (ev.loaded / ev.total * 100) + '%'; $('upMsg').textContent = 'Uploading ' + f.name + '…'; } };
+      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) { media = j.media; draw(); one(i + 1); } else { $('upMsg').textContent = '✗ ' + f.name + ': ' + (j.error || 'HTTP ' + x.status); } };
+      x.onerror = () => { $('upMsg').textContent = '✗ ' + f.name + ': the upload stopped'; };
+      x.send(f);
+    };
+    one(0);
+  }
+  $('files').onchange = e => { upload(e.target.files); e.target.value = ''; };
+  const drop = $('drop');
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files); });
+
+  // ---- calendars
+  function drawCals() {
+    $('cals').innerHTML = content.calendars.map((c, i) => `<div class="cal" data-c="${i}"><input data-ck="name" value="${esc(c.name)}" placeholder="Name, e.g. Church calendar">
+      <input data-ck="url" value="${esc(c.url)}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"><input type="color" data-ck="color" value="${esc(c.color || '#4ea1ff')}">
+      <button data-test>Test</button><button class="icon" data-delc title="Remove">✕</button>
+      <div class="muted" data-res style="grid-column:1/-1">${calErr[c.url] ? '<span class="bad">✗ ' + esc(calErr[c.url]) + '</span>' : ''}</div></div>`).join('') || '<p class="muted">No calendars yet.</p>';
+  }
+  $('cals').addEventListener('input', e => { const el = e.target.closest('[data-c]'); if (el && e.target.dataset.ck) { content.calendars[+el.dataset.c][e.target.dataset.ck] = e.target.value; dirty(); } });
+  $('cals').addEventListener('click', async e => {
+    const el = e.target.closest('[data-c]'); if (!el) return;
+    const i = +el.dataset.c;
+    if (e.target.closest('[data-delc]')) { content.calendars.splice(i, 1); return draw(); }
+    if (e.target.closest('[data-test]')) {
+      const out = el.querySelector('[data-res]'); out.textContent = 'Checking…';
+      try { const j = await api('test-calendar', { method: 'POST', headers: H, body: JSON.stringify({ url: content.calendars[i].url }) }); out.innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; }
+      catch (er) { out.innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
+    }
+  });
+  $('addCal').onclick = () => { content.calendars.push({ name: '', url: '', color: '#4ea1ff' }); draw(); };
+
+  // ---- display
+  function drawDisplay() { document.querySelectorAll('[data-d]').forEach(el => { const v = content.display[el.dataset.d]; el.value = typeof v === 'boolean' ? String(v) : v; }); }
+  document.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => {
+    const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
+  }));
+
+  function draw() { drawSlides(); drawMedia(); drawCals(); drawDisplay(); dirty(); }
+  load().catch(() => {});
+})();
+</script>
+</body>
+</html>

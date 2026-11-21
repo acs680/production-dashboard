@@ -1366,6 +1366,8 @@ const VIEW_BASE = {
   mobile: false,   // on screens narrower than 900 px: one column that scrolls like a web page
   cues: false,          // a Cues button / panel (the producer's cue lights; uses the Controls PIN)
   planPickAll: false,   // this page's plan picker can also show a plan on every screen (not only this one)
+  signage: false,       // off-hours: show the signage (slides, calendar...) when nothing's scheduled for signageHours
+  signageHours: 12,
   alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
@@ -1413,6 +1415,8 @@ const VIEWS = {};
     v.alertDismissAll = v.alertDismissAll === true;
     v.planPickAll = v.planPickAll === true;
     v.cues = v.cues === true;
+    v.signage = v.signage === true;
+    v.signageHours = Math.max(1, Math.min(168, Number(v.signageHours) || 12));
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls', 'cues'];
@@ -2298,6 +2302,11 @@ const admin = require('./admin')({
   },
 });
 
+// ---------------------------------------------------------------- digital signage (off-hours; signage.js)
+// Its own content area (/signage/admin) and player (/signage); content in signage/, not config.json
+const signage = require('./signage').createSignage({ root: ROOT, latest, fetchWithTimeout, serveFile, log: m => console.log(m),
+  signedIn: req => admin.signedIn(req) });
+
 if (LINK) {
   linkAgent = Link.createAgent({
     audio: audioX,
@@ -2363,6 +2372,7 @@ const server = http.createServer(async (req, res) => {
   if (await handleAlertDismiss(req, res, url)) return;
   if (analytics && analytics.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
+  if (await signage.handle(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
   if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');
   if (url.pathname === '/comms' || url.pathname === '/comms/') return serveFile(res, 'comms.html');

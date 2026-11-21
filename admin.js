@@ -571,5 +571,7 @@ module.exports = function createAdmin(ctx) {
     }
   }
 
-  return { handle, validate, test };
+  // for other parts with their own pages (e.g. the signage content area): is this request signed in to Settings?
+  const signedIn = req => validToken(cookieToken(req));
+  return { handle, validate, test, signedIn };
 };

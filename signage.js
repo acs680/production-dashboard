@@ -1,0 +1,321 @@
+/*
+ * Digital signage for off-hours: the green room / side stage TV (or any screen) shows slides, videos, web pages,
+ * announcements and upcoming calendar events when no service or rehearsal is near, with the next service and
+ * rehearsal times along the bottom.
+ *
+ * Kept apart from the production side on purpose:
+ * - Its content and schedules live in signage/ (content.json and media/), edited at /signage/admin (signed in with
+ *   the Settings password), not in config.json. Settings → Pages only says which pages switch to it, and when.
+ * - It does no work while nobody uses it: calendar feeds are read every 15 minutes only if there are any; the player
+ *   (/signage) is a separate page that a dashboard page loads only while it's in off-hours mode.
+ * - Calendar feeds are iCal addresses (Google Calendar's "secret address in iCal format", Planning Center Calendar's
+ *   iCal feed, Outlook...). They stay on the server; screens only get the events.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+                    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
+const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;          // 2 GB per file
+const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services'];
+
+// ---------------------------------------------------------------- iCal (RFC 5545), enough for calendar feeds
+// Wall-clock time in an IANA time zone -> epoch ms (DST-safe, no libraries)
+function zonedToUtc(y, mo, d, h, mi, s, tz) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi, s);
+  if (!tz) return new Date(y, mo - 1, d, h, mi, s).getTime();                  // floating time: this computer's zone
+  const offsetAt = t => {
+    try {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit',
+        day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - t;
+    } catch { return -new Date(t).getTimezoneOffset() * 60e3; }               // unknown zone name: this computer's offset
+  };
+  let t = guess - offsetAt(guess);
+  t = guess - offsetAt(t);
+  return t;
+}
+// "20261122T090000Z", "20261122T090000" (+TZID), or "20261122" (all day)
+function parseIcsTime(value, params) {
+  const v = String(value || '').trim(), tz = params.TZID ? params.TZID.replace(/^"|"$/g, '') : '';
+  let m = v.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (m || params.VALUE === 'DATE') { m = m || v.match(/^(\d{4})(\d{2})(\d{2})/); return m ? { ms: new Date(+m[1], +m[2] - 1, +m[3]).getTime(), allDay: true, wall: [+m[1], +m[2], +m[3], 0, 0, 0], tz: '' } : null; }
+  m = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);
+  if (!m) return null;
+  const wall = [+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]];
+  if (m[7]) return { ms: Date.UTC(wall[0], wall[1] - 1, wall[2], wall[3], wall[4], wall[5]), allDay: false, wall, tz: 'UTC' };
+  return { ms: zonedToUtc(...wall, tz), allDay: false, wall, tz };
+}
+const unesc = s => String(s || '').replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
+
+function parseIcs(text) {
+  const lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
+  const events = [];
+  let cur = null;
+  for (const line of lines) {
+    if (line === 'BEGIN:VEVENT') { cur = { exdates: [] }; continue; }
+    if (line === 'END:VEVENT') { if (cur) events.push(cur); cur = null; continue; }
+    if (!cur) continue;
+    const i = line.indexOf(':'); if (i < 0) continue;
+    const head = line.slice(0, i), value = line.slice(i + 1);
+    const [name, ...ps] = head.split(';');
+    const params = Object.fromEntries(ps.map(p => { const j = p.indexOf('='); return [p.slice(0, j).toUpperCase(), p.slice(j + 1)]; }));
+    switch (name.toUpperCase()) {
+      case 'SUMMARY': cur.title = unesc(value); break;
+      case 'LOCATION': cur.location = unesc(value); break;
+      case 'DESCRIPTION': cur.description = unesc(value).slice(0, 400); break;
+      case 'UID': cur.uid = value.trim(); break;
+      case 'STATUS': cur.status = value.trim().toUpperCase(); break;
+      case 'DTSTART': cur.start = parseIcsTime(value, params); break;
+      case 'DTEND': cur.end = parseIcsTime(value, params); break;
+      case 'DURATION': cur.duration = value.trim(); break;
+      case 'RRULE': cur.rrule = Object.fromEntries(value.split(';').map(x => x.split('=')).map(([k, v]) => [k.toUpperCase(), v])); break;
+      case 'EXDATE': for (const v of value.split(',')) { const t = parseIcsTime(v, params); if (t) cur.exdates.push(t.ms); } break;
+      case 'RECURRENCE-ID': cur.recurrenceId = parseIcsTime(value, params); break;
+    }
+  }
+  return events;
+}
+function durationMs(d) {   // "PT1H30M", "P1D"
+  const m = String(d || '').match(/^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
+  return m ? (((+m[1] || 0) * 7 + (+m[2] || 0)) * 86400 + (+m[3] || 0) * 3600 + (+m[4] || 0) * 60 + (+m[5] || 0)) * 1000 : 0;
+}
+const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+// Every start (epoch ms) of an event between from and to, following its RRULE (daily, weekly, monthly, yearly)
+function occurrences(ev, from, to) {
+  const s = ev.start; if (!s) return [];
+  if (!ev.rrule) return [s.ms];
+  const r = ev.rrule, freq = r.FREQ, iv = Math.max(1, +r.INTERVAL || 1), count = +r.COUNT || 0;
+  const until = r.UNTIL ? (parseIcsTime(r.UNTIL, {}) || {}).ms : Infinity;
+  const [y0, mo0, d0, h, mi, se] = s.wall;
+  // each occurrence at the same wall-clock time in the event's own zone (so DST changes are right)
+  const mk = (y, mo, d) => (s.allDay ? new Date(y, mo - 1, d).getTime() : s.tz === 'UTC' ? Date.UTC(y, mo - 1, d, h, mi, se) : zonedToUtc(y, mo, d, h, mi, se, s.tz));
+  const byday = r.BYDAY ? r.BYDAY.split(',') : [];
+  const out = []; let n = 0;
+  const push = t => { if (t < s.ms) return true; if (t > until) return false; n++; if (count && n > count) return false; if (t >= from && t <= to) out.push(t); return t <= to; };
+  const date = (y, mo, d) => new Date(Date.UTC(y, mo - 1, d));
+  for (let k = 0, guard = 0; guard < 2000; k++, guard++) {
+    if (freq === 'DAILY') { const d = date(y0, mo0, d0 + k * iv); if (!push(mk(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()))) break; }
+    else if (freq === 'WEEKLY') {
+      const wk = date(y0, mo0, d0 + k * 7 * iv), wd0 = wk.getUTCDay();
+      const days = byday.length ? byday.map(x => DAYS.indexOf(x.slice(-2))).filter(x => x >= 0).sort((a, b) => ((a - wd0 + 7) % 7) - ((b - wd0 + 7) % 7)) : [wd0];
+      let more = true;
+      for (const wd of days) { const d = date(wk.getUTCFullYear(), wk.getUTCMonth() + 1, wk.getUTCDate() + ((wd - wd0 + 7) % 7)); if (!push(mk(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()))) { more = false; break; } }
+      if (!more) break;
+    } else if (freq === 'MONTHLY') {
+      const first = date(y0, mo0 + k * iv, 1), y = first.getUTCFullYear(), mo = first.getUTCMonth() + 1, dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      let days = [];
+      if (byday.length) for (const b of byday) {          // "2SU" = second Sunday, "-1FR" = last Friday
+        const mm = b.match(/^(-?\d)?(SU|MO|TU|WE|TH|FR|SA)$/); if (!mm) continue;
+        const wd = DAYS.indexOf(mm[2]), nth = mm[1] ? +mm[1] : 0;
+        const all = []; for (let d = 1; d <= dim; d++) if (date(y, mo, d).getUTCDay() === wd) all.push(d);
+        days.push(...(nth > 0 ? [all[nth - 1]] : nth < 0 ? [all[all.length + nth]] : all));
+      } else days = (r.BYMONTHDAY ? r.BYMONTHDAY.split(',').map(Number) : [d0]).map(d => (d < 0 ? dim + 1 + d : d));
+      days = days.filter(d => d >= 1 && d <= dim).sort((a, b) => a - b);
+      let more = true;
+      for (const d of days) if (!push(mk(y, mo, d))) { more = false; break; }
+      if (!more) break;
+    } else if (freq === 'YEARLY') { if (!push(mk(y0 + k * iv, mo0, d0))) break; }
+    else break;
+  }
+  return out;
+}
+// All events (expanded) from a feed, between from and to
+function eventsBetween(text, from, to, cal) {
+  const evs = parseIcs(text), out = [], overrides = new Map();
+  for (const e of evs) if (e.recurrenceId && e.uid) overrides.set(e.uid + '|' + e.recurrenceId.ms, e);
+  for (const e of evs) {
+    if (!e.start || e.status === 'CANCELLED') continue;
+    const len = e.end ? e.end.ms - e.start.ms : e.duration ? durationMs(e.duration) : (e.start.allDay ? 86400e3 : 0);
+    if (e.recurrenceId) { if (e.start.ms + len >= from && e.start.ms <= to) out.push(one(e, e.start.ms, len, cal)); continue; }
+    for (const t of occurrences(e, from - len, to)) {
+      if (e.exdates.includes(t) || overrides.has(e.uid + '|' + t)) continue;
+      if (t + len >= from) out.push(one(e, t, len, cal));
+    }
+  }
+  return out;
+}
+function one(e, t, len, cal) {
+  return { title: e.title || 'Event', start: t, end: t + len, allDay: !!e.start.allDay, location: e.location || '', calendar: cal.name || '', color: cal.color || '' };
+}
+
+// ---------------------------------------------------------------- the module
+function createSignage(ctx) {
+  // ctx: { root, latest, signedIn(req), serveFile(res, name), log, fetchWithTimeout }
+  const dir = path.join(ctx.root, 'signage'), mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
+  const blank = () => ({ display: { defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14 },
+                         calendars: [], slides: [] });
+  let content = blank();
+  try { content = { ...blank(), ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { /* first time */ }
+  let events = [], eventsAt = 0, eventsErr = {};
+
+  function save(next) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file + '.tmp', JSON.stringify(next, null, 1)); fs.renameSync(file + '.tmp', file);
+    content = next;
+  }
+  // What the content area may save: tidy and limit everything
+  const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const hhmm = v => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v || '').trim()) ? String(v).trim().padStart(5, '0') : '');
+  const ymd = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : '');
+  function clean(c) {
+    const d = c && c.display || {};
+    return {
+      display: { defaultSeconds: Math.max(3, Math.min(600, Number(d.defaultSeconds) || 10)), transition: d.transition === 'cut' ? 'cut' : 'fade',
+                 ticker: d.ticker !== false, tickerPlanTimes: d.tickerPlanTimes !== false, tickerEvents: d.tickerEvents !== false,
+                 eventDays: Math.max(1, Math.min(60, Number(d.eventDays) || 14)) },
+      calendars: (Array.isArray(c.calendars) ? c.calendars : []).slice(0, 12).map(x => ({ name: clip(x.name, 60), url: clip(x.url, 2000).trim(), color: clip(x.color, 20) }))
+        .filter(x => /^(https?|webcal):\/\//i.test(x.url)),
+      slides: (Array.isArray(c.slides) ? c.slides : []).slice(0, 200).map((s, i) => ({
+        id: clip(s.id || ('s' + Date.now().toString(36) + i), 40).replace(/[^\w-]/g, ''),
+        type: TYPES.includes(s.type) ? s.type : 'text', title: clip(s.title, 120), enabled: s.enabled !== false,
+        media: path.basename(clip(s.media, 200)), url: clip(s.url, 2000).trim(), fit: s.fit === 'contain' ? 'contain' : 'cover',
+        seconds: s.seconds === '' || s.seconds == null ? null : Math.max(3, Math.min(3600, Number(s.seconds) || 10)),
+        heading: clip(s.heading, 200), body: clip(s.body, 2000), bg: clip(s.bg, 30), color: clip(s.color, 30),
+        days: (Array.isArray(s.days) ? s.days : []).map(Number).filter(x => x >= 0 && x <= 6),
+        from: hhmm(s.from), to: hhmm(s.to), startDate: ymd(s.startDate), endDate: ymd(s.endDate),
+      })),
+    };
+  }
+  // Is a slide scheduled to show at this moment (this computer's local time)?
+  function onNow(s, now = new Date()) {
+    if (!s.enabled) return false;
+    const p2 = n => String(n).padStart(2, '0'), today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, hm = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
+    if (s.startDate && today < s.startDate) return false;
+    if (s.endDate && today > s.endDate) return false;
+    if (s.days.length && !s.days.includes(now.getDay())) return false;
+    if (s.from && s.to) return s.from <= s.to ? hm >= s.from && hm < s.to : hm >= s.from || hm < s.to;   // (overnight windows too)
+    if (s.from) return hm >= s.from;
+    if (s.to) return hm < s.to;
+    return true;
+  }
+
+  // Calendar feeds: read every 15 minutes, only when there are any
+  async function refreshEvents(force) {
+    const cals = content.calendars || [];
+    if (!cals.length) { events = []; return; }
+    if (!force && Date.now() - eventsAt < 15 * 60e3) return;
+    eventsAt = Date.now();
+    const from = Date.now() - 6 * 3600e3, to = Date.now() + (content.display.eventDays || 14) * 86400e3;
+    const all = [];
+    for (const c of cals) {
+      try {
+        const r = await ctx.fetchWithTimeout(c.url.replace(/^webcal:/i, 'https:'), {}, 15000);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const text = await r.text();
+        if (!/BEGIN:VCALENDAR/.test(text)) throw new Error('that address didn’t return a calendar (iCal)');
+        all.push(...eventsBetween(text, from, to, c));
+        delete eventsErr[c.url];
+      } catch (e) { eventsErr[c.url] = e.message; ctx.log(`Signage: calendar "${c.name || c.url.slice(0, 40)}": ${e.message}`); }
+    }
+    events = all.sort((a, b) => a.start - b.start).slice(0, 300);
+  }
+  setInterval(() => refreshEvents(false).catch(() => {}), 60e3);
+  setTimeout(() => refreshEvents(true).catch(() => {}), 3000);
+
+  // The next plan times from Planning Center (services, rehearsals, calls), for the ticker and the "services" slide
+  function planTimes() {
+    const pco = ctx.latest.pco || {}, now = Date.now();
+    return (pco.planTimes || []).map(t => ({ name: t.name || (t.type === 'service' ? 'Service' : t.type === 'rehearsal' ? 'Rehearsal' : ''), type: t.type,
+      start: Date.parse(t.startsAt), end: t.endsAt ? Date.parse(t.endsAt) : null })).filter(t => t.start && (t.end || t.start + 2 * 3600e3) > now)
+      .sort((a, b) => a.start - b.start).slice(0, 8)
+      .map(t => ({ ...t, plan: [pco.plan && pco.plan.serviceType, pco.plan && pco.plan.title].filter(Boolean).join(' · ') }));
+  }
+
+  // ---- HTTP
+  const json = (res, code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const readBody = (req, max) => new Promise((resolve, reject) => {
+    let b = ''; req.on('data', d => { b += d; if (b.length > max) { reject(new Error('too large')); req.destroy(); } });
+    req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(e); } });
+  });
+  function sendMedia(req, res, name) {   // with byte ranges, which Safari needs to play video
+    const f = path.join(mediaDir, path.basename(name)), type = MEDIA_EXT[path.extname(f).toLowerCase()];
+    let st; try { st = fs.statSync(f); } catch { res.writeHead(404); return res.end(); }
+    if (!type) { res.writeHead(404); return res.end(); }
+    const range = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
+    const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' };
+    if (range) {
+      let a = range[1] === '' ? st.size - +range[2] : +range[1], z = range[1] !== '' && range[2] !== '' ? +range[2] : st.size - 1;
+      if (a < 0) a = 0; if (z >= st.size) z = st.size - 1;
+      if (a > z) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+      res.writeHead(206, { ...head, 'Content-Range': `bytes ${a}-${z}/${st.size}`, 'Content-Length': z - a + 1 });
+      return fs.createReadStream(f, { start: a, end: z }).pipe(res);
+    }
+    res.writeHead(200, { ...head, 'Content-Length': st.size });
+    fs.createReadStream(f).pipe(res);
+  }
+  function mediaList() {
+    try { return fs.readdirSync(mediaDir).filter(f => MEDIA_EXT[path.extname(f).toLowerCase()]).map(f => { const st = fs.statSync(path.join(mediaDir, f)); return { name: f, size: st.size, type: MEDIA_EXT[path.extname(f).toLowerCase()].split('/')[0], at: st.mtimeMs }; }).sort((a, b) => b.at - a.at); }
+    catch { return []; }
+  }
+
+  async function handle(req, res, url) {
+    const p = url.pathname;
+    if (p === '/signage' || p === '/signage/') return ctx.serveFile(res, 'signage.html'), true;
+    if (p === '/signage/admin' || p === '/signage/admin/') return ctx.serveFile(res, 'signage-admin.html'), true;
+    if (p.startsWith('/signage/media/')) return sendMedia(req, res, decodeURIComponent(p.slice('/signage/media/'.length))), true;
+    // What a screen shows now (no sign-in: screens; no calendar addresses)
+    if (p === '/api/signage/now') {
+      await refreshEvents(false).catch(() => {});
+      const now = Date.now(), d = content.display;
+      return json(res, 200, { display: d, now, planTimes: planTimes(),
+        slides: content.slides.filter(s => onNow(s)).map(({ url, ...s }) => ({ ...s, url: s.type === 'web' ? url : '' })),
+        events: events.filter(e => e.end >= now && e.start <= now + d.eventDays * 86400e3).slice(0, 60) }), true;
+    }
+    if (!p.startsWith('/api/signage/admin/')) return false;
+    if (!ctx.signedIn(req)) return json(res, 401, { error: 'Please sign in' }), true;
+    if (req.method !== 'GET' && req.headers['x-dashboard-admin'] !== '1') return json(res, 403, { error: 'Missing header' }), true;
+    const route = p.slice('/api/signage/admin/'.length);
+    try {
+      if (route === 'content' && req.method === 'GET') return json(res, 200, { content, media: mediaList(), calendarErrors: eventsErr }), true;
+      if (route === 'content' && req.method === 'POST') {
+        const next = clean(await readBody(req, 2e6));
+        save(next); refreshEvents(true).catch(() => {});
+        ctx.log(`Signage: content saved (${next.slides.length} slide${next.slides.length === 1 ? '' : 's'}, ${next.calendars.length} calendar${next.calendars.length === 1 ? '' : 's'})`);
+        return json(res, 200, { ok: true, content: next }), true;
+      }
+      if (route === 'upload' && req.method === 'POST') {
+        const name = path.basename(String(url.searchParams.get('name') || '')).replace(/[^\w.\- ]/g, '_').slice(0, 120);
+        const ext = path.extname(name).toLowerCase();
+        if (!MEDIA_EXT[ext]) return json(res, 400, { error: 'Pictures (PNG, JPEG, GIF, WebP) and videos (MP4, MOV, WebM) only' }), true;
+        const len = Number(req.headers['content-length'] || 0);
+        if (len > MAX_UPLOAD) return json(res, 413, { error: 'That file is over 2 GB' }), true;
+        fs.mkdirSync(mediaDir, { recursive: true });
+        let final = name, k = 1;
+        while (fs.existsSync(path.join(mediaDir, final))) final = path.basename(name, ext) + '-' + (k++) + ext;   // never overwrite
+        const tmp = path.join(mediaDir, '.' + final + '.part');
+        await new Promise((resolve, reject) => {
+          let got = 0; const out = fs.createWriteStream(tmp);
+          req.on('data', d => { got += d.length; if (got > MAX_UPLOAD) { req.destroy(); out.destroy(); reject(new Error('That file is over 2 GB')); } });
+          req.pipe(out); out.on('finish', resolve); out.on('error', reject); req.on('error', reject);
+        }).catch(e => { try { fs.unlinkSync(tmp); } catch { /* fine */ } throw e; });
+        fs.renameSync(tmp, path.join(mediaDir, final));
+        return json(res, 200, { ok: true, name: final, media: mediaList() }), true;
+      }
+      if (route.startsWith('media/') && req.method === 'DELETE') {
+        const f = path.join(mediaDir, path.basename(decodeURIComponent(route.slice(6))));
+        if (content.slides.some(s => s.media === path.basename(f))) return json(res, 409, { error: 'A slide still uses this file. Remove it from the slide first.' }), true;
+        try { fs.unlinkSync(f); } catch { /* gone */ }
+        return json(res, 200, { ok: true, media: mediaList() }), true;
+      }
+      if (route === 'test-calendar' && req.method === 'POST') {
+        const { url: u } = await readBody(req, 4000);
+        if (!/^(https?|webcal):\/\//i.test(String(u || ''))) return json(res, 400, { ok: false, message: 'Paste the calendar’s iCal address (starts with https:// or webcal://)' }), true;
+        try {
+          const r = await ctx.fetchWithTimeout(String(u).replace(/^webcal:/i, 'https:'), {}, 15000);
+          if (!r.ok) return json(res, 200, { ok: false, message: `The calendar answered HTTP ${r.status}` }), true;
+          const text = await r.text();
+          if (!/BEGIN:VCALENDAR/.test(text)) return json(res, 200, { ok: false, message: 'That address didn’t return a calendar. Use the iCal (.ics) address, not the calendar’s web page.' }), true;
+          const next = eventsBetween(text, Date.now(), Date.now() + 14 * 86400e3, {}).sort((a, b) => a.start - b.start);
+          const t = e => new Date(e.start).toLocaleString([], { weekday: 'short', hour: e.allDay ? undefined : 'numeric', minute: e.allDay ? undefined : '2-digit' });
+          return json(res, 200, { ok: true, message: `Works: ${next.length} event${next.length === 1 ? '' : 's'} in the next 2 weeks` + (next.length ? ` (next: ${next[0].title}, ${t(next[0])})` : '') }), true;
+        } catch (e) { return json(res, 200, { ok: false, message: 'Couldn’t read it: ' + e.message }), true; }
+      }
+      return json(res, 404, { error: 'Not found' }), true;
+    } catch (e) { return json(res, 400, { error: e.message }), true; }
+  }
+  return { handle, _test: { parseIcs, eventsBetween, onNow, clean } };
+}
+
+module.exports = { createSignage, eventsBetween, parseIcs };

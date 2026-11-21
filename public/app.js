@@ -1338,12 +1338,45 @@
   var pickWas = null;
   setInterval(function () { var e = effPick(), k = e ? e.scope + e.p.planId + e.p.until : ''; if (k !== pickWas) { pickWas = k; usePick(); } }, 5e3);
   if (pick) usePick();
+  // ---- Off-hours signage (Settings → Pages → Off-hours signage): when nothing in the scheduled plan is within
+  // signageHours (no call, rehearsal or service coming up or under way, and Services Live isn't running), this page
+  // shows the signage player (/signage) over the dashboard. The player is only loaded while it shows, so it costs
+  // nothing during services. It never switches without a working Planning Center plan to go by.
+  // ?signage=1 shows it now (to try it), ?signage=0 never.
+  var signageEl = null;
+  function offHours() {
+    if (QS.signage === '1') return true;
+    if (QS.signage === '0' || !cfg.views || !V().signage || POPOUT) return false;
+    if (!schedPco || !schedPco.ok || (live && live.currentItemId)) return false;
+    var n = now(), H = (V().signageHours || 12) * 3600e3, times = schedPco.planTimes || [];
+    for (var i = 0; i < times.length; i++) {
+      var st = Date.parse(times[i].startsAt), en = times[i].endsAt ? Date.parse(times[i].endsAt) : st + 2 * 3600e3;
+      if (!isNaN(st) && n >= st - H && n <= en) return false;    // something is coming up, or under way
+    }
+    return true;
+  }
+  function applySignage() {
+    var on = offHours();
+    if (on && !signageEl) {
+      signageEl = document.createElement('iframe');
+      signageEl.id = 'signageFrame'; signageEl.src = '/signage?embed=1'; signageEl.setAttribute('allow', 'autoplay; fullscreen');
+      signageEl.title = 'Signage';
+      document.body.appendChild(signageEl);
+      toggleClass(document.body, 'signage-on', true);
+    } else if (!on && signageEl) {
+      signageEl.parentNode.removeChild(signageEl); signageEl = null;          // back to the dashboard; the player is gone
+      toggleClass(document.body, 'signage-on', false);
+    }
+  }
+  setInterval(applySignage, 30e3);
+  document.addEventListener('dash:config', function () { setTimeout(applySignage, 0); });
   function onPCO(d) {
     schedPco = d;
+    setTimeout(applySignage, 0);
     if (!effPick()) { pco = d; drawPlan(); }
     emit('dash:pco', d);
   }
-  function onLive(d) { live = d; renderItems(); renderAlerts(); emit('dash:live', d); }
+  function onLive(d) { live = d; setTimeout(applySignage, 0); renderItems(); renderAlerts(); emit('dash:live', d); }
   function onShure(d) { shure = d; renderMics(); }
   function onProdcom(d) { prodcom = d; renderTranscript(); renderAlerts(); }
   function onSpl(d) { spl = d; renderSpl(); }

@@ -838,6 +838,31 @@ day, e.g. the sound tech from a 6:30 call time to the end of the last service, a
 
 In `config.json`: `{ "type": "dose", "weighting": "A", "since": "06:30", "hours": 7, "standard": "niosh" }`.
 
+## 4e. Off-hours signage (slides, videos and calendars between services)
+When nothing is scheduled for a while, a page can turn into an information display (like Rise Vision):
+pictures, videos, announcements, web pages, upcoming calendar events, and a clock with the next service
+and rehearsal times from Planning Center. A bar along the bottom always keeps the next service times.
+
+- **Content and scheduling** live in their own area, separate from Settings: `http://<server-IP>:8080/signage/admin`
+  (same password as Settings).
+  - **Slides:** picture, video, announcement (heading + text, colors), web page, calendar list, or
+    "clock + next services". Each slide can have its own length, days of the week, a time window
+    (e.g. 07:00–21:00) and first/last dates. Videos play to the end unless a length is set.
+  - **Pictures and videos:** drag files in (PNG, JPG, GIF, WebP, MP4, WebM; up to 2 GB each). They are kept
+    in the `signage/` folder next to the dashboard (not in git).
+  - **Calendars:** paste an iCal (.ics) address and press Test.
+    - Google Calendar: calendar settings → *Integrate calendar* → *Secret address in iCal format*
+      (or the public address for a public calendar).
+    - Planning Center Calendar: *Feeds* / subscribe → copy the iCal link.
+    The addresses stay on the server; TVs only get the event names and times. Feeds are read every 15 minutes.
+  - **Display:** default slide length, fade or cut, and what the bottom bar shows.
+- **Which pages show it:** Settings → Pages → a page → *Off-hours signage*, and how many hours before a
+  service it gives the screen back (default 12). It also stays off while Services Live is running.
+- **A dedicated signage TV:** open `http://<server-IP>:8080/signage` (always signage).
+- **To test a page:** add `?signage=1` to its address (`?signage=0` turns it off).
+- Light on the server: the TVs ask for the slide list once a minute and pictures/videos are plain files;
+  nothing runs when no calendars are added.
+
 ## 5. Run it and point the TVs at it
 - Windows: double-click `start-windows.bat`. To start it at boot, add a shortcut to it in `shell:startup`.
 - Mac: double-click `start-mac.command`. To start it at login, add it under System Settings → General → Login Items.

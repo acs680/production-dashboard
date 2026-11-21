@@ -1162,6 +1162,11 @@
           box.append(h('div', { class: 'help' }, 'Width and height are relative: a column with 2 is twice as wide as one with 1, and a row with 2 twice as tall. Panels that have nothing to show (e.g. no plan notes) step aside for the others. On a screen too narrow for a row’s columns, that row scrolls left and right.'));
           return box;
         }, { wide: true })),
+      card('Off-hours signage', 'During the week this page can become an information screen: slides, videos, web pages (e.g. Google Slides), announcements and calendar events, with the next service and rehearsal times along the bottom. The content and its schedule are edited separately, at /signage/admin.',
+        F(viewPath('signage'), 'Show signage off-hours', 'When nothing in the scheduled plan (call, rehearsal or service) is within the hours below, and Services Live isn’t running, this page shows the signage instead. It comes back by itself as a plan time gets close.', () => toggle(viewPath('signage'))),
+        F(viewPath('signageHours'), 'When nothing is scheduled within', null, () => textInput(viewPath('signageHours'), { type: 'number', min: 1, max: 168, unit: 'hours' }), { showIf: () => !!v.signage }),
+        F(null, 'Content', null, () => h('div', { class: 'inline' }, h('a', { class: 'btn small', href: '/signage/admin', target: '_blank', rel: 'noopener' }, 'Edit signage content ↗'),
+          h('a', { class: 'btn small', href: '/signage', target: '_blank', rel: 'noopener' }, 'Open the player ↗')))),
       card('Comms', get('intercom.enabled') ? 'This page’s intercom: a Comms button that opens it as a station (best on a screen with a mouse or touch and a headset), or listening in the background with nothing on screen.' : 'Turn on the intercom under Intercom first.',
         F(viewPath('commsStation'), 'Intercom station', null, () => select(viewPath('commsStation'), [['', 'None'], ...((get('intercom.stations') || []).filter(x => x && x.name).map(x => [x.name, x.name]))])),
         F(viewPath('commsMode'), 'How', 'Listen in the background: the page joins by itself, listen only, with nothing on screen, e.g. the green room. Browsers play sound only after one click or tap on the page, so it shows “Click anywhere to turn on comms audio” until then (or set the TV’s browser to allow sound; see the README).',
