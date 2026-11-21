@@ -48,7 +48,7 @@ function createLive(o) {
       '-map', '0:v:0', '-map', audioIn,
       '-vf', `yadif=mode=0:deint=interlaced,scale=-2:${h},format=yuv420p`,
       '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'main',
-      '-b:v', kbps + 'k', '-maxrate', kbps + 'k', '-bufsize', kbps * 2 + 'k', '-force_key_frames', 'expr:gte(t,n_forced*2)', '-sc_threshold', '0',
+      '-b:v', kbps + 'k', '-maxrate', kbps + 'k', '-bufsize', kbps * 2 + 'k', '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t-prev_forced_t,2))', '-sc_threshold', '0',
       '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000',
       '-f', 'hls', '-hls_time', '2', '-hls_list_size', '5', '-hls_flags', 'delete_segments+independent_segments+omit_endlist+temp_file',
       '-hls_segment_filename', path.join(out, 'seg_%06d.ts'), path.join(out, 'index.m3u8')];
@@ -67,6 +67,9 @@ function createLive(o) {
     catch (e) { lastErr = e.message; proc = null; return; }
     const me = proc;
     o.log(`Live video: started (${c.source === 'url' ? 'stream' : 'capture ' + (c.video || 'test')})`);
+    // the exact command, to try by hand (a password in a stream address is hidden)
+    const q = a => /^[\w@%+=:,./-]+$/.test(a) ? a : `"${a.replace(/(["\\$`])/g, '\\$1')}"`;
+    o.log('Live video: ' + [o.ffmpegPath() || 'ffmpeg', ...args(c, dir)].map(a => q(String(a).replace(/(:\/\/)[^/@\s]+@/, '$1***@'))).join(' '));
     me.stderr.on('data', d => { errLines.push(...String(d).split(/\r?\n/).filter(Boolean)); errLines = errLines.slice(-60); });
     me.on('error', e => { lastErr = e.code === 'ENOENT' ? 'ffmpeg wasn’t found. Install it, or set its location under “This signage tool”.' : e.message; });
     me.on('exit', code => {
