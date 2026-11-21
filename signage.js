@@ -200,7 +200,7 @@ function createSignage(ctx) {
         if (kind === 'webhook') Object.assign(s, {
           token: /^[a-f0-9]{32,64}$/.test(String(x.token || '')) ? x.token : crypto.randomBytes(20).toString('hex'),   // empty = make a new secret
           minutes: Math.max(5, Math.min(1440, Number(x.minutes) || 60)), severity: ['Extreme', 'Severe', 'Moderate', 'Minor'].includes(x.severity) ? x.severity : 'Severe',
-          tests: x.tests === true, fields: clip(x.fields, 600) });
+          tests: x.tests === true, fields: clip(x.fields, 600), only: clip(x.only, 600) });
         return s;
       }).filter(x => x.kind === 'webhook' || (x.kind === 'nws' ? x.area : /^https?:\/\//i.test(x.url))) };
   }

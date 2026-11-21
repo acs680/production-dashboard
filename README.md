@@ -883,16 +883,35 @@ and rehearsal times from Planning Center. A bar along the bottom always keeps th
       while setting up, send a test from the platform, and press *Check* (or watch *Right now*).
     - Pushed alerts are kept in `signage/pushed-alerts.json`, so a restart doesn't lose one mid-emergency.
     - *New secret* changes the address (the old one stops working); give the platform the new one.
+    - *Only these alert types* limits what this webhook shows. Use it whenever the platform has silent alerts:
+      a webhook doesn't say whether an alert is silent, and a silent alert must never appear on a public screen.
     - **The platform has to be able to reach this computer from the internet.** Don't port-forward 8080: that
       would put the whole dashboard on the internet. Open only the webhook path, over https:
-      - Tailscale Funnel (if you already use Tailscale): turn on Funnel for the tailnet in the Tailscale admin
-        console, then on the dashboard computer run
+      - **A Cloudflare Tunnel you already have** (e.g. the one the paging bridge uses for Emergent): the tunnel
+        can send to any computer on the network, not just the one it runs on. In Cloudflare Zero Trust →
+        Networks → Tunnels → that tunnel → *Public hostnames*, add a hostname (e.g. `signage-alerts.<domain>`)
+        with **Path** `^/api/signage/cap-webhook/` and **Service** `http://<this computer's IP>:8080`. Give this
+        computer a reserved IP address. If a WAF / custom rule only lets webhook POSTs through, add this path to it.
+        Put `https://signage-alerts.<domain>` in *This dashboard's public address*.
+      - Tailscale Funnel: turn on Funnel for the tailnet in the Tailscale admin console, then on this computer run
         `tailscale funnel --bg --set-path /api/signage/cap-webhook http://127.0.0.1:8080/api/signage/cap-webhook`
         and put `https://<computer-name>.<tailnet>.ts.net` in *This dashboard's public address*.
-      - Cloudflare Tunnel: an ingress rule with `path: ^/api/signage/cap-webhook` to `http://localhost:8080`,
-        followed by a catch-all `http_status:404`.
-      Then open the webhook address in a browser from a phone off the church Wi-Fi: it should say
+      Then open the webhook address in a browser from a phone off the network: it should say
       "Signage alert webhook". Any other address on that hostname should not reach the dashboard.
+  - **Emergent (E3)**: both of its webhook formats are understood. Add a second webhook in Emergent's *Webhook*
+    Power-Up next to any existing one (e.g. the paging bridge's), with:
+    - the URL: the webhook address from the content area;
+    - format **E3 Standard** (or CAP Standard: both work);
+    - **Notify on alert** and **Notify on end** both on. The alert stays on screen until Emergent says it has
+      ended (24 hours at most; *Take down what it sent* clears it sooner). A type change replaces it, and late
+      or repeated webhooks are ignored;
+    - *Groups & alerts*: only the alert types meant for everyone to see, never silent ones. Also list those
+      types in *Only these alert types*;
+    - the username / password / extra header fields can stay empty: the secret is in the address (filling them
+      in does no harm).
+    Emergent's messages carry the alert type and group but no text or level: the screen shows the type (e.g.
+    *Lockdown*) and the group as the area, at *No level given* (Severe fills the screen). Drills show only with
+    *Test and drill messages → Show, marked TEST*.
   - *Test: strip* / *Test: whole screen* puts a clearly marked test on every signage screen for 2 minutes.
   - Screens check every 15 seconds. Alerts appear on `/signage` and on pages while they're showing signage
     (not over the production dashboard during a service). The feed addresses and webhook secrets stay on the server.

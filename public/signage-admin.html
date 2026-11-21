@@ -306,6 +306,7 @@
       <div class="hook">${s.token ? `<code>${esc(base + '/api/signage/cap-webhook/' + s.token)}</code><button data-hcopy>Copy</button><button data-hnew title="The old address stops working">New secret</button><button data-hclear>Take down what it sent</button>` : '<span class="muted">Save to get this webhook’s address.</span>'}</div>
       <div class="more"><label class="f"><span>Show an alert with no end time for (minutes)</span><input type="number" min="5" max="1440" data-sk="minutes" value="${esc(s.minutes || 60)}"></label>
       <label class="f"><span>Test and drill messages</span><select data-sk="tests"><option value="false"${s.tests ? '' : ' selected'}>Don’t show</option><option value="true"${s.tests ? ' selected' : ''}>Show, marked TEST</option></select></label>
+      <label class="f" style="grid-column:1/-1"><span>Only these alert types (comma-separated; empty = all). The webhook doesn’t say if an alert is silent: list only types meant for everyone to see</span><input data-sk="only" value="${esc(s.only || '')}" placeholder="Lockdown, Shelter in Place, Evacuate, Severe Weather"></label>
       <label class="f" style="grid-column:1/-1"><span>Its own JSON fields (only if it doesn’t send CAP and the alert shows wrong): field=path, …</span><input data-sk="fields" value="${esc(s.fields || '')}" placeholder="event=alert.type, headline=alert.title, description=alert.message, severity=alert.priority, area=building"></label></div>
       ${res}</div>`;
       return `<div class="asrc" data-s="${i}"><div class="k">${s.kind === 'nws' ? 'National Weather Service' : 'CAP feed'}</div>
@@ -337,7 +338,7 @@
   });
   $('addNws').onclick = () => { content.alerts.sources.push({ name: 'Weather', kind: 'nws', area: '', url: '', match: '' }); draw(); };
   $('addCap').onclick = () => { content.alerts.sources.push({ name: '', kind: 'url', area: '', url: '', match: '' }); draw(); };
-  $('addHook').onclick = () => { content.alerts.sources.push({ name: 'School alerts', kind: 'webhook', area: '', url: '', match: '', token: '', minutes: 60, severity: 'Severe', tests: false, fields: '' }); draw(); $('saveMsg').textContent = 'Save to get the webhook’s address'; };
+  $('addHook').onclick = () => { content.alerts.sources.push({ name: 'School alerts', kind: 'webhook', area: '', url: '', match: '', token: '', minutes: 60, severity: 'Severe', tests: false, fields: '', only: '' }); draw(); $('saveMsg').textContent = 'Save to get the webhook’s address'; };
   async function refreshAlerts() {
     try {
       const j = await api('alerts'); aStatus = j.status || [];
