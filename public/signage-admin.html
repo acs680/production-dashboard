@@ -58,6 +58,9 @@
   .gate { max-width: 360px; margin: 15vh auto; }
   .bar { height: 4px; background: var(--accent); width: 0; transition: width 0.2s; border-radius: 2px; }
   .asrc { display: grid; grid-template-columns: 1fr 2.2fr 1.4fr auto auto; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; }
+  .asrc .hook { grid-column: 1 / -1; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+  .asrc .hook code { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(127,127,127,0.15); font-size: 0.85em; }
+  .asrc .more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.5rem; align-items: center; }
   .asrc .k { grid-column: 1 / -1; font-size: 0.8em; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
   .alist div { padding: 0.3rem 0; border-bottom: 1px solid var(--line); color: var(--text); }
   .sv { display: inline-block; font-size: 0.75em; font-weight: 800; border-radius: 4px; padding: 0.05rem 0.4rem; margin-right: 0.4rem; color: #fff; }
@@ -103,7 +106,8 @@
     </div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Sources</h3>
     <div id="asrc"></div>
-    <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button></div>
+    <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button><button id="addHook">+ Webhook (alerting system pushes to us)</button></div>
+    <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This dashboard’s public address for webhooks (optional, e.g. your Tailscale Funnel or Cloudflare Tunnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://church-mac.tail1234.ts.net"></label>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
     <div id="aNow" class="muted">…</div>
     <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
@@ -289,25 +293,42 @@
   let aStatus = [];
   function drawAlerts() {
     const a = content.alerts;
-    document.querySelectorAll('[data-a]').forEach(el => { const v = a[el.dataset.a]; el.value = typeof v === 'boolean' ? String(v) : v; });
+    document.querySelectorAll('[data-a]').forEach(el => { const v = a[el.dataset.a]; el.value = typeof v === 'boolean' ? String(v) : v == null ? '' : v; });
+    const base = (a.publicBase || location.origin).replace(/\/+$/, '');
+    $('pubRow').classList.toggle('hidden', !a.sources.some(s => s.kind === 'webhook'));
     $('asrc').innerHTML = a.sources.map((s, i) => { const st = aStatus[i];
+      const res = `<div class="muted" data-sres style="grid-column:1/-1">${st && st.ok === false ? '<span class="bad">✗ ' + esc(st.error) + '</span>' : st && st.ok ? (s.kind === 'webhook' ? `<span class="ok">✓ Last message ${esc(new Date(st.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}: ${esc(st.note)} · ${st.count} showing</span>` : `<span class="ok">✓ Reading it: ${st.count} showing</span>`) : ''}</div>`;
+      if (s.kind === 'webhook') return `<div class="asrc" data-s="${i}"><div class="k">Webhook (pushed by an alerting system)</div>
+      <input data-sk="name" value="${esc(s.name)}" placeholder="Name, e.g. School alerts">
+      <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Main Campus">
+      <select data-sk="severity" title="When a message doesn’t say how serious it is">${['Extreme', 'Severe', 'Moderate', 'Minor'].map(v => `<option value="${v}"${s.severity === v ? ' selected' : ''}>No level given: ${v}</option>`).join('')}</select>
+      <button data-stest>Check</button><button class="icon" data-sdel title="Remove">✕</button>
+      <div class="hook">${s.token ? `<code>${esc(base + '/api/signage/cap-webhook/' + s.token)}</code><button data-hcopy>Copy</button><button data-hnew title="The old address stops working">New secret</button><button data-hclear>Take down what it sent</button>` : '<span class="muted">Save to get this webhook’s address.</span>'}</div>
+      <div class="more"><label class="f"><span>Show an alert with no end time for (minutes)</span><input type="number" min="5" max="1440" data-sk="minutes" value="${esc(s.minutes || 60)}"></label>
+      <label class="f"><span>Test and drill messages</span><select data-sk="tests"><option value="false"${s.tests ? '' : ' selected'}>Don’t show</option><option value="true"${s.tests ? ' selected' : ''}>Show, marked TEST</option></select></label>
+      <label class="f" style="grid-column:1/-1"><span>Its own JSON fields (only if it doesn’t send CAP and the alert shows wrong): field=path, …</span><input data-sk="fields" value="${esc(s.fields || '')}" placeholder="event=alert.type, headline=alert.title, description=alert.message, severity=alert.priority, area=building"></label></div>
+      ${res}</div>`;
       return `<div class="asrc" data-s="${i}"><div class="k">${s.kind === 'nws' ? 'National Weather Service' : 'CAP feed'}</div>
       <input data-sk="name" value="${esc(s.name)}" placeholder="${s.kind === 'nws' ? 'Weather' : 'Name, e.g. County EMA'}">
       ${s.kind === 'nws' ? `<input data-sk="area" value="${esc(s.area)}" placeholder="Area: TN, or TNC001 / TNZ062, or 36.10,-84.13">` : `<input data-sk="url" value="${esc(s.url)}" placeholder="https://… (CAP 1.2 XML, ATOM or GeoJSON)">`}
       <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Anderson, 047001">
       <button data-stest>Test</button><button class="icon" data-sdel title="Remove">✕</button>
-      <div class="muted" data-sres style="grid-column:1/-1">${st && st.ok === false ? '<span class="bad">✗ ' + esc(st.error) + '</span>' : st && st.ok ? `<span class="ok">✓ Reading it: ${st.count} showing</span>` : ''}</div></div>`; }).join('')
-      || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude.</p>';
+      ${res}</div>`; }).join('')
+      || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude. For a school or district alerting system that sends webhooks, add a Webhook.</p>';
   }
   document.querySelectorAll('input[data-a]:not([type=number])').forEach(el => el.addEventListener('input', () => { content.alerts[el.dataset.a] = el.value; dirty(); }));
   document.querySelectorAll('[data-a]').forEach(el => el.addEventListener('change', () => {
     const k = el.dataset.a; content.alerts[k] = k === 'enabled' ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
-  $('asrc').addEventListener('input', e => { const el = e.target.closest('[data-s]'); if (el && e.target.dataset.sk) { content.alerts.sources[+el.dataset.s][e.target.dataset.sk] = e.target.value; dirty(); } });
+  $('asrc').addEventListener('input', e => { const el = e.target.closest('[data-s]'), k = e.target.dataset.sk; if (el && k) { const t = e.target;
+    content.alerts.sources[+el.dataset.s][k] = k === 'tests' ? t.value === 'true' : t.type === 'number' ? Number(t.value) : t.value; dirty(); } });
   $('asrc').addEventListener('click', async e => {
     const el = e.target.closest('[data-s]'); if (!el) return;
     const i = +el.dataset.s;
     if (e.target.closest('[data-sdel]')) { content.alerts.sources.splice(i, 1); aStatus.splice(i, 1); return draw(); }
+    if (e.target.closest('[data-hcopy]')) { const c = el.querySelector('code').textContent; try { await navigator.clipboard.writeText(c); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren(el.querySelector('code')); } return; }
+    if (e.target.closest('[data-hnew]')) { if (confirm('Make a new secret address? The alerting system must then be given the new one.')) { content.alerts.sources[i].token = ''; draw(); $('saveMsg').textContent = 'Save to get the new address'; } return; }
+    if (e.target.closest('[data-hclear]')) { try { await api('clear-pushed', { method: 'POST', headers: H, body: JSON.stringify({ token: content.alerts.sources[i].token }) }); refreshAlerts(); } catch (er) { alert(er.message); } return; }
     if (e.target.closest('[data-stest]')) {
       const out = el.querySelector('[data-sres]'); out.textContent = 'Checking…';
       try { const j = await api('test-alert-source', { method: 'POST', headers: H, body: JSON.stringify({ source: content.alerts.sources[i] }) }); out.innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; }
@@ -316,6 +337,7 @@
   });
   $('addNws').onclick = () => { content.alerts.sources.push({ name: 'Weather', kind: 'nws', area: '', url: '', match: '' }); draw(); };
   $('addCap').onclick = () => { content.alerts.sources.push({ name: '', kind: 'url', area: '', url: '', match: '' }); draw(); };
+  $('addHook').onclick = () => { content.alerts.sources.push({ name: 'School alerts', kind: 'webhook', area: '', url: '', match: '', token: '', minutes: 60, severity: 'Severe', tests: false, fields: '' }); draw(); $('saveMsg').textContent = 'Save to get the webhook’s address'; };
   async function refreshAlerts() {
     try {
       const j = await api('alerts'); aStatus = j.status || [];

@@ -868,9 +868,34 @@ and rehearsal times from Planning Center. A bar along the bottom always keeps th
   - Choose the lowest level to show, and which alerts fill the whole screen (default: severe or extreme happening
     now, i.e. warnings); you can also list events that always fill the screen, and events never to show.
     Everything else runs in a strip along the top. Cancelled, expired, test and exercise messages are left out.
+  - *Webhook*: for alerting systems that only **push** (a school or district mass-notification platform with a
+    "webhook" or "CAP endpoint" setting) instead of publishing a feed. Add *Webhook*, Save, and copy the address
+    it shows (`…/api/signage/cap-webhook/<secret>`) into the platform's webhook setting. Choose **CAP** as the
+    format if the platform offers it; its own JSON or form fields work too (title / message / severity / location
+    and similar names are found automatically; *Its own JSON fields* maps any others, e.g.
+    `event=alert.type, description=alert.body`). Instead of the secret in the address, the platform may send it
+    as an `X-Webhook-Token` or `Authorization: Bearer` header to `…/api/signage/cap-webhook`.
+    - An **all clear** or cancel message takes the alert down (a CAP Cancel, or the platform's own message
+      saying cancel / all clear / ended / resolved). Otherwise it shows until it expires, or for *Show an alert with
+      no end time for* (60 minutes by default). *Take down what it sent* clears it by hand.
+    - A message with no level counts as *No level given* (Severe by default, which fills the screen).
+    - Test and drill messages are left out unless *Test and drill messages → Show, marked TEST*: turn that on
+      while setting up, send a test from the platform, and press *Check* (or watch *Right now*).
+    - Pushed alerts are kept in `signage/pushed-alerts.json`, so a restart doesn't lose one mid-emergency.
+    - *New secret* changes the address (the old one stops working); give the platform the new one.
+    - **The platform has to be able to reach this computer from the internet.** Don't port-forward 8080: that
+      would put the whole dashboard on the internet. Open only the webhook path, over https:
+      - Tailscale Funnel (if you already use Tailscale): turn on Funnel for the tailnet in the Tailscale admin
+        console, then on the dashboard computer run
+        `tailscale funnel --bg --set-path /api/signage/cap-webhook http://127.0.0.1:8080/api/signage/cap-webhook`
+        and put `https://<computer-name>.<tailnet>.ts.net` in *This dashboard's public address*.
+      - Cloudflare Tunnel: an ingress rule with `path: ^/api/signage/cap-webhook` to `http://localhost:8080`,
+        followed by a catch-all `http_status:404`.
+      Then open the webhook address in a browser from a phone off the church Wi-Fi: it should say
+      "Signage alert webhook". Any other address on that hostname should not reach the dashboard.
   - *Test: strip* / *Test: whole screen* puts a clearly marked test on every signage screen for 2 minutes.
   - Screens check every 15 seconds. Alerts appear on `/signage` and on pages while they're showing signage
-    (not over the production dashboard during a service). The feed addresses stay on the server.
+    (not over the production dashboard during a service). The feed addresses and webhook secrets stay on the server.
 - Light on the server: the TVs ask for the slide list once a minute and pictures/videos are plain files;
   nothing runs when no calendars are added.
 

@@ -10,10 +10,13 @@
  *   (/signage) is a separate page that a dashboard page loads only while it's in off-hours mode.
  * - Calendar feeds are iCal addresses (Google Calendar's "secret address in iCal format", Planning Center Calendar's
  *   iCal feed, Outlook...). They stay on the server; screens only get the events.
+ * - Emergency alerts (cap.js) are read from feeds, or pushed by an alerting platform to
+ *   /api/signage/cap-webhook/<secret>: the only signage address worth opening to the internet (see README 4e).
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { createCap } = require('./cap');
 
 const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
@@ -147,11 +150,14 @@ function createSignage(ctx) {
   const dir = path.join(ctx.root, 'signage'), mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
   const blank = () => ({ display: { defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14 },
                          calendars: [], slides: [], alerts: blankAlerts() });
-  const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60 });
+  const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '' });
   let content = blank();
   try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}) } }; } catch { /* first time */ }
   // Emergency alerts (CAP): only fetched while turned on with a source added
-  const cap = createCap({ config: () => content.alerts, fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log });
+  const pushedFile = path.join(dir, 'pushed-alerts.json');
+  const cap = createCap({ config: () => content.alerts, fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log, store: {
+    load: () => JSON.parse(fs.readFileSync(pushedFile, 'utf8')),
+    save: o => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(pushedFile + '.tmp', JSON.stringify(o)); fs.renameSync(pushedFile + '.tmp', pushedFile); } } });
   let events = [], eventsAt = 0, eventsErr = {};
 
   function save(next) {
@@ -188,9 +194,26 @@ function createSignage(ctx) {
     return { enabled: a.enabled === true, minSeverity: SEVS.includes(a.minSeverity) ? a.minSeverity : 'Moderate',
       takeover: ['now', 'severe', 'extreme', 'off'].includes(a.takeover) ? a.takeover : 'now',
       always: clip(a.always, 600), ignore: clip(a.ignore, 600), pollSeconds: Math.max(30, Math.min(900, Number(a.pollSeconds) || 60)),
-      sources: (Array.isArray(a.sources) ? a.sources : []).slice(0, 8).map(x => ({ name: clip(x.name, 60), kind: x.kind === 'url' ? 'url' : 'nws',
-        area: clip(x.area, 300).trim(), url: clip(x.url, 2000).trim(), match: clip(x.match, 300) }))
-        .filter(x => x.kind === 'nws' ? x.area : /^https?:\/\//i.test(x.url)) };
+      publicBase: /^https?:\/\/[^\s/]+/i.test(String(a.publicBase || '').trim()) ? clip(a.publicBase, 300).trim().replace(/\/+$/, '') : '',
+      sources: (Array.isArray(a.sources) ? a.sources : []).slice(0, 8).map(x => {
+        const kind = ['url', 'webhook'].includes(x.kind) ? x.kind : 'nws', s = { name: clip(x.name, 60), kind, area: clip(x.area, 300).trim(), url: clip(x.url, 2000).trim(), match: clip(x.match, 300) };
+        if (kind === 'webhook') Object.assign(s, {
+          token: /^[a-f0-9]{32,64}$/.test(String(x.token || '')) ? x.token : crypto.randomBytes(20).toString('hex'),   // empty = make a new secret
+          minutes: Math.max(5, Math.min(1440, Number(x.minutes) || 60)), severity: ['Extreme', 'Severe', 'Moderate', 'Minor'].includes(x.severity) ? x.severity : 'Severe',
+          tests: x.tests === true, fields: clip(x.fields, 600) });
+        return s;
+      }).filter(x => x.kind === 'webhook' || (x.kind === 'nws' ? x.area : /^https?:\/\//i.test(x.url))) };
+  }
+  // A webhook's secret, checked in constant time
+  function webhookFor(token) {
+    const t = Buffer.from(String(token || ''));
+    return content.alerts.sources.find(s => s.kind === 'webhook' && s.token.length === t.length && crypto.timingSafeEqual(Buffer.from(s.token), t)) || null;
+  }
+  const hits = new Map();   // ip -> [times]: a webhook gets at most 60 messages a minute from one address
+  function tooMany(ip) {
+    const now = Date.now(), l = (hits.get(ip) || []).filter(t => now - t < 60e3); l.push(now); hits.set(ip, l);
+    if (hits.size > 500) for (const [k, v] of hits) if (now - v[v.length - 1] > 60e3) hits.delete(k);
+    return l.length > 60;
   }
   // Is a slide scheduled to show at this moment (this computer's local time)?
   function onNow(s, now = new Date()) {
@@ -239,6 +262,11 @@ function createSignage(ctx) {
 
   // ---- HTTP
   const json = (res, code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const readRaw = (req, max) => new Promise((resolve, reject) => {
+    const parts = []; let n = 0;
+    req.on('data', d => { n += d.length; if (n > max) { reject(new Error('too large')); req.destroy(); } else parts.push(d); });
+    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8'))); req.on('error', reject);
+  });
   const readBody = (req, max) => new Promise((resolve, reject) => {
     let b = ''; req.on('data', d => { b += d; if (b.length > max) { reject(new Error('too large')); req.destroy(); } });
     req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(e); } });
@@ -279,6 +307,19 @@ function createSignage(ctx) {
     }
     // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
     if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens() }), true;
+    // Alerts pushed by an alerting platform: the secret is the last part of the address (or an X-Webhook-Token /
+    // Authorization: Bearer header on /api/signage/cap-webhook). A wrong secret looks like any unknown address.
+    if (p === '/api/signage/cap-webhook' || p.startsWith('/api/signage/cap-webhook/')) {
+      const auth = String(req.headers.authorization || '').match(/^Bearer\s+(\S+)/i);
+      const src = webhookFor(p.slice('/api/signage/cap-webhook/'.length) || req.headers['x-webhook-token'] || (auth && auth[1]));
+      if (!src) return json(res, 404, { error: 'Not found' }), true;
+      if (req.method === 'GET' || req.method === 'HEAD') return json(res, 200, { ok: true, message: 'Signage alert webhook. Send alerts with POST (CAP XML or JSON).' }), true;
+      if (req.method !== 'POST' && req.method !== 'PUT') return json(res, 405, { error: 'Use POST' }), true;
+      if (tooMany(String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim())) return json(res, 429, { error: 'Too many messages' }), true;
+      let body; try { body = await readRaw(req, 1e6); } catch { return json(res, 413, { error: 'Over 1 MB' }), true; }
+      const r = cap.receive(src, body, req.headers['content-type']);
+      return json(res, r.ok ? 200 : 400, r), true;
+    }
     if (!p.startsWith('/api/signage/admin/')) return false;
     if (!ctx.signedIn(req)) return json(res, 401, { error: 'Please sign in' }), true;
     if (req.method !== 'GET' && req.headers['x-dashboard-admin'] !== '1') return json(res, 403, { error: 'Missing header' }), true;
@@ -293,6 +334,11 @@ function createSignage(ctx) {
       }
       if (route === 'send-test-alert' && req.method === 'POST') { const b = await readBody(req, 2000); cap.sendTest(b.seconds, b.takeover); return json(res, 200, { ok: true }), true; }
       if (route === 'clear-test-alert' && req.method === 'POST') { cap.clearTest(); return json(res, 200, { ok: true }), true; }
+      if (route === 'clear-pushed' && req.method === 'POST') {   // take down what a webhook pushed (if the platform's all clear never came)
+        const src = webhookFor((await readBody(req, 2000)).token);
+        if (src) cap.clearPushed(src);
+        return json(res, 200, { ok: !!src }), true;
+      }
       if (route === 'content' && req.method === 'POST') {
         const next = clean(await readBody(req, 2e6));
         save(next); refreshEvents(true).catch(() => {}); cap.poll(true).catch(() => {});
