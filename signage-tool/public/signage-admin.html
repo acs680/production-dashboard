@@ -66,6 +66,7 @@
   .pl { display: grid; grid-template-columns: 12rem 1fr auto auto auto; gap: 0.5rem; align-items: center; }
   .pl code { overflow-wrap: anywhere; font-size: 0.85em; padding: 0.3rem 0.5rem; border-radius: 6px; background: rgba(127, 127, 127, 0.15); }
   @media (max-width: 700px) { .pl { grid-template-columns: 1fr auto; } .pl code { grid-column: 1 / -1; } }
+  #alertsCard.srp-off .srp-only { display: none; }   /* SRP format off: its settings out of the way */
   .srp-acts { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
   .srp-act { display: grid; grid-template-columns: 10rem 3.2rem 1fr 12rem auto; gap: 0.5rem; align-items: center; }
   .srp-name { display: flex; align-items: center; gap: 0.45rem; } .srp-ic { width: 2.2rem; height: 2.2rem; border-radius: 50%; flex: none; }
@@ -134,7 +135,7 @@
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">School safety format (SRP)</h3>
     <p class="help">For schools and organizations that have adopted the Standard Response Protocol of the <a href="https://iloveuguys.org" target="_blank" rel="noopener">“I Love U Guys” Foundation</a>: an alert from a source with <i>SRP format</i> checked whose event, headline, instructions or description names <b>Hold, Secure</b> (or Lockout), <b>Lockdown, Evacuate</b> or <b>Shelter</b> fills the screen in that action’s format: its color, its icon, the action and its directive, then the alert’s own words. The icons, actions and directives are the Foundation’s and are shown as published (its terms of use: no changes to the actions and directives; Evacuate and Shelter may add local details).</p>
     <div class="grid2"><label class="f"><span>SRP format</span><select id="srpOn"><option value="false">Off</option><option value="true">On</option></select></label></div>
-    <div id="srpActs" class="srp-acts"></div>
+    <div id="srpActs" class="srp-acts srp-only"></div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
     <div id="aNow" class="muted">…</div>
     <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
@@ -456,14 +457,14 @@
       <label class="f"><span>Test and drill messages</span><select data-sk="tests"><option value="false"${s.tests ? '' : ' selected'}>Don’t show</option><option value="true"${s.tests ? ' selected' : ''}>Show, marked TEST</option></select></label>
       <label class="f" style="grid-column:1/-1"><span>Only these alert types (comma-separated; empty = all). The webhook doesn’t say if an alert is silent: list only types meant for everyone to see</span><input data-sk="only" value="${esc(s.only || '')}" placeholder="Lockdown, Shelter in Place, Evacuate, Severe Weather"></label>
       <label class="f" style="grid-column:1/-1"><span>Its own JSON fields (only if it doesn’t send CAP and the alert shows wrong): field=path, …</span><input data-sk="fields" value="${esc(s.fields || '')}" placeholder="event=alert.type, headline=alert.title, description=alert.message, severity=alert.priority, area=building"></label></div>
-      <label class="row muted" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
+      <label class="row muted srp-only" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
       ${res}</div>`;
       return `<div class="asrc" data-s="${i}"><div class="k">${s.kind === 'nws' ? 'National Weather Service' : 'CAP feed'}</div>
       <input data-sk="name" value="${esc(s.name)}" placeholder="${s.kind === 'nws' ? 'Weather' : 'Name, e.g. County EMA'}">
       ${s.kind === 'nws' ? `<input data-sk="area" value="${esc(s.area)}" placeholder="Area: TN, or TNC001 / TNZ062, or 36.10,-84.13">` : `<input data-sk="url" value="${esc(s.url)}" placeholder="https://… (CAP 1.2 XML, ATOM or GeoJSON)">`}
       <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Anderson, 047001">
       <button data-stest>Test</button><button class="icon" data-sdel title="Remove">✕</button>
-      <label class="row muted" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
+      <label class="row muted srp-only" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
       ${res}</div>`; }).join('')
       || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude. For a school or district alerting system that sends webhooks, add a Webhook.</p>';
   }
@@ -536,6 +537,7 @@
   function drawSrp() {
     const r = content.alerts.srp || {};
     $('srpOn').value = String(!!r.enabled);
+    $('alertsCard').classList.toggle('srp-off', !r.enabled);
     const pics = media.filter(m => m.type === 'image');
     $('srpActs').innerHTML = SRP.map(([k, nm]) => { const x = r[k] || {};
       const local = k === 'evacuate' || k === 'shelter', icon = x.icon || 'official';
@@ -546,7 +548,7 @@
         `${pics.map(m => `<option ${m.name === icon ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` +
         `<button type="button" data-srptest="${k}">Test</button></div>`; }).join('') + `<p class="muted" style="font-size:0.85em;margin:0.2rem 0 0">SRP icons, actions and directives: © The “I Love U Guys” Foundation; trademarks of the Foundation. Used under its <a href="https://iloveuguys.org/Legal-Stuff.html#Terms-and-Conditions" target="_blank" rel="noopener">terms of use</a> (see <code>signage-tool/public/srp/NOTICE.txt</code>).</p>`;
   }
-  $('srpOn').onchange = () => { content.alerts.srp.enabled = $('srpOn').value === 'true'; dirty(); };
+  $('srpOn').onchange = () => { content.alerts.srp.enabled = $('srpOn').value === 'true'; $('alertsCard').classList.toggle('srp-off', !content.alerts.srp.enabled); dirty(); };
   $('srpActs').addEventListener('input', e => {
     const row = e.target.closest('[data-srp]'), f = e.target.dataset.sf; if (!row || !f) return;
     content.alerts.srp[row.dataset.srp][f] = e.target.value; if (f === 'color') row.querySelector('b').style.background = e.target.value; dirty();
