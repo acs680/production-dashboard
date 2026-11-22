@@ -28,6 +28,7 @@ async function main() {
   ok(JSON.stringify(pickMode(['Supported modes:', '  1280x720@[1.000000 30.000000]fps', '  640x480@[1.000000 30.000000]fps'])) === '{"size":"1280x720","rate":"30"}', 'FaceTime-style camera: 720p at 30');
   ok(JSON.stringify(pickMode(['Supported modes:', '  1920x1080@[59.940060 59.940060]fps', '  1280x720@[59.940060 59.940060]fps'])) === '{"size":"1920x1080","rate":"59.940060"}', 'capture box: its own rate');
   ok(pickMode(['Error opening input files: Input/output error']) === null, 'no mode list: nothing to pick');
+  ok(JSON.stringify(pickMode(['Supported modes:', '  1552x1552@[1.000000 30.000000]fps', '  1920x1080@[1.000000 30.000000]fps', '  1280x720@[1.000000 30.000000]fps', '  1080x1920@[1.000000 30.000000]fps'])) === '{"size":"1920x1080","rate":"30"}', 'newer Mac camera: 1080p, not the square Center Stage mode');
   ok(/Privacy & Security/.test(explain(['Cannot use FaceTime HD Camera (not authorized)'])), 'camera permission explained');
   const port = await freePort();
   await new Promise(r => dash.listen(0, r));

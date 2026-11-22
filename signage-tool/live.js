@@ -47,17 +47,26 @@ function createLive(o) {
   }
   function args(c, out) {
     const h = QUALITY[c.quality] ? Number(c.quality) : 720, kbps = QUALITY[h];
-    const audioIn = c.source === 'device' && (TEST || (process.platform === 'linux' && c.audio)) ? '1:a:0' : '0:a:0?';
+    const dev = c.source === 'device', audio = !dev || TEST || !!c.audio;   // a stream may have sound; a device only if one is chosen
+    const audioIn = dev && (TEST || (process.platform === 'linux' && c.audio)) ? '1:a:0' : '0:a:0?';
     return ['-hide_banner', '-loglevel', 'warning', '-nostdin', ...inputArgs(c),
-      '-map', '0:v:0', '-map', audioIn,
+      '-map', '0:v:0', ...(audio ? ['-map', audioIn] : ['-an']),
       // Capture devices (Mac especially) stamp frames from the computer's start-up time: start at 0, or ffmpeg fills the gap
-      // with copies of the first frame (hours of them) and the stream never appears
-      '-vf', `setpts=PTS-STARTPTS,yadif=mode=0:deint=interlaced,scale=-2:${h},format=yuv420p`, '-af', 'asetpts=PTS-STARTPTS',
+      // with copies of the first frame (hours of them) and the stream never appears. And a fixed output frame rate: a
+      // camera whose rate ffmpeg can't work out otherwise counts as its clock (1,000,000 fps), with the same result.
+      '-vf', `setpts=PTS-STARTPTS,fps=${outRate(c)},yadif=mode=0:deint=interlaced,scale=-2:${h},format=yuv420p`,
+      ...(audio ? ['-af', 'asetpts=PTS-STARTPTS'] : []),
       '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'main',
       '-b:v', kbps + 'k', '-maxrate', kbps + 'k', '-bufsize', kbps * 2 + 'k', '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t-prev_forced_t,2))', '-g', '120', '-sc_threshold', '0',
-      '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000',
+      ...(audio ? ['-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000'] : []),
       '-f', 'hls', '-hls_time', '2', '-hls_list_size', '5', '-hls_flags', 'delete_segments+independent_segments+omit_endlist+temp_file',
       '-hls_segment_filename', path.join(out, 'seg_%06d.ts'), path.join(out, 'index.m3u8')];
+  }
+  // The frame rate sent to the screens: the device's (as picked), 30 otherwise; 50/60 fps sources at half (plenty for a lobby)
+  function outRate(c) {
+    const m = c.source === 'device' && modeFor[c.video], r = m ? Number(m.rate) : 30;
+    const out = !Number.isFinite(r) || r <= 0 ? 30 : r > 31 ? r / 2 : r;
+    return Math.abs(out - 29.97) < 0.02 ? '30000/1001' : Math.abs(out - 30) < 0.02 ? '30' : String(Math.round(out * 1000) / 1000);
   }
   const keyOf = c => JSON.stringify([c.source, c.video, c.audio, c.url, c.quality]);
 
@@ -220,7 +229,9 @@ function pickMode(lines) {
     modes.push({ size: m[1] + 'x' + m[2], rate, area: m[1] * m[2], fps: +rate });
   }
   if (!modes.length) return null;
-  modes.sort((a, b) => b.area - a.area || Math.abs(a.fps - 30) - Math.abs(b.fps - 30));
+  // 16:9 up to 1920x1080 first (the screens are 16:9 and the stream is at most 1080p), then the biggest
+  const good = m => { const [w, h] = m.size.split('x').map(Number); return Math.abs(w / h - 16 / 9) < 0.03 && w * h <= 1920 * 1080; };
+  modes.sort((a, b) => good(b) - good(a) || b.area - a.area || Math.abs(a.fps - 30) - Math.abs(b.fps - 30));
   return { size: modes[0].size, rate: modes[0].rate };
 }
 
