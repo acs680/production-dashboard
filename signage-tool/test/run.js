@@ -174,6 +174,40 @@ async function main() {
     await wait(13000); r = await call('/api/signage/admin/live-status'); ok(!r.j.running, 'ffmpeg stops when no screen watches');
   } else console.log('(ffmpeg not installed: live video stream not tested)');
 
+  // ---- designed slides: cleaned on save; renderer, designer and fonts served
+  const c3 = (await call('/api/signage/admin/content')).j.content;
+  c3.live = { source: 'off' };
+  c3.slides = [{ type: 'design', bar: true, design: { bg: { kind: 'image', media: '../../config.json', dim: 500, color: 'red' },
+    layers: [{ kind: 'text', text: 'Hi', x: 99999, y: 10, w: 1, h: 200, style: { font: 'Comic Sans', size: 9000, color: 'javascript:x', bg: '#123456', bgOpacity: 50 } },
+             { kind: 'script', text: 'nope' }, { kind: 'countdown', source: 'Service Countdown', style: {} }] } }];
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+  const dz = r.j.content.slides[0].design, l0 = dz.layers[0];
+  ok(r.code === 200 && dz.bg.media === 'config.json' && dz.bg.dim === 90 && dz.bg.color === '#0b0d10', 'design background cleaned (file name only, limits, colors)');
+  ok(dz.layers.length === 2 && l0.x === 3840 && l0.w === 8 && l0.style.font === 'Inter' && l0.style.size === 600 && l0.style.color === '#ffffff' && l0.style.bg === '#123456', 'design layers cleaned (unknown kinds dropped, sizes, fonts, colors)');
+  ok(r.j.content.slides[0].bar === true, 'bottom bar choice kept');
+  for (const f of ['/signage/design.js', '/signage/designer.js', '/signage/vendor/fonts/fonts.css', '/signage/vendor/fonts/inter.woff2'])
+    ok((await fetch(base + f)).status === 200, 'served: ' + f);
+  ok((await fetch(base + '/signage/vendor/fonts/..%2F..%2Fconfig.json')).status === 404, 'only font files');
+  r = await call('/api/signage/now'); ok(r.j.slides[0].type === 'design' && r.j.slides[0].design.layers.length === 2, 'the player gets the design');
+  // ---- in a browser (if Playwright is installed): a design fills the screen, and an emergency alert stays above every layer
+  let pw = null; try { pw = require('playwright'); } catch { /* not installed */ }
+  if (pw) {
+    c3.slides = [{ type: 'design', design: { bg: { kind: 'color', color: '#223344' }, layers: [
+      { kind: 'shape', x: -200, y: -200, w: 2400, h: 1500, style: { bg: '#ff00ff' } },
+      { kind: 'text', text: 'TOP LAYER', x: 0, y: 0, w: 1920, h: 1080, style: { size: 200, bg: '#00ff00', bgOpacity: 60 } }] } }];
+    await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+    const br = await pw.chromium.launch(), pg = await br.newPage({ viewport: { width: 1280, height: 720 } });
+    await pg.goto(base + '/signage'); await pg.waitForTimeout(1500);
+    const fill = await pg.evaluate(() => { const r = document.querySelector('.layer.on .dz').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
+    ok(fill.join() === '0,0,1280,720', 'a design fills the screen (' + fill + ')');
+    await call('/api/signage/admin/send-test-alert', { method: 'POST', headers: A, body: '{"takeover":true}' });
+    await pg.evaluate(() => new Promise(r => setTimeout(r, 0))); await pg.reload(); await pg.waitForTimeout(1500);
+    const cover = await pg.evaluate(() => { let n = 0, a = 0; for (let x = 10; x < innerWidth; x += 90) for (let y = 10; y < innerHeight; y += 70) { n++; const e = document.elementFromPoint(x, y); if (e && e.closest('#alert')) a++; } return [a, n]; });
+    ok(cover[0] === cover[1], `a full-screen alert covers every layer (${cover[0]}/${cover[1]} points)`);
+    await call('/api/signage/admin/clear-test-alert', { method: 'POST', headers: A, body: '{}' });
+    await br.close();
+  } else console.log('(Playwright not installed: the in-browser checks were skipped)');
+
   // re-saving keeps the secrets
   const cur = (await call('/api/signage/admin/content')).j.content;
   r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(cur) }); ok(r.j.content.alerts.sources[0].token === tokE3, 'secret kept on save');

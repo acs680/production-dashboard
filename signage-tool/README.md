@@ -47,6 +47,23 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
     "clock + next services", **live video** or **countdown** (see section 4). Each slide can have its own length,
     days of the week, a time window (e.g. 07:00–21:00), first/last dates, and **Show: only while a service is on /
     only when no service is on** (from the plan times). Videos play to the end unless a length is set.
+  - **Designed slides** (*+ Designed slide…*): a 1920×1080 canvas, laid out like a commercial signage platform.
+    - Start from a template (countdown over a picture or a video, welcome + live video, announcement with a
+      picture, coming up, live video with a lower third, big statement, clock and service times, or blank), then
+      **Open the designer**.
+    - **Background:** a color, gradient, picture (optionally with a slow zoom), video or the live video, with
+      *Darken* and a *Tint* so text on top stays readable.
+    - **Layers on top**, in any order: text, countdown (to the next service or a ProPresenter timer), clock,
+      picture, video, live video, calendar events, service times, and shapes (panels, bars, frosted glass).
+      Each has a font (Inter, Montserrat, Oswald, Playfair Display, or the system font; bundled, so the TVs need no
+      internet), size, weight, color, alignment, a box (background, gradient, rounded corners, border, shadow,
+      blur), and an entrance animation (fade, rise, zoom, slide in) with a delay.
+    - In the designer: click a layer, drag to move, drag a corner to resize (Shift keeps the shape), arrows to
+      nudge (Shift: 10 px); it snaps to the edges, the center and other layers. The layer list sets the order (↑ ↓),
+      hides, duplicates and deletes. Undo/redo (Ctrl+Z / Ctrl+Shift+Z), Delete, Ctrl+D. *▶ Play* shows the
+      animations. What the designer shows is what the screens show (the same drawing code).
+    - The bottom bar is hidden on a designed slide unless the slide asks for it; emergency alerts always cover
+      every layer, and a full-screen alert mutes its live video.
   - **Pictures and videos:** drag files in (PNG, JPG, GIF, WebP, MP4, WebM; up to 2 GB each). They are kept
     in the tool's `data/` folder (not in git).
   - **Calendars:** paste an iCal (.ics) address and press Test.

@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signage content</title>
+<link rel="stylesheet" href="/signage/vendor/fonts/fonts.css">
+<script src="/signage/design.js"></script>
+<script src="/signage/designer.js"></script>
 <style>
   :root { --bg: #0d1014; --panel: #151a21; --panel-2: #1c222b; --line: #2a313c; --text: #eef0f3; --muted: #95a0ae; --dim: #66707d;
           --accent: #4ea1ff; --accent-ink: #00142b; --ok: #34d17a; --warn: #ffb020; --bad: #ff5d5f; }
@@ -81,6 +84,7 @@
     <p class="help">Shown in this order, each for its time (a video plays to its end). Give a slide days, times or dates to show it only then. Production dashboard pages show these when nothing is scheduled for a while (the dashboard’s Settings → Pages → Off-hours signage); <a href="/signage" target="_blank" rel="noopener">/signage</a> shows them on any screen.</p>
     <div id="slides" class="slides"></div>
     <div class="add"><span class="muted">Add:</span>
+      <button data-add="design" class="primary">+ Designed slide…</button>
       <button data-add="image">Picture</button><button data-add="video">Video</button><button data-add="web">Web page / Google Slides</button>
       <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="services">Clock & next services</button>
       <button data-add="live">Live video</button><button data-add="countdown">Countdown</button></div>
@@ -173,7 +177,7 @@
   const $ = id => document.getElementById(id);
   const H = { 'Content-Type': 'application/json', 'X-Dashboard-Admin': '1' };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', services: 'Clock & next services', live: 'Live video', countdown: 'Countdown' };
+  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', services: 'Clock & next services', live: 'Live video', countdown: 'Countdown', design: 'Designed slide' };
   const WHEN = { '': 'Any time', service: 'Only while a service is on', noservice: 'Only when no service is on' };
   const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   let content = null, saved = '', media = [], open = {}, calErr = {};
@@ -255,6 +259,7 @@
     }
     if (s.type === 'text') return `<div class="thumb" style="background:${esc(s.bg || '#14213d')};color:${esc(s.color || '#fff')}">Aa</div>`;
     if (s.type === 'live') return `<div class="thumb" style="background:#000;color:#ff5a5a">● LIVE</div>`;
+    if (s.type === 'design') return `<div class="thumb dz-thumb" data-dzthumb="${esc(s.id)}"></div>`;
     if (s.type === 'countdown') return `<div class="thumb" style="background:${esc(s.bg || '#0b0d10')};color:${esc(s.color || '#fff')}">0:00</div>`;
     return `<div class="thumb">${esc(TYPE[s.type])}</div>`;
   }
@@ -271,6 +276,9 @@
     if (s.type === 'text') h += field('Heading', `<input data-k="heading" value="${v('heading')}">`, true) + field('Text', `<textarea data-k="body">${v('body')}</textarea>`, true) +
       field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#14213d'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`);
     if (s.type === 'calendar') h += field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Coming up">`);
+    if (s.type === 'design') h += `<div class="f wide"><div class="dz-thumb" data-dzbig="${esc(s.id)}" style="aspect-ratio:16/9;width:100%;max-width:30rem;border-radius:8px"></div></div>` +
+      `<div class="f wide"><div class="row"><button type="button" class="primary" data-design>Open the designer</button><span class="muted">Layers, pictures, text, countdowns, live video…</span></div></div>` +
+      field('Bottom bar (clock and what’s next)', `<select data-k="bar"><option value="false" ${s.bar ? '' : 'selected'}>Hidden on this slide</option><option value="true" ${s.bar ? 'selected' : ''}>Shown over it</option></select>`);
     if (s.type === 'live') h += field('Fit', `<select data-k="fit"><option value="contain" ${s.fit === 'contain' ? 'selected' : ''}>Show it all (bars)</option><option value="cover" ${s.fit !== 'contain' ? 'selected' : ''}>Fill the screen (crop)</option></select>`) +
       field('Sound', `<select data-k="sound"><option value="false" ${s.sound ? '' : 'selected'}>Off</option><option value="true" ${s.sound ? 'selected' : ''}>On</option></select>`) +
       `<div class="f wide muted">The video comes from the source under <b>Live video and countdowns</b> below. A live video slide on its own (e.g. “Only while a service is on”) stays on screen for as long as it’s scheduled. Sound needs the TV’s browser to allow it (see the README); otherwise it plays muted.</div>`;
@@ -295,12 +303,26 @@
         <button data-edit>${open[s.id] ? 'Done' : 'Edit'}</button><button class="icon" data-del title="Remove">✕</button></div>
       ${open[s.id] ? `<div class="slide-body">${slideBody(s, i)}</div>` : ''}</div>`).join('')
       : '<p class="muted">No slides yet: the player shows the clock and the next service times. Add a slide below.</p>';
+    // designed slides: small pictures drawn by the same renderer as the screens
+    thumbs.forEach(a => a.destroy()); thumbs = [];
+    box.querySelectorAll('[data-dzthumb],[data-dzbig]').forEach(t => { const sl = content.slides.find(x => x.id === (t.dataset.dzthumb || t.dataset.dzbig)); if (sl && window.Designer) thumbs.push(Designer.thumb(t, sl.design)); });
+  }
+  let thumbs = [], preview = { planTimes: [], events: [] }, timerList = [];
+  async function previewData() {   // the real upcoming services and events, for the designer's preview
+    try { const r = await fetch('/api/signage/now'); const j = await r.json(); preview = { planTimes: j.planTimes || [], events: j.events || [] }; } catch { /* offline */ }
+    return preview;
+  }
+  async function openDesigner(s) {
+    await previewData();
+    Designer.open(s.design, { title: s.title || 'Designed slide', media, data: preview, timerNames: timerList,
+      onDone: d => { s.design = d; draw(); } });
   }
   $('slides').addEventListener('click', e => {
     const el = e.target.closest('[data-i]'); if (!el) return;
     const i = +el.dataset.i, s = content.slides[i];
     if (e.target.closest('[data-edit]')) { open[s.id] = !open[s.id]; return draw(); }
     if (e.target.closest('[data-del]')) { if (confirm('Remove this slide?')) { content.slides.splice(i, 1); draw(); } return; }
+    if (e.target.closest('[data-design]')) return openDesigner(s);
     const mv = e.target.closest('[data-mv]'); if (mv) { const j = i + +mv.dataset.mv; [content.slides[i], content.slides[j]] = [content.slides[j], content.slides[i]]; return draw(); }
     const d = e.target.closest('[data-day]'); if (d) { const k = +d.dataset.day; s.days = (s.days || []).includes(k) ? s.days.filter(x => x !== k) : [...(s.days || []), k].sort(); return draw(); }
   });
@@ -309,7 +331,7 @@
     const s = content.slides[+el.dataset.i];
     if (e.target.matches('[data-on]')) { s.enabled = e.target.checked; return draw(); }
     const k = e.target.dataset.k; if (!k) return;
-    s[k] = k === 'seconds' ? (e.target.value === '' ? null : Number(e.target.value)) : k === 'sound' ? e.target.value === 'true' : e.target.value;
+    s[k] = k === 'seconds' ? (e.target.value === '' ? null : Number(e.target.value)) : k === 'sound' || k === 'bar' ? e.target.value === 'true' : e.target.value;
     // Redraw only for choices that change the editor (a picture, colors); typed boxes keep focus moving normally
     if (e.target.tagName === 'SELECT' || e.target.type === 'color') return draw();
     summary(el, s); dirty();
@@ -323,6 +345,17 @@
   document.querySelector('.add').addEventListener('click', e => {
     const b = e.target.closest('[data-add]'); if (!b) return;
     const t = b.dataset.add;
+    if (t === 'design') {   // from a template, then straight into the designer
+      return Designer.pickTemplate((d, tpl) => {
+        const s = { id: 's' + Date.now().toString(36), type: 'design', title: tpl && tpl.id !== 'blank' ? tpl.name : '', enabled: true, media: '', url: '', fit: 'cover', seconds: null, heading: '', body: '',
+          bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: '', sound: false, source: '', after: '', bar: false, design: d };
+        // fill the template's pictures/videos with the first uploaded ones, as a start
+        const img = media.find(m => m.type === 'image'), vid = media.find(m => m.type === 'video');
+        if (d.bg.kind === 'image' && img) d.bg.media = img.name; if (d.bg.kind === 'video' && vid) d.bg.media = vid.name;
+        d.layers.forEach(l => { if (l.kind === 'image' && img) l.media = img.name; if (l.kind === 'video' && vid) l.media = vid.name; });
+        content.slides.push(s); open[s.id] = true; draw(); openDesigner(s);
+      });
+    }
     const s = { id: 's' + Date.now().toString(36), type: t, title: '', enabled: true, media: '', url: '', fit: t === 'live' ? 'contain' : 'cover', seconds: null, heading: '', body: '',
       bg: t === 'countdown' ? '#0b0d10' : '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: t === 'live' ? 'service' : '', sound: false, source: '', after: '' };
     content.slides.push(s); open[s.id] = true; draw();
@@ -520,7 +553,7 @@
   async function loadTimerNames() {
     try {
       const t = await api('timer-names');
-      $('timerNames').innerHTML = t.names.map(n => `<option value="${esc(n)}">`).join('');
+      timerList = t.names; $('timerNames').innerHTML = t.names.map(n => `<option value="${esc(n)}">`).join('');
       $('ppMsg').innerHTML = t.connected ? `ProPresenter timers (through the dashboard): ${t.names.map(esc).join(', ') || 'none'}` : `ProPresenter timers aren’t available: ${esc(t.error || 'not connected')}. They come through the production dashboard (its address is under “This signage tool”).`;
     } catch { /* signed out */ }
   }

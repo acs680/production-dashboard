@@ -133,9 +133,9 @@ function ppTimers() {
 }
 
 // ---------------------------------------------------------------- HTTP
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 function serveFile(res, name) {
-  const rel = /^vendor\/[\w.-]+\.js$/.test(name) ? name : path.basename(name);   // the pages, and the vendored player library
+  const rel = /^vendor\/(fonts\/)?[\w.-]+\.(js|css|woff2)$/.test(name) && !name.includes('..') ? name : path.basename(name);   // the pages, and the vendored library and fonts
   fs.readFile(path.join(ROOT, 'public', rel), (err, buf) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     const head = { 'Content-Type': MIME[path.extname(name)] || 'application/octet-stream', 'Cache-Control': rel.startsWith('vendor/') ? 'max-age=86400' : 'no-cache', 'X-Content-Type-Options': 'nosniff' };

@@ -4,14 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signage</title>
+<link rel="stylesheet" href="/signage/vendor/fonts/fonts.css">
+<script src="/signage/design.js"></script>
 <style>
   /* Off-hours signage player: slides fill the screen, a bar along the bottom keeps the next service times */
   :root { --bg: #0b0d10; --text: #f2f4f7; --muted: #9aa4b2; --accent: #4ea1ff; --live: #34d17a; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { font-size: clamp(10px, 1vw, 40px); }
   html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: none; }
-  #stage { position: absolute; inset: 0; top: var(--top, 0); bottom: var(--bar, 0); }
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: none; }
+  .dzwrap { position: absolute; inset: 0; overflow: hidden; background: #000; }
+  .dz-live video { object-fit: cover; }
+  /* Stacking, bottom to top: slides (#stage, its own stacking context so no design layer can rise above the rest),
+     the bottom bar (2), the live box (3), the corner countdown (4), the alert strip (5), a full-screen alert (10) */
+  #stage { position: absolute; inset: 0; top: var(--top, 0); bottom: var(--bar, 0); z-index: 0; isolation: isolate; }
   .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 0.9s ease; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .layer.on { opacity: 1; }
   body.cut .layer { transition: none; }
@@ -36,7 +42,8 @@
   .svc .next b { display: block; font-size: 1.1em; }
   .svc .next span { color: var(--muted); font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
   #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5.2rem; display: flex; align-items: center; gap: 2.4rem; padding: 0 2.4rem;
-    background: rgba(13, 16, 20, 0.92); border-top: 1px solid #2a313c; font-size: 2rem; white-space: nowrap; overflow: hidden; }
+    background: linear-gradient(180deg, rgba(20, 24, 31, 0.86), rgba(9, 11, 15, 0.96)); border-top: 1px solid rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font-size: 2rem; white-space: nowrap; overflow: hidden; z-index: 2; }
   #bar.hidden { display: none; }
   #barClock { font-weight: 800; font-variant-numeric: tabular-nums; font-size: 2.4rem; }
   #barNext { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
@@ -112,7 +119,20 @@
     return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   }
   var data = null, list = [], idx = -1, front = 0, timer = null, video = null, skew = 0, ncTimer = null, current = null;
-  var lives = [null, null], boxLive = null, timers = { list: [], got: 0 };
+  var lives = [null, null], designs = [null, null], boxLive = null, timers = { list: [], got: 0 };
+  // Designed slides (design.js) and live video
+  function slideHasLive(s) {
+    if (!s) return false;
+    if (s.type === 'live') return true;
+    var d = s.type === 'design' && s.design;
+    return !!d && ((d.bg && d.bg.kind === 'live') || (d.layers || []).some(function (l) { return l.kind === 'live' && !l.hidden; }));
+  }
+  // The bottom bar: off on designed slides unless the slide asks for it (a design fills the whole screen)
+  function applyBar() {
+    var shown = !!(data && data.display && data.display.ticker) && !(current && current.type === 'design' && !current.bar);
+    $('bar').className = shown ? '' : 'hidden';
+    document.documentElement.style.setProperty('--bar', shown ? '5.2rem' : '0px');
+  }
 
   // ---- Live video (HLS from this tool: /signage/live/index.m3u8). Safari/iOS/many TVs play it natively; others use
   // hls.js (loaded only when needed). It reconnects by itself, and is muted while an emergency alert fills the screen.
@@ -234,7 +254,7 @@
   function muteLives() { var on = alertUp(); lives.forEach(function (l) { if (l) l.mute(on); }); if (boxLive) boxLive.mute(on); }
   // The box in a corner: when the settings say, and not while a live video slide fills the screen
   function applyBox() {
-    var b = (data && data.display && data.display.box) || {}, want = !!(data && data.live && data.live.box) && !(current && current.type === 'live'), el = $('lbox');
+    var b = (data && data.display && data.display.box) || {}, want = !!(data && data.live && data.live.box) && !slideHasLive(current), el = $('lbox');
     if (want && !boxLive) { el.className = (b.size || 'medium') + ' ' + (b.corner || 'br'); boxLive = Live(el, !!b.sound); }
     else if (!want && boxLive) { boxLive.destroy(); boxLive = null; el.className = 'hidden'; }
     else if (want) el.className = (b.size || 'medium') + ' ' + (b.corner || 'br');
@@ -255,7 +275,8 @@
   }
   function needTimers() {
     var k = data && data.display && data.display.countdown;
-    return (k && k.source === 'timer' && k.timer) || list.some(function (s) { return s.type === 'countdown' && s.source; });
+    return (k && k.source === 'timer' && k.timer) || list.some(function (s) { return (s.type === 'countdown' && s.source) ||
+      (s.type === 'design' && s.design && (s.design.layers || []).some(function (l) { return l.kind === 'countdown' && l.source; })); });
   }
   function loadTimers() {
     if (!data || !needTimers()) return;
@@ -289,9 +310,7 @@
       skew = (data.now || Date.now()) - Date.now();
       $('msg').style.display = 'none';
       document.body.className = data.display && data.display.transition === 'cut' ? 'cut' : '';
-      var shown = !!(data.display && data.display.ticker);
-      $('bar').className = shown ? '' : 'hidden';
-      document.documentElement.style.setProperty('--bar', shown ? '5.2rem' : '0px');
+      applyBar();
       // the slides scheduled for now; with none, the built-in "coming up" slide (never a blank screen)
       list = (data.slides || []).length ? data.slides : [{ id: '_services', type: 'services' }];
       // the slide on screen isn't scheduled any more (e.g. a service just started): move on now
@@ -309,6 +328,7 @@
     if (s.type === 'image') return '<img src="/signage/media/' + encodeURIComponent(s.media) + '" alt="">';
     if (s.type === 'video') return '<video src="/signage/media/' + encodeURIComponent(s.media) + '" muted playsinline autoplay preload="auto"></video>';
     if (s.type === 'live') return '<div class="livew" data-live></div>';
+    if (s.type === 'design') return '<div class="dzwrap" data-design></div>';
     if (s.type === 'countdown') return '<div class="cd" style="background:' + esc(s.bg || '#0b0d10') + ';color:' + esc(s.color || '#ffffff') + '"><div class="cdl">' +
       esc(s.heading || (s.source ? s.source : 'Service starts in')) + '</div><div class="cdt" data-cd="' + esc(s.source || 'service') + '" data-after="' + esc(s.after || '') + '"></div></div>';
     if (s.type === 'web') return '<iframe src="' + esc(s.url) + '" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>';
@@ -341,6 +361,8 @@
     var s = list[idx], back = 1 - front, el = $('L' + back);
     var secs0 = (s.seconds || (data && data.display && data.display.defaultSeconds) || 10) * 1000;
     if (current && current.id === s.id && s.type === 'live' && lives[front]) { current = s; timer = setTimeout(next, secs0); return; }   // the same live video again: keep it playing
+    if (current && current.id === s.id && s.type === 'design' && designs[front] && JSON.stringify(current.design) === JSON.stringify(s.design)) { current = s; timer = setTimeout(next, secs0); return; }   // the same design (alone): keep it, don't replay it
+    designs[back] = null;
     if (lives[back]) { lives[back].destroy(); lives[back] = null; }
     current = s;
     el.className = 'layer' + (s.fit === 'contain' ? ' contain' : '');
@@ -350,9 +372,16 @@
     var show = function () {
       el.className += ' on'; $('L' + front).className = $('L' + front).className.replace(' on', '');
       var old = front; front = back;
-      if (lives[old]) setTimeout(function () { if (front !== old && lives[old]) { lives[old].destroy(); lives[old] = null; } }, 1200);   // after the fade
-      applyBox(); countdowns();
+      if (lives[old]) setTimeout(function () { if (front !== old && lives[old]) { lives[old].destroy(); lives[old] = null; designs[old] = null; } }, 1200);   // after the fade
+      applyBar(); applyBox(); countdowns();
     };
+    var dw = el.querySelector('[data-design]');
+    if (dw && window.SignageDesign) {
+      var api = window.SignageDesign.render(s.design || {}, { data: data, remaining: remaining, live: function (box, snd) { return Live(box, snd); } });
+      window.SignageDesign.fitInto(api, dw);
+      designs[back] = api; lives[back] = { mute: api.mute, destroy: api.destroy };
+      show(); timer = setTimeout(next, secs); return;
+    }
     var lw = el.querySelector('[data-live]');
     if (lw) { lives[back] = Live(lw, !!s.sound); show(); timer = setTimeout(next, secs); return; }
     var img = el.querySelector('img'), v = el.querySelector('video');
@@ -456,7 +485,7 @@
   loadAlerts();
   setInterval(loadAlerts, 15e3);
   setInterval(load, 60e3);
-  setInterval(function () { tick(); bar(); countdowns(); }, 1000);
+  setInterval(function () { tick(); bar(); countdowns(); if (designs[front]) designs[front].tick(); }, 1000);
   setInterval(loadTimers, 5000);
 })();
 </script>

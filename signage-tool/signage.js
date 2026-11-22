@@ -26,7 +26,35 @@ const { createLive, URL_OK } = require('./live');
 const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
                     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;          // 2 GB per file
-const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services', 'live', 'countdown'];
+const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services', 'live', 'countdown', 'design'];
+// Designed slides (public/design.js): a 1920x1080 canvas with a background and layers
+const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'services', 'shape'];
+const FONTS = ['Inter', 'Montserrat', 'Oswald', 'Playfair Display', 'System'];
+const hex = v => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : '');
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d; };
+function cleanDesign(s) {
+  const b = s.bg || {}, txt = (v, n) => String(v == null ? '' : v).slice(0, n);
+  return {
+    bg: { kind: ['color', 'gradient', 'image', 'video', 'live'].includes(b.kind) ? b.kind : 'color', color: hex(b.color) || '#0b0d10', color2: hex(b.color2) || '#14213d',
+      angle: num(b.angle, 0, 360, 135), media: path.basename(txt(b.media, 200)), fit: b.fit === 'contain' ? 'contain' : 'cover', motion: b.motion === 'zoom' ? 'zoom' : 'none',
+      dim: num(b.dim, 0, 90, 0), tint: hex(b.tint), tintOpacity: num(b.tintOpacity, 0, 100, 0), sound: b.sound === true },
+    layers: (Array.isArray(s.layers) ? s.layers : []).slice(0, 40).filter(l => l && LAYER_KINDS.includes(l.kind)).map((l, i) => {
+      const st = l.style || {};
+      return { id: txt(l.id || 'l' + i, 20).replace(/[^\w-]/g, ''), kind: l.kind, hidden: l.hidden === true, name: txt(l.name, 60),
+        x: num(l.x, -1920, 3840, 0), y: num(l.y, -1080, 2160, 0), w: num(l.w, 8, 3840, 400), h: num(l.h, 8, 2160, 200),
+        text: txt(l.text, 2000), source: txt(l.source, 80).trim(), after: txt(l.after, 120), format: ['ampm', 'time', 'date', 'datetime'].includes(l.format) ? l.format : 'ampm',
+        media: path.basename(txt(l.media, 200)), fit: l.kind === 'text' ? l.fit !== false : l.fit === 'contain' ? 'contain' : 'cover', sound: l.sound === true,
+        count: num(l.count, 1, 12, 4), groupDays: l.groupDays !== false,
+        anim: ['none', 'fade', 'rise', 'zoom', 'left'].includes(l.anim) ? l.anim : 'none', delay: num(l.delay, 0, 5000, 0),
+        style: { font: FONTS.includes(st.font) ? st.font : 'Inter', size: num(st.size, 8, 600, 64), weight: num(st.weight, 100, 900, 700), color: hex(st.color) || '#ffffff',
+          align: ['left', 'center', 'right'].includes(st.align) ? st.align : 'left', valign: ['top', 'middle', 'bottom'].includes(st.valign) ? st.valign : 'middle',
+          bg: hex(st.bg), bg2: hex(st.bg2), angle: num(st.angle, 0, 360, 90), bgOpacity: num(st.bgOpacity, 0, 100, 100), radius: num(st.radius, 0, 1000, 0),
+          padding: num(st.padding, 0, 400, 0), border: num(st.border, 0, 40, 0), borderColor: hex(st.borderColor) || '#ffffff', shadow: st.shadow === true,
+          boxShadow: st.boxShadow === true, opacity: num(st.opacity, 0, 100, 100), blur: num(st.blur, 0, 40, 0), upper: st.upper === true,
+          spacing: num(st.spacing, -10, 100, 0), lineHeight: num(st.lineHeight, 70, 250, 115) } };
+    }),
+  };
+}
 const CORNERS = ['tl', 'tr', 'bl', 'br'];
 const WHEN = ['', 'service', 'noservice'];   // a slide or the live box: any time, only while a service is on, only when none is
 
@@ -211,6 +239,7 @@ function createSignage(ctx) {
         days: (Array.isArray(s.days) ? s.days : []).map(Number).filter(x => x >= 0 && x <= 6),
         from: hhmm(s.from), to: hhmm(s.to), startDate: ymd(s.startDate), endDate: ymd(s.endDate), when: WHEN.includes(s.when) ? s.when : '',
         sound: s.sound === true, source: clip(s.source, 80).trim(), after: clip(s.after, 120),
+        ...(s.type === 'design' ? { design: cleanDesign(s.design || {}), bar: s.bar === true } : {}),
       })),
     };
   }
@@ -348,6 +377,8 @@ function createSignage(ctx) {
     // Live video (HLS) and the ProPresenter timers (from the dashboard), for screens
     if (p.startsWith('/signage/live/')) return live.handle(req, res, p), true;
     if (p === '/signage/vendor/hls.light.min.js') return ctx.serveFile(res, 'vendor/hls.light.min.js'), true;
+    if (p === '/signage/design.js' || p === '/signage/designer.js') return ctx.serveFile(res, p.slice('/signage/'.length)), true;
+    if (p === '/signage/vendor/fonts/fonts.css' || /^\/signage\/vendor\/fonts\/[a-z-]+\.woff2$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;
     if (p === '/api/signage/timers') return json(res, 200, await ctx.ppTimers()), true;
     // Alerts pushed by an alerting platform: the secret is the last part of the address (or an X-Webhook-Token /
     // Authorization: Bearer header on /api/signage/cap-webhook). A wrong secret looks like any unknown address.
