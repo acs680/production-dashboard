@@ -127,35 +127,109 @@
     document.head.appendChild(sc);
   }
   function alertUp() { return $('alert').className.indexOf('hidden') < 0; }
+  // Low latency: the tool's fragmented MP4 stream (/signage/live/stream.mp4) into Media Source Extensions, kept at the live
+  // edge (under a second behind). Browsers without MSE use HLS (a few seconds behind).
+  var STREAM = '/signage/live/stream.mp4';
+  var MSrc = window.ManagedMediaSource || window.MediaSource;   // (ManagedMediaSource: iPhone/iPad)
+  function canLowLatency() {
+    try { return !!(MSrc && MSrc.isTypeSupported && MSrc.isTypeSupported('video/mp4; codecs="avc1.4d401f"') && window.fetch && window.ReadableStream && window.Uint8Array); }
+    catch (e) { return false; }
+  }
   function Live(box, sound) {
     box.innerHTML = '<video playsinline autoplay muted></video><div class="lmsg">Connecting to the live video…</div>';
     var v = box.querySelector('video'), m = box.querySelector('.lmsg'), dead = false, hls = null, retry = null, lastT = -1, still = 0;
     var native = !!v.canPlayType('application/vnd.apple.mpegurl');   // Safari, iOS, many TVs
+    var engine = canLowLatency() ? 'low latency' : 'HLS', fails = 0, played = false, ll = null, info = { engine: engine, behind: null };
+    var noSound = false;   // the browser wouldn't play sound by itself: stay muted (rather than pause/unmute over and over)
     function say(t) { m.textContent = t; m.style.display = t ? '' : 'none'; }
+    function wantMuted() { return !sound || alertUp() || noSound; }
     function play() {
-      v.muted = !sound || alertUp();
-      var p = v.play(); if (p && p.catch) p.catch(function () { v.muted = true; var q = v.play(); if (q && q.catch) q.catch(function () {}); });   // sound needs the browser to allow it
+      v.muted = wantMuted();
+      var p = v.play(); if (p && p.catch) p.catch(function () { if (!v.muted) noSound = true; v.muted = true; var q = v.play(); if (q && q.catch) q.catch(function () {}); });   // sound needs the browser to allow it
     }
-    v.addEventListener('playing', function () { say(''); });
-    function again() { if (dead) return; clearTimeout(retry); say('Connecting to the live video…'); retry = setTimeout(go, 3000); }
-    function go() {
-      if (dead) return;
+    // (the video starts muted so it may play by itself; then sound on, if wanted and the browser lets it)
+    v.addEventListener('playing', function () { say(''); played = true; fails = 0; if (v.muted !== wantMuted()) v.muted = wantMuted(); });
+    function cleanup() {
       if (hls) { hls.destroy(); hls = null; }
+      if (ll) { ll.stop(); ll = null; }
+    }
+    function again() {
+      if (dead) return;
+      clearTimeout(retry); cleanup(); say('Connecting to the live video…');
+      if (engine === 'low latency' && !played && ++fails >= 4) engine = info.engine = 'HLS';   // never worked here: use HLS
+      retry = setTimeout(go, 2000);
+    }
+    // ---- low latency
+    function lowLatency() {
+      var stopped = false, ctl = window.AbortController ? new AbortController() : null, reader = null, url = null, lastData = Date.now();
+      var me = { stop: function () { stopped = true; try { if (ctl) ctl.abort(); if (reader) reader.cancel(); } catch (e) {} clearInterval(watch);
+        try { v.removeAttribute('src'); v.load(); } catch (e) {} if (url) URL.revokeObjectURL(url); } };
+      var watch = setInterval(function () { if (!stopped && Date.now() - lastData > 6000) again(); }, 2000);   // nothing for 6 s: reconnect
+      fetch(STREAM + '?t=' + Date.now(), ctl ? { cache: 'no-store', signal: ctl.signal } : { cache: 'no-store' }).then(function (r) {
+        if (stopped) return;
+        if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+        var codecs = r.headers.get('X-Live-Codecs') || 'avc1.4d401f', ms = new MSrc();
+        reader = r.body.getReader();
+        v.disableRemotePlayback = true;   // (ManagedMediaSource needs this)
+        url = URL.createObjectURL(ms); v.src = url;
+        ms.addEventListener('sourceopen', function () {
+          if (stopped) return;
+          var sb, q = [];
+          try { sb = ms.addSourceBuffer('video/mp4; codecs="' + codecs + '"'); } catch (e) { engine = info.engine = 'HLS'; return again(); }
+          function pump() {
+            if (stopped || sb.updating || !q.length) return;
+            var n = 0, i; for (i = 0; i < q.length; i++) n += q[i].length;
+            var all = new Uint8Array(n), o = 0; for (i = 0; i < q.length; i++) { all.set(q[i], o); o += q[i].length; } q = [];
+            try { sb.appendBuffer(all); } catch (e) { if (e.name === 'QuotaExceededError') { q.unshift(all); trim(true); } else again(); }
+          }
+          function trim(force) {   // keep ~10 s behind the playhead
+            if (sb.updating || !sb.buffered.length) return;
+            var start = sb.buffered.start(0);
+            if (force || v.currentTime - start > 20) try { sb.remove(start, Math.max(start + 0.1, v.currentTime - 10)); } catch (e) {}
+          }
+          function follow() {   // stay at the live edge
+            var b = v.buffered; if (!b.length) return;
+            var end = b.end(b.length - 1), behind = end - v.currentTime;
+            info.behind = Math.max(0, behind);
+            if (v.currentTime < b.start(0) || behind > 1.2) v.currentTime = Math.max(b.start(0), end - 0.25);
+            else v.playbackRate = behind > 0.6 ? 1.08 : 1;
+            if (v.paused && v.readyState >= 2) play();
+          }
+          sb.addEventListener('updateend', function () { follow(); trim(false); pump(); });
+          (function read() {
+            reader.read().then(function (x) {
+              if (stopped) return;
+              if (x.done) return again();
+              lastData = Date.now(); q.push(x.value); pump(); read();
+            }).catch(function () { if (!stopped) again(); });
+          })();
+        });
+      }).catch(function () { if (!stopped) again(); });
+      return me;
+    }
+    // ---- HLS (fallback)
+    function viaHls() {
       if (window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 6, manifestLoadingMaxRetry: 1, backBufferLength: 20 });
+        hls = new window.Hls({ liveSyncDurationCount: 1, liveMaxLatencyDurationCount: 4, maxLiveSyncPlaybackRate: 1.1, manifestLoadingMaxRetry: 1, backBufferLength: 20 });
         hls.on(window.Hls.Events.ERROR, function (e, d) { if (d && d.fatal) again(); });
         hls.on(window.Hls.Events.MANIFEST_PARSED, play);
         hls.loadSource(LIVE); hls.attachMedia(v);
       } else if (native) { v.onerror = again; v.onloadedmetadata = play; v.src = LIVE + '?t=' + Date.now(); }
       else say('This screen can’t play the live video');
     }
+    function go() {
+      if (dead) return;
+      cleanup();
+      if (engine === 'low latency') ll = lowLatency(); else withHls(viaHls);
+    }
     var stall = setInterval(function () {   // stuck for 15 s: reconnect
       if (dead || v.paused && !v.currentTime) return;
       if (v.currentTime === lastT) { if (++still >= 3) { still = 0; again(); } } else { still = 0; lastT = v.currentTime; }
+      if (engine === 'HLS' && hls && hls.latency != null) info.behind = hls.latency;
     }, 5000);
-    withHls(go);   // hls.js where the browser supports it (recommended), the browser's own HLS otherwise
-    return { mute: function (on) { v.muted = on || !sound; },
-      destroy: function () { dead = true; clearTimeout(retry); clearInterval(stall); if (hls) hls.destroy(); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} box.innerHTML = ''; } };
+    go();
+    return { info: info, video: v, mute: function (on) { v.muted = on || !sound || noSound; if (v.paused && played) play(); },
+      destroy: function () { dead = true; clearTimeout(retry); clearInterval(stall); cleanup(); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} box.innerHTML = ''; } };
   }
   function muteLives() { var on = alertUp(); lives.forEach(function (l) { if (l) l.mute(on); }); if (boxLive) boxLive.mute(on); }
   // The box in a corner: when the settings say, and not while a live video slide fills the screen
@@ -370,6 +444,14 @@
     if (alerts.some(function (a) { return a.expires && a.expires <= Date.now(); })) { aSig = ''; loadAlerts(); }
   }, 15e3);
 
+  // ?live=1: only the live video, filling the page (the content area's preview: the same player as the screens)
+  if (/[?&]live=1/.test(location.search)) {
+    $('msg').style.display = 'none'; $('bar').className = 'hidden'; document.documentElement.style.setProperty('--bar', '0px');
+    var pv = Live($('L0'), /[?&]sound=1/.test(location.search));
+    $('L0').className = 'layer on contain';
+    window.__live = function () { var v = pv.video; return { engine: pv.info.engine, behind: pv.info.behind, playing: !v.paused && v.currentTime > 0, t: v.currentTime, w: v.videoWidth, h: v.videoHeight }; };
+    return;
+  }
   load();
   loadAlerts();
   setInterval(loadAlerts, 15e3);

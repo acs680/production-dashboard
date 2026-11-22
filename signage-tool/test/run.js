@@ -148,8 +148,24 @@ async function main() {
     c2.live = { source: 'device', video: 'test', quality: '480' };
     await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c2) });
     r = await call('/api/signage/now'); ok(r.j.live.enabled, 'live video on');
+    // low latency: fragmented MP4 straight from ffmpeg, starting at a keyframe, for every screen
+    const { boxSplitter, isKeyFragment } = require('../live');
+    const readStream = async (need) => {
+      const t0 = Date.now(), res = await fetch(base + '/signage/live/stream.mp4'), rd = res.body.getReader();
+      let init = null, n = 0; const frags = [];
+      const sp = boxSplitter(bx => { if (bx.type === 'ftyp' || bx.type === 'moov') init = init ? Buffer.concat([init, bx.buf]) : bx.buf; if (bx.type === 'moof') frags.push(isKeyFragment(bx.buf, init)); });
+      while (frags.length < need && Date.now() - t0 < 25000) { const x = await rd.read(); if (x.done) break; n += x.value.length; sp(Buffer.from(x.value)); }
+      rd.cancel().catch(() => {});
+      return { res, init, frags, n, ms: Date.now() - t0 };
+    };
+    let s1 = await readStream(12);
+    ok(s1.res.status === 200 && s1.res.headers.get('content-type') === 'video/mp4' && /^avc1\.[0-9a-f]{6},mp4a\.40\.2$/.test(s1.res.headers.get('x-live-codecs')), 'low-latency stream: video/mp4 with its codecs');
+    ok(s1.init && s1.init.toString('latin1', 4, 8) === 'ftyp' && s1.frags[0] === true && s1.frags.length >= 12, 'starts with the init and a keyframe');
+    ok(s1.frags.filter(Boolean).length >= 1 && s1.frags.filter(x => !x).length >= 5, 'small fragments between keyframes');
+    const s2 = await readStream(2); ok(s2.frags[0] === true && s2.ms < 1500, 'a screen joining later starts at once, at a keyframe (' + s2.ms + ' ms)');
+    // fallback: HLS made from the same stream
     let pl = null; for (let i = 0; i < 40 && !(pl && pl.code === 200); i++) { pl = await call('/signage/live/index.m3u8'); if (pl.code !== 200) await wait(500); }
-    ok(pl.code === 200 && /#EXTM3U/.test(pl.t), 'live playlist ready');
+    ok(pl.code === 200 && /#EXTM3U/.test(pl.t), 'HLS fallback playlist ready');
     const seg = (pl.t.match(/seg_\d+\.ts/g) || [])[0], sr = seg && await fetch(base + '/signage/live/' + seg);
     ok(sr && sr.status === 200 && (await sr.arrayBuffer()).byteLength > 1000, 'live segment served');
     ok((await call('/signage/live/..%2Fconfig.json')).code === 404, 'only stream files');

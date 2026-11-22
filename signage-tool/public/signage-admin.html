@@ -115,7 +115,7 @@
     <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
   </div>
   <div class="card" id="liveCard"><h2>Live video and countdowns</h2>
-    <p class="help">Show the service (or any video feed) on the screens: as a <b>Live video</b> slide (the whole screen) and/or in a box in a corner over the slides. The feed comes into this computer through a USB capture box (SDI or HDMI), or from an encoder’s stream on the network. It only runs while a screen shows it, and screens are a few seconds behind.</p>
+    <p class="help">Show the service (or any video feed) on the screens: as a <b>Live video</b> slide (the whole screen) and/or in a box in a corner over the slides. The feed comes into this computer through a USB capture box (SDI or HDMI), or from an encoder’s stream on the network. It only runs while a screen shows it. Screens are under a second behind (a few seconds on browsers that can’t do low latency, e.g. older iPhones).</p>
     <div class="grid2">
       <label class="f"><span>Video source</span><select data-l="source"><option value="off">Off</option><option value="device">Capture device on this computer</option><option value="url">Stream from an encoder (address)</option></select></label>
       <label class="f lv-dev"><span>Video device</span><select data-l="video" id="lvVideo"></select></label>
@@ -490,22 +490,18 @@
   $('lvPreview').onclick = () => {
     if (lvPrev) return stopPreview();
     if (JSON.stringify(content) !== saved) { $('lvMsg').textContent = 'Save first, then preview.'; return; }
+    // The preview is the screens' own player (/signage?live=1): what it shows here is what the TVs do
     const box = $('lvBox'); box.classList.remove('hidden'); $('lvPreview').textContent = 'Stop preview';
-    box.innerHTML = '<video playsinline autoplay muted controls style="width:100%;height:100%"></video>';
-    const v = box.querySelector('video'), src = '/signage/live/index.m3u8';
-    let hls = null, dead = false, t = null, perr = '';
-    v.addEventListener('error', () => { perr = v.error ? 'the browser couldn’t play it (' + (v.error.message || 'code ' + v.error.code) + ')' : ''; });
-    const go = () => {
-      if (dead) return;
-      if (window.Hls && Hls.isSupported()) { if (hls) hls.destroy(); hls = new Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 1 }); hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) { perr = 'player: ' + (d.details || d.type) + (d.reason ? ' (' + d.reason + ')' : ''); t = setTimeout(go, 3000); } }); hls.on(Hls.Events.MANIFEST_PARSED, () => { perr = ''; }); hls.on(Hls.Events.FRAG_BUFFERED, () => { perr = ''; }); hls.loadSource(src); hls.attachMedia(v); }
-      else if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src + '?t=' + Date.now(); v.onerror = () => { t = setTimeout(go, 3000); }; }
-    };
-    lvPrev = { destroy: () => { dead = true; clearTimeout(t); if (hls) hls.destroy(); },
-      state: () => perr ? perr : v.currentTime > 0 && !v.paused ? `playing (${Math.round(v.currentTime)} s${v.videoWidth ? ', ' + v.videoWidth + '×' + v.videoHeight : ''})` : v.readyState >= 2 ? 'loaded, not playing (press play)' : 'waiting for video…',
-      engine: () => hls ? 'hls.js' : 'the browser’s own HLS' };
+    box.innerHTML = '<iframe src="/signage?live=1" title="Live video preview" style="width:100%;height:100%;border:0;display:block" allow="autoplay"></iframe>';
+    const f = box.querySelector('iframe');
+    lvPrev = { destroy: () => { box.innerHTML = ''; },
+      state: () => {
+        let s = null; try { s = f.contentWindow.__live && f.contentWindow.__live(); } catch { /* loading */ }
+        if (!s) return 'loading the player…';
+        return (s.playing ? `playing${s.w ? ' ' + s.w + '×' + s.h : ''}` : 'waiting for video…') + (s.behind != null && s.playing ? `, ${s.behind.toFixed(1)} s buffered behind live` : '');
+      },
+      engine: () => { try { const s = f.contentWindow.__live && f.contentWindow.__live(); return s ? s.engine : ''; } catch { return ''; } } };
     $('lvCheck').classList.remove('hidden');
-    if (window.Hls) go();
-    else { const sc = document.createElement('script'); sc.src = '/signage/vendor/hls.light.min.js'; sc.onload = go; sc.onerror = go; document.head.appendChild(sc); }
     lvStatus();
   };
   async function lvStatus() {

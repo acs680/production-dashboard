@@ -69,8 +69,10 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
 A lobby screen can rotate announcements with a countdown before the service, then switch to the service video by
 itself when it starts. Content area → **Live video and countdowns**.
 
-**Live video** comes into this computer and goes to every screen as one shared stream (a few seconds behind).
-It only runs while a screen shows it.
+**Live video** comes into this computer and goes to every screen as one shared stream, **under a second behind**
+(about 0.3 s in testing, plus the capture box). It only runs while a screen shows it. Screens play it with Media
+Source Extensions (current Chrome, Edge, Firefox, Safari, iPadOS/iOS 17.1+ and most smart-TV browsers); a browser
+without them gets HLS instead, a few seconds behind, made from the same stream only while such a screen asks.
 1. **Install ffmpeg** (free): Windows `winget install ffmpeg`; Mac: Homebrew from https://brew.sh, then
    `brew install ffmpeg`. If it isn't found, put its location (e.g. `C:\ffmpeg\bin\ffmpeg.exe`) under
    *This signage tool* → *ffmpeg program*.
@@ -96,7 +98,9 @@ It only runs while a screen shows it.
    - the **box in a corner** over the slides: never / always / only during or outside services; corner and size.
 6. **Sound:** off by default. Browsers only play sound by themselves when allowed: in Chrome or Edge in kiosk
    mode, start the browser with `--autoplay-policy=no-user-gesture-required`. Without that it plays muted.
-   An emergency alert that fills the screen mutes it.
+   An emergency alert that fills the screen mutes it; the sound comes back when the alert ends.
+7. **Preview** in the content area is the screens' own player, and says how much it has buffered behind live
+   (normally under a second) and whether it plays low latency or the HLS fallback.
 
 **Countdowns**, to the next service time (Planning Center) or to a **ProPresenter timer** (e.g. the
 "Service Countdown" timer the media team runs; the tool reads ProPresenter's timers through the production
