@@ -32,7 +32,8 @@ function createLive(o) {
 
   function inputArgs(c) {
     if (TEST && c.source === 'device')
-      return ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'];
+      // (stamped from a made-up start-up time, like a real capture device: see setpts below)
+      return ['-re', '-itsoffset', '15283.671', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-re', '-itsoffset', '15283.902', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'];
     if (c.source === 'url') return ['-protocol_whitelist', PROTOCOLS, '-rw_timeout', '15000000', '-i', c.url];
     if (process.platform === 'win32') return ['-f', 'dshow', '-rtbufsize', '512M', '-i', 'video=' + c.video + (c.audio ? ':audio=' + c.audio : '')];
     if (process.platform === 'darwin') {
@@ -46,7 +47,9 @@ function createLive(o) {
     const audioIn = c.source === 'device' && (TEST || (process.platform === 'linux' && c.audio)) ? '1:a:0' : '0:a:0?';
     return ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs(c),
       '-map', '0:v:0', '-map', audioIn,
-      '-vf', `yadif=mode=0:deint=interlaced,scale=-2:${h},format=yuv420p`,
+      // Capture devices (Mac especially) stamp frames from the computer's start-up time: start at 0, or ffmpeg fills the gap
+      // with copies of the first frame (hours of them) and the stream never appears
+      '-vf', `setpts=PTS-STARTPTS,yadif=mode=0:deint=interlaced,scale=-2:${h},format=yuv420p`, '-af', 'asetpts=PTS-STARTPTS',
       '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'main',
       '-b:v', kbps + 'k', '-maxrate', kbps + 'k', '-bufsize', kbps * 2 + 'k', '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t-prev_forced_t,2))', '-sc_threshold', '0',
       '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000',
