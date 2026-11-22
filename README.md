@@ -849,6 +849,9 @@ password. See **[signage-tool/README.md](signage-tool/README.md)** to install it
   `http://192.168.1.10:8090` (an address the TVs can open). Then turn on *Show signage off-hours* for each
   page, and set how many hours before a service it gives the screen back (default 12). It also stays off
   while Services Live is running, and when Planning Center can't be reached.
+- **A playlist per page:** the signage tool can have playlists for different screens (its *Screens and
+  playlists*). *Signage playlist* on a page picks one by its short name (as in its link, e.g. `lobby`); empty
+  shows every slide.
 - **To test a page:** add `?signage=1` to its address (`?signage=0` turns it off).
 - **Service times and timers for the tool:** the tool reads the next service and rehearsal times from
   `http://<server-IP>:8080/api/dashboard/plan-times`, and ProPresenter's timers (for its countdowns) from

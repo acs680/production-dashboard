@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signage content</title>
 <link rel="stylesheet" href="/signage/vendor/fonts/fonts.css">
+<script src="/signage/vendor/qrcode.js"></script>
 <script src="/signage/design.js"></script>
 <script src="/signage/designer.js"></script>
 <style>
@@ -61,6 +62,15 @@
   .gate { max-width: 360px; margin: 15vh auto; }
   .bar { height: 4px; background: var(--accent); width: 0; transition: width 0.2s; border-radius: 2px; }
   .asrc { display: grid; grid-template-columns: 1fr 2.2fr 1.4fr auto auto; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; }
+  .pls { display: flex; flex-direction: column; gap: 0.45rem; }
+  .pl { display: grid; grid-template-columns: 12rem 1fr auto auto auto; gap: 0.5rem; align-items: center; }
+  .pl code { overflow-wrap: anywhere; font-size: 0.85em; padding: 0.3rem 0.5rem; border-radius: 6px; background: rgba(127, 127, 127, 0.15); }
+  @media (max-width: 700px) { .pl { grid-template-columns: 1fr auto; } .pl code { grid-column: 1 / -1; } }
+  .srp-acts { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
+  .srp-act { display: grid; grid-template-columns: 7rem 3.2rem 1fr 12rem auto; gap: 0.5rem; align-items: center; }
+  .srp-act b { padding: 0.35rem 0.6rem; border-radius: 6px; color: #fff; text-align: center; text-transform: uppercase; font-size: 0.85em; letter-spacing: 0.04em; }
+  .srp-act input[type=color] { padding: 0.1rem; height: 2.2rem; }
+  @media (max-width: 700px) { .srp-act { grid-template-columns: 1fr 3.2rem; } .srp-act input:not([type=color]), .srp-act select, .srp-act button { grid-column: 1 / -1; } }
   .asrc .hook { grid-column: 1 / -1; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
   .asrc .hook code { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(127,127,127,0.15); font-size: 0.85em; }
   .asrc .more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.5rem; align-items: center; }
@@ -89,6 +99,11 @@
       <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="services">Clock & next services</button>
       <button data-add="live">Live video</button><button data-add="countdown">Countdown</button></div>
   </div>
+  <div class="card"><h2>Screens and playlists</h2>
+    <p class="help">Different screens can show different slides: make a playlist for each kind of screen (the lobby, the green room, the kids’ wing…), open its link on those TVs, and choose in each slide which playlists show it (<i>Show on</i>). Slides for “All screens” show everywhere. A screen opened without a playlist (<code>/signage</code>) shows every slide.</p>
+    <div id="pls" class="pls"></div>
+    <div class="row" style="margin-top:0.5rem"><input id="plName" placeholder="New playlist, e.g. Lobby" style="max-width:18rem"><button id="plAdd">+ Add playlist</button></div>
+  </div>
   <div class="card"><h2>Pictures and videos</h2>
     <p class="help">PNG, JPEG, GIF, WebP pictures and MP4, MOV, WebM videos (1920×1080 looks best). Drop files here or choose them.</p>
     <div id="drop" class="drop">Drop pictures and videos here, or <label class="btn">choose files<input id="files" type="file" multiple accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" class="hidden"></label>
@@ -114,6 +129,10 @@
     <div id="asrc"></div>
     <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button><button id="addHook">+ Webhook (alerting system pushes to us)</button></div>
     <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This signage tool’s public address for webhooks (optional, e.g. your Cloudflare Tunnel or Tailscale Funnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://church-mac.tail1234.ts.net"></label>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">School safety format (SRP)</h3>
+    <p class="help">For the Standard Response Protocol (the “I Love U Guys” Foundation): an alert from a source with <i>SRP format</i> checked whose event, headline, instructions or description names <b>Hold, Secure</b> (or Lockout), <b>Lockdown, Evacuate</b> or <b>Shelter</b> fills the screen in that action’s format: its color, the action, its directive, and your icon. Set the colors and wording to match your SRP posters; for the icons, upload the official SRP icons your school uses (they’re the Foundation’s trademarked artwork, so they aren’t included here) and choose them below.</p>
+    <div class="grid2"><label class="f"><span>SRP format</span><select id="srpOn"><option value="false">Off</option><option value="true">On</option></select></label></div>
+    <div id="srpActs" class="srp-acts"></div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
     <div id="aNow" class="muted">…</div>
     <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
@@ -250,6 +269,7 @@
     if (s.from || s.to) parts.push((s.from || '…') + '–' + (s.to || '…'));
     if (s.startDate || s.endDate) parts.push((s.startDate || '…') + ' to ' + (s.endDate || '…'));
     if (s.when) parts.push(s.when === 'service' ? 'during services' : 'outside services');
+    if ((s.playlists || []).length) parts.push('on ' + s.playlists.map(id => (plOf(id) || {}).name || id).join(', '));
     return parts.length ? parts.join(' · ') : 'Always';
   }
   function thumb(s) {
@@ -288,6 +308,8 @@
       `<div class="f wide muted">Leave “Counts down to” empty for the next service time from Planning Center, or type a ProPresenter timer’s name (the list shows the timers ProPresenter has now, through the dashboard).</div>`;
     h += field('Show', `<select data-k="when">${Object.entries(WHEN).map(([k, t]) => `<option value="${k}" ${(s.when || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`);
     h += field(s.type === 'video' ? 'Show for (seconds; blank = the whole video)' : 'Show for (seconds; blank = the default)', `<input type="number" min="3" max="3600" data-k="seconds" value="${s.seconds == null ? '' : s.seconds}">`);
+    if ((content.playlists || []).length) h += `<div class="f wide"><span>Show on</span><div class="chips"><button type="button" class="chip${(s.playlists || []).length ? '' : ' on'}" data-pls="">All screens</button>` +
+      content.playlists.map(p => `<button type="button" class="chip${(s.playlists || []).includes(p.id) ? ' on' : ''}" data-pls="${esc(p.id)}">${esc(p.name)}</button>`).join('') + `</div></div>`;
     h += `<div class="f wide"><span>Days (none = every day)</span><div class="chips">${DAYS.map((d, k) => `<button type="button" class="chip${(s.days || []).includes(k) ? ' on' : ''}" data-day="${k}">${d}</button>`).join('')}</div></div>`;
     h += field('From (time of day)', `<input type="time" data-k="from" value="${v('from')}">`) + field('Until', `<input type="time" data-k="to" value="${v('to')}">`);
     h += field('First day', `<input type="date" data-k="startDate" value="${v('startDate')}">`) + field('Last day', `<input type="date" data-k="endDate" value="${v('endDate')}">`);
@@ -324,6 +346,8 @@
     if (e.target.closest('[data-del]')) { if (confirm('Remove this slide?')) { content.slides.splice(i, 1); draw(); } return; }
     if (e.target.closest('[data-design]')) return openDesigner(s);
     const mv = e.target.closest('[data-mv]'); if (mv) { const j = i + +mv.dataset.mv; [content.slides[i], content.slides[j]] = [content.slides[j], content.slides[i]]; return draw(); }
+    const pc = e.target.closest('[data-pls]');
+    if (pc) { const id = pc.dataset.pls, cur = s.playlists || []; s.playlists = !id ? [] : cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]; return draw(); }
     const d = e.target.closest('[data-day]'); if (d) { const k = +d.dataset.day; s.days = (s.days || []).includes(k) ? s.days.filter(x => x !== k) : [...(s.days || []), k].sort(); return draw(); }
   });
   $('slides').addEventListener('change', e => {
@@ -430,12 +454,14 @@
       <label class="f"><span>Test and drill messages</span><select data-sk="tests"><option value="false"${s.tests ? '' : ' selected'}>Don’t show</option><option value="true"${s.tests ? ' selected' : ''}>Show, marked TEST</option></select></label>
       <label class="f" style="grid-column:1/-1"><span>Only these alert types (comma-separated; empty = all). The webhook doesn’t say if an alert is silent: list only types meant for everyone to see</span><input data-sk="only" value="${esc(s.only || '')}" placeholder="Lockdown, Shelter in Place, Evacuate, Severe Weather"></label>
       <label class="f" style="grid-column:1/-1"><span>Its own JSON fields (only if it doesn’t send CAP and the alert shows wrong): field=path, …</span><input data-sk="fields" value="${esc(s.fields || '')}" placeholder="event=alert.type, headline=alert.title, description=alert.message, severity=alert.priority, area=building"></label></div>
+      <label class="row muted" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
       ${res}</div>`;
       return `<div class="asrc" data-s="${i}"><div class="k">${s.kind === 'nws' ? 'National Weather Service' : 'CAP feed'}</div>
       <input data-sk="name" value="${esc(s.name)}" placeholder="${s.kind === 'nws' ? 'Weather' : 'Name, e.g. County EMA'}">
       ${s.kind === 'nws' ? `<input data-sk="area" value="${esc(s.area)}" placeholder="Area: TN, or TNC001 / TNZ062, or 36.10,-84.13">` : `<input data-sk="url" value="${esc(s.url)}" placeholder="https://… (CAP 1.2 XML, ATOM or GeoJSON)">`}
       <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Anderson, 047001">
       <button data-stest>Test</button><button class="icon" data-sdel title="Remove">✕</button>
+      <label class="row muted" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
       ${res}</div>`; }).join('')
       || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude. For a school or district alerting system that sends webhooks, add a Webhook.</p>';
   }
@@ -444,7 +470,7 @@
     const k = el.dataset.a; content.alerts[k] = k === 'enabled' ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
   $('asrc').addEventListener('input', e => { const el = e.target.closest('[data-s]'), k = e.target.dataset.sk; if (el && k) { const t = e.target;
-    content.alerts.sources[+el.dataset.s][k] = k === 'tests' ? t.value === 'true' : t.type === 'number' ? Number(t.value) : t.value; dirty(); } });
+    content.alerts.sources[+el.dataset.s][k] = k === 'srp' ? t.checked : k === 'tests' ? t.value === 'true' : t.type === 'number' ? Number(t.value) : t.value; dirty(); } });
   $('asrc').addEventListener('click', async e => {
     const el = e.target.closest('[data-s]'); if (!el) return;
     const i = +el.dataset.s;
@@ -465,7 +491,7 @@
     try {
       const j = await api('alerts'); aStatus = j.status || [];
       $('aNow').innerHTML = !content.alerts.enabled && !j.active.length ? 'Alerts are off.' : j.active.length ? '<div class="alist">' + j.active.map(a =>
-        `<div><span class="sv sv-${esc(a.severity)}">${esc(a.severity)}</span><b>${esc(a.event)}</b>${a.test ? ' (test)' : ''}${a.takeover ? ' · fills the screen' : ' · top strip'}${a.expires ? ' · until ' + esc(new Date(a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}<br><small class="muted">${esc((a.area || '').slice(0, 160))}</small></div>`).join('') + '</div>'
+        `<div><span class="sv sv-${esc(a.severity)}">${esc(a.severity)}</span><b>${esc(a.event)}</b>${a.test ? ' (test)' : ''}${a.srp ? ' · SRP ' + esc(a.srp[0].toUpperCase() + a.srp.slice(1)) + ' format' : a.takeover ? ' · fills the screen' : ' · top strip'}${a.expires ? ' · until ' + esc(new Date(a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}<br><small class="muted">${esc((a.area || '').slice(0, 160))}</small></div>`).join('') + '</div>'
         : 'Nothing active.';
       if (JSON.stringify(content) === saved) drawAlerts();   // don't redraw over unsaved typing
     } catch { /* signed out */ }
@@ -475,6 +501,57 @@
   $('testBanner').onclick = () => sendTest(false);
   $('testFull').onclick = () => sendTest(true);
   $('testClear').onclick = async () => { try { await api('clear-test-alert', { method: 'POST', headers: H, body: '{}' }); $('testMsg').textContent = 'Test ended.'; refreshAlerts(); } catch (e) { $('testMsg').textContent = '✗ ' + e.message; } };
+
+  // ---- playlists (screens)
+  const plOf = id => (content.playlists || []).find(p => p.id === id);
+  function drawPlaylists() {
+    const pls = content.playlists || [], base = location.origin + '/signage';
+    $('pls').innerHTML = `<div class="pl"><b>All slides</b><code>${esc(base)}</code><span class="muted">${content.slides.length} slide${content.slides.length === 1 ? '' : 's'}</span><button data-plcopy="${esc(base)}">Copy</button><a class="btn" href="/signage" target="_blank" rel="noopener">Open</a></div>` +
+      pls.map((p, i) => { const n = content.slides.filter(s => !(s.playlists || []).length || s.playlists.includes(p.id)).length, u = base + '?p=' + encodeURIComponent(p.id);
+        return `<div class="pl" data-pl="${i}"><input data-plname value="${esc(p.name)}" title="Name (the link keeps “${esc(p.id)}”)"><code>${esc(u)}</code><span class="muted">${n} slide${n === 1 ? '' : 's'}</span>` +
+          `<button data-plcopy="${esc(u)}">Copy</button><span class="row" style="gap:0.3rem"><a class="btn" href="/signage?p=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Open</a><button class="icon" data-pldel title="Remove">✕</button></span></div>`; }).join('');
+  }
+  $('plAdd').onclick = () => {
+    const name = $('plName').value.trim(); if (!name) return $('plName').focus();
+    content.playlists = content.playlists || [];
+    let id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'screen', base = id, n = 2;
+    while (plOf(id)) id = base + '-' + n++;
+    content.playlists.push({ id, name }); $('plName').value = ''; draw();
+  };
+  $('plName').addEventListener('keydown', e => { if (e.key === 'Enter') $('plAdd').click(); });
+  $('pls').addEventListener('input', e => { const r = e.target.closest('[data-pl]'); if (r && e.target.matches('[data-plname]')) { content.playlists[+r.dataset.pl].name = e.target.value; dirty(); } });
+  $('pls').addEventListener('click', async e => {
+    const c = e.target.closest('[data-plcopy]'); if (c) { try { await navigator.clipboard.writeText(c.dataset.plcopy); c.textContent = 'Copied'; } catch { prompt('The link:', c.dataset.plcopy); } return; }
+    const d = e.target.closest('[data-pldel]'), r = e.target.closest('[data-pl]');
+    if (d && r && confirm('Remove this playlist? Its screens will show every slide until they get another link.')) {
+      const id = content.playlists[+r.dataset.pl].id; content.playlists.splice(+r.dataset.pl, 1);
+      content.slides.forEach(s => { s.playlists = (s.playlists || []).filter(x => x !== id); }); draw();
+    }
+  });
+
+  // ---- SRP format
+  const SRP = [['hold', 'Hold'], ['secure', 'Secure'], ['lockdown', 'Lockdown'], ['evacuate', 'Evacuate'], ['shelter', 'Shelter']];
+  function drawSrp() {
+    const r = content.alerts.srp || {};
+    $('srpOn').value = String(!!r.enabled);
+    const pics = media.filter(m => m.type === 'image');
+    $('srpActs').innerHTML = SRP.map(([k, nm]) => { const x = r[k] || {};
+      return `<div class="srp-act" data-srp="${k}"><b style="background:${esc(x.color || '#555')}">${nm}</b><input type="color" data-sf="color" value="${esc(x.color || '#555555')}" title="Color">` +
+        `<input data-sf="text" value="${esc(x.text || '')}" placeholder="Directive">` +
+        `<select data-sf="icon" title="Icon (an uploaded picture)"><option value="">No icon</option>${pics.map(m => `<option ${m.name === x.icon ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` +
+        `<button type="button" data-srptest="${k}">Test</button></div>`; }).join('');
+  }
+  $('srpOn').onchange = () => { content.alerts.srp.enabled = $('srpOn').value === 'true'; dirty(); };
+  $('srpActs').addEventListener('input', e => {
+    const row = e.target.closest('[data-srp]'), f = e.target.dataset.sf; if (!row || !f) return;
+    content.alerts.srp[row.dataset.srp][f] = e.target.value; if (f === 'color') row.querySelector('b').style.background = e.target.value; dirty();
+  });
+  $('srpActs').addEventListener('click', async e => {
+    const b = e.target.closest('[data-srptest]'); if (!b) return;
+    if (JSON.stringify(content) !== saved) { $('testMsg').textContent = 'Save first, then test.'; return; }
+    try { await api('send-test-alert', { method: 'POST', headers: H, body: JSON.stringify({ seconds: 60, srp: b.dataset.srptest }) }); $('testMsg').textContent = `Test ${b.dataset.srptest} showing on screens for 1 minute (within 15 seconds). “End the test” stops it.`; refreshAlerts(); }
+    catch (er) { $('testMsg').textContent = '✗ ' + er.message; }
+  });
 
   // ---- live video and countdowns
   let devs = null, lvPrev = null;
@@ -564,7 +641,7 @@
     const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
 
-  function draw() { drawSlides(); drawMedia(); drawCals(); drawAlerts(); drawLive(); drawDisplay(); dirty(); }
+  function draw() { drawSlides(); drawPlaylists(); drawMedia(); drawCals(); drawAlerts(); drawSrp(); drawLive(); drawDisplay(); dirty(); }
   load().catch(() => {});
 })();
 </script>

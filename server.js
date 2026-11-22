@@ -1369,6 +1369,7 @@ const VIEW_BASE = {
   planPickAll: false,   // this page's plan picker can also show a plan on every screen (not only this one)
   signage: false,       // off-hours: show the signage (slides, calendar...) when nothing's scheduled for signageHours
   signageHours: 12,
+  signagePlaylist: '',  // the signage tool's playlist for this page ('' = every slide), e.g. "lobby"
   alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
@@ -1418,6 +1419,7 @@ const VIEWS = {};
     v.cues = v.cues === true;
     v.signage = v.signage === true;
     v.signageHours = Math.max(1, Math.min(168, Number(v.signageHours) || 12));
+    v.signagePlaylist = String(v.signagePlaylist || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls', 'cues'];

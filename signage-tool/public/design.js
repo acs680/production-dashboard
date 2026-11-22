@@ -14,7 +14,7 @@
   var FONTS = { Inter: "'Inter', system-ui, sans-serif", Montserrat: "'Montserrat', system-ui, sans-serif", Oswald: "'Oswald', 'Arial Narrow', sans-serif",
     'Playfair Display': "'Playfair Display', Georgia, serif", System: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" };
   var KINDS = { text: 'Text', countdown: 'Countdown', clock: 'Clock', image: 'Picture', video: 'Video', live: 'Live video', events: 'Calendar events',
-    services: 'Service times', shape: 'Shape' };
+    services: 'Service times', qr: 'QR code', shape: 'Shape' };
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function hm(t, ampm) { var d = new Date(t), h = d.getHours() % 12 || 12; return h + ':' + pad(d.getMinutes()) + (ampm ? ' ' + (d.getHours() >= 12 ? 'PM' : 'AM') : ''); }
@@ -27,6 +27,17 @@
   function rgba(hex, alpha) {
     var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); if (!m) return 'transparent';
     var n = parseInt(m[1], 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + (alpha == null ? 1 : alpha) + ')';
+  }
+  // A QR code as SVG (sharp at any size), with a 2-module quiet zone; text as UTF-8 (vendor/qrcode.js)
+  function qrSvg(text, dark, light) {
+    var Q = window.qrcode;
+    if (!Q) return '<div class="dz-ph">QR</div>';
+    Q.stringToBytes = function (s) { var u = unescape(encodeURIComponent(s)), b = []; for (var i = 0; i < u.length; i++) b.push(u.charCodeAt(i)); return b; };
+    var q; try { q = Q(0, 'M'); q.addData(String(text || ' ')); q.make(); } catch (e) { return '<div class="dz-ph">QR<small>too much text</small></div>'; }
+    var n = q.getModuleCount(), d = '', z = 2;
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + z) + ',' + (r + z) + 'h1v1h-1z';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (n + 2 * z) + ' ' + (n + 2 * z) + '" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges">' +
+      (light ? '<rect width="100%" height="100%" fill="' + light + '"/>' : '') + '<path d="' + d + '" fill="' + (dark || '#000000') + '"/></svg>';
   }
   function media(name) { return '/signage/media/' + encodeURIComponent(name || ''); }
   function el(tag, css, cls) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (cls) e.className = cls; return e; }
@@ -151,6 +162,8 @@
           if (l.kind === 'video') { mm.muted = true; mm.loop = true; mm.autoplay = !opts.still; mm.preload = opts.still ? 'metadata' : 'auto'; mm.setAttribute('playsinline', ''); mm.setAttribute('muted', ''); }
           mm.src = media(l.media) + (l.kind === 'video' && opts.still ? '#t=1' : ''); inner.style.height = '100%'; inner.appendChild(mm);
         } else if (opts.editor) inner.innerHTML = '<div class="dz-ph">' + KINDS[l.kind] + '<small>choose one in the panel</small></div>', inner.style.height = '100%';
+      } else if (l.kind === 'qr') {
+        inner.style.height = '100%'; inner.innerHTML = qrSvg(l.text, l.dark, l.light == null ? '#ffffff' : l.light);
       } else if (l.kind === 'live') {
         inner.style.height = '100%'; var lv = el('div', 'border-radius:inherit;overflow:hidden', 'dz-live'); inner.appendChild(lv);
         if (opts.editor) lv.innerHTML = '<div class="dz-ph">● LIVE<small>live video</small></div>';
@@ -234,6 +247,11 @@
       L('clock', 160, 200, 1600, 300, { font: 'Inter', size: 260, weight: 800, align: 'center' }, { format: 'time' }),
       L('clock', 160, 500, 1600, 90, { font: 'Inter', size: 54, weight: 500, align: 'center', color: '#a5b4c3' }, { format: 'date' }),
       L('services', 560, 660, 800, 300, { font: 'Inter', size: 46, weight: 700, valign: 'top', bg: '#000000', bgOpacity: 30, radius: 24, padding: 36 }, { count: 3, anim: 'rise' })] }); } },
+    { id: 'qr', name: 'Scan me (QR code)', make: function () { return T({ bg: { kind: 'gradient', color: '#0f766e', color2: '#0b1220', angle: 135 }, layers: [
+      L('text', 140, 230, 980, 140, { font: 'Montserrat', size: 40, weight: 800, upper: true, spacing: 16, color: '#99f6e4', valign: 'bottom' }, { text: 'Get connected', anim: 'left' }),
+      L('text', 140, 380, 980, 320, { font: 'Montserrat', size: 104, weight: 800, valign: 'top', lineHeight: 105 }, { text: 'Scan to\nfill out a\nconnect card', anim: 'left', delay: 150 }),
+      L('text', 140, 760, 980, 90, { font: 'Inter', size: 36, weight: 500, color: '#cbd5e1' }, { text: 'Point your phone’s camera at the code', anim: 'left', delay: 300 }),
+      L('qr', 1240, 250, 540, 540, { bg: '#ffffff', radius: 36, padding: 36, boxShadow: true }, { text: 'https://example.org/connect', dark: '#0b1220', light: '', anim: 'zoom', delay: 200 })] }); } },
     { id: 'blank', name: 'Blank', make: function () { return T({ bg: { kind: 'color', color: '#0b0d10' }, layers: [] }); } }
   ];
 

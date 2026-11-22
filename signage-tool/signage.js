@@ -28,8 +28,17 @@ const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/j
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;          // 2 GB per file
 const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services', 'live', 'countdown', 'design'];
 // Designed slides (public/design.js): a 1920x1080 canvas with a background and layers
-const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'services', 'shape'];
+const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'services', 'shape', 'qr'];
 const FONTS = ['Inter', 'Montserrat', 'Oswald', 'Playfair Display', 'System'];
+// SRP actions (cap.js matches them): the format each is shown in; colors, wording and icon can be changed
+const SRP_ACTIONS = ['hold', 'secure', 'lockdown', 'evacuate', 'shelter'];
+const SRP_DEFAULTS = {
+  hold: { color: '#6b3fa0', text: 'In your room or area. Clear the halls.' },
+  secure: { color: '#1f6fd1', text: 'Get inside. Lock outside doors.' },
+  lockdown: { color: '#c62828', text: 'Locks, lights, out of sight.' },
+  evacuate: { color: '#2e7d32', text: 'To the announced location.' },
+  shelter: { color: '#ef6c00', text: 'Using the announced hazard and safety strategy.' },
+};
 const hex = v => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : '');
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d; };
 function cleanDesign(s) {
@@ -45,6 +54,7 @@ function cleanDesign(s) {
         text: txt(l.text, 2000), source: txt(l.source, 80).trim(), after: txt(l.after, 120), format: ['ampm', 'time', 'date', 'datetime'].includes(l.format) ? l.format : 'ampm',
         media: path.basename(txt(l.media, 200)), fit: l.kind === 'text' ? l.fit !== false : l.fit === 'contain' ? 'contain' : 'cover', sound: l.sound === true,
         count: num(l.count, 1, 12, 4), groupDays: l.groupDays !== false,
+        dark: hex(l.dark) || '#000000', light: l.light === '' ? '' : hex(l.light) || '#ffffff',   // (QR code; light '' = see-through)
         anim: ['none', 'fade', 'rise', 'zoom', 'left'].includes(l.anim) ? l.anim : 'none', delay: num(l.delay, 0, 5000, 0),
         style: { font: FONTS.includes(st.font) ? st.font : 'Inter', size: num(st.size, 8, 600, 64), weight: num(st.weight, 100, 900, 700), color: hex(st.color) || '#ffffff',
           align: ['left', 'center', 'right'].includes(st.align) ? st.align : 'left', valign: ['top', 'middle', 'bottom'].includes(st.valign) ? st.valign : 'middle',
@@ -192,10 +202,11 @@ function createSignage(ctx) {
     countdown: { source: 'off', timer: '', label: 'Service starts in', within: 60, corner: 'tr' } });
   const blankLive = () => ({ source: 'off', video: '', audio: '', url: '', quality: '720' });
   const blank = () => ({ display: blankDisplay(),
-                         calendars: [], slides: [], alerts: blankAlerts(), live: blankLive() });
-  const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '' });
+                         calendars: [], slides: [], playlists: [], alerts: blankAlerts(), live: blankLive() });
+  const blankSrp = () => ({ enabled: false, ...Object.fromEntries(SRP_ACTIONS.map(k => [k, { ...SRP_DEFAULTS[k], icon: '' }])) });
+  const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '', srp: blankSrp() });
   let content = blank();
-  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}) }, live: { ...blankLive(), ...(c.live || {}) },
+  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}), srp: { ...blankSrp(), ...((c.alerts || {}).srp || {}) } }, live: { ...blankLive(), ...(c.live || {}) },
     display: { ...blankDisplay(), ...(c.display || {}), box: { ...blankDisplay().box, ...((c.display || {}).box || {}) }, countdown: { ...blankDisplay().countdown, ...((c.display || {}).countdown || {}) } } }; } catch { /* first time */ }
   // Emergency alerts (CAP): only fetched while turned on with a source added
   const pushedFile = path.join(dir, 'pushed-alerts.json');
@@ -215,8 +226,19 @@ function createSignage(ctx) {
   const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
   const hhmm = v => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v || '').trim()) ? String(v).trim().padStart(5, '0') : '');
   const ymd = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : '');
+  // Playlists: named lists for different screens (/signage?p=<id>); a slide shows on the ones it names, or on all
+  function cleanPlaylists(list) {
+    const out = [], ids = new Set();
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 30)) {
+      const name = clip(x && x.name, 60).trim(); if (!name) continue;
+      let id = clip(x.id || name, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'screen', base = id, n = 2;
+      while (ids.has(id)) id = base + '-' + n++;
+      ids.add(id); out.push({ id, name });
+    }
+    return out;
+  }
   function clean(c) {
-    const d = c && c.display || {};
+    const d = c && c.display || {}, playlists = cleanPlaylists(c.playlists), pids = new Set(playlists.map(x => x.id));
     return {
       display: { defaultSeconds: Math.max(3, Math.min(600, Number(d.defaultSeconds) || 10)), transition: d.transition === 'cut' ? 'cut' : 'fade',
                  ticker: d.ticker !== false, tickerPlanTimes: d.tickerPlanTimes !== false, tickerEvents: d.tickerEvents !== false,
@@ -230,6 +252,7 @@ function createSignage(ctx) {
       calendars: (Array.isArray(c.calendars) ? c.calendars : []).slice(0, 12).map(x => ({ name: clip(x.name, 60), url: clip(x.url, 2000).trim(), color: clip(x.color, 20) }))
         .filter(x => /^(https?|webcal):\/\//i.test(x.url)),
       alerts: cleanAlerts(c.alerts || {}),
+      playlists,
       slides: (Array.isArray(c.slides) ? c.slides : []).slice(0, 200).map((s, i) => ({
         id: clip(s.id || ('s' + Date.now().toString(36) + i), 40).replace(/[^\w-]/g, ''),
         type: TYPES.includes(s.type) ? s.type : 'text', title: clip(s.title, 120), enabled: s.enabled !== false,
@@ -239,6 +262,7 @@ function createSignage(ctx) {
         days: (Array.isArray(s.days) ? s.days : []).map(Number).filter(x => x >= 0 && x <= 6),
         from: hhmm(s.from), to: hhmm(s.to), startDate: ymd(s.startDate), endDate: ymd(s.endDate), when: WHEN.includes(s.when) ? s.when : '',
         sound: s.sound === true, source: clip(s.source, 80).trim(), after: clip(s.after, 120),
+        playlists: (Array.isArray(s.playlists) ? s.playlists : []).map(String).filter(id => pids.has(id)),   // [] = every screen
         ...(s.type === 'design' ? { design: cleanDesign(s.design || {}), bar: s.bar === true } : {}),
       })),
     };
@@ -249,8 +273,11 @@ function createSignage(ctx) {
       takeover: ['now', 'severe', 'extreme', 'off'].includes(a.takeover) ? a.takeover : 'now',
       always: clip(a.always, 600), ignore: clip(a.ignore, 600), pollSeconds: Math.max(30, Math.min(900, Number(a.pollSeconds) || 60)),
       publicBase: /^https?:\/\/[^\s/]+/i.test(String(a.publicBase || '').trim()) ? clip(a.publicBase, 300).trim().replace(/\/+$/, '') : '',
+      srp: (r => ({ enabled: r.enabled === true, ...Object.fromEntries(SRP_ACTIONS.map(k => { const x = r[k] || {};
+        return [k, { color: hex(x.color) || SRP_DEFAULTS[k].color, text: x.text == null ? SRP_DEFAULTS[k].text : clip(x.text, 200), icon: path.basename(clip(x.icon, 200)) }]; })) }))(a.srp || {}),
       sources: (Array.isArray(a.sources) ? a.sources : []).slice(0, 8).map(x => {
-        const kind = ['url', 'webhook'].includes(x.kind) ? x.kind : 'nws', s = { name: clip(x.name, 60), kind, area: clip(x.area, 300).trim(), url: clip(x.url, 2000).trim(), match: clip(x.match, 300) };
+        const kind = ['url', 'webhook'].includes(x.kind) ? x.kind : 'nws', s = { name: clip(x.name, 60), kind, area: clip(x.area, 300).trim(), url: clip(x.url, 2000).trim(), match: clip(x.match, 300),
+          srp: kind === 'webhook' ? x.srp !== false : x.srp === true };   // SRP format: on for webhooks (school systems), off for weather unless chosen
         if (kind === 'webhook') Object.assign(s, {
           token: /^[a-f0-9]{32,64}$/.test(String(x.token || '')) ? x.token : crypto.randomBytes(20).toString('hex'),   // empty = make a new secret
           minutes: Math.max(5, Math.min(1440, Number(x.minutes) || 60)), severity: ['Extreme', 'Severe', 'Moderate', 'Minor'].includes(x.severity) ? x.severity : 'Severe',
@@ -367,16 +394,19 @@ function createSignage(ctx) {
       await refreshEvents(false).catch(() => {});
       const now = Date.now(), d = content.display;
       const on = serviceOn(now), b = d.box || {};
-      return json(res, 200, { display: d, now, planTimes: planTimes(), serviceOn: on, nextChange: nextChange(now),
+      // which screen: /signage?p=lobby -> that playlist's slides (and those for every screen); unknown or none: all of them
+      const pl = (content.playlists || []).find(x => x.id === String(url.searchParams.get('p') || '').toLowerCase()) || null;
+      const forScreen = s => !pl || !(s.playlists || []).length || s.playlists.includes(pl.id);
+      return json(res, 200, { display: d, now, planTimes: planTimes(), serviceOn: on, nextChange: nextChange(now), playlist: pl,
         live: { enabled: live.enabled(), box: live.enabled() && (b.when === 'always' || (b.when === 'service' && on) || (b.when === 'noservice' && !on)) },
-        slides: content.slides.filter(s => onNow(s)).map(({ url, ...s }) => ({ ...s, url: s.type === 'web' ? url : '' })),
+        slides: content.slides.filter(s => forScreen(s) && onNow(s)).map(({ url, ...s }) => ({ ...s, url: s.type === 'web' ? url : '' })),
         events: events.filter(e => e.end >= now && e.start <= now + d.eventDays * 86400e3).slice(0, 60) }), true;
     }
     // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
-    if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens() }), true;
+    if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens(), srp: content.alerts.srp || null }), true;
     // Live video (HLS) and the ProPresenter timers (from the dashboard), for screens
     if (p.startsWith('/signage/live/')) return live.handle(req, res, p), true;
-    if (p === '/signage/vendor/hls.light.min.js') return ctx.serveFile(res, 'vendor/hls.light.min.js'), true;
+    if (/^\/signage\/vendor\/[\w.-]+\.js$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;   // hls.js, qrcode.js
     if (p === '/signage/design.js' || p === '/signage/designer.js') return ctx.serveFile(res, p.slice('/signage/'.length)), true;
     if (p === '/signage/vendor/fonts/fonts.css' || /^\/signage\/vendor\/fonts\/[a-z-]+\.woff2$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;
     if (p === '/api/signage/timers') return json(res, 200, await ctx.ppTimers()), true;
@@ -429,7 +459,7 @@ function createSignage(ctx) {
         if (!src) return json(res, 200, { ok: false, message: 'Enter an area (NWS) or a feed address (https://…) first' }), true;
         return json(res, 200, await cap.testSource(src)), true;
       }
-      if (route === 'send-test-alert' && req.method === 'POST') { const b = await readBody(req, 2000); cap.sendTest(b.seconds, b.takeover); return json(res, 200, { ok: true }), true; }
+      if (route === 'send-test-alert' && req.method === 'POST') { const b = await readBody(req, 2000); cap.sendTest(b.seconds, b.takeover, b.srp); return json(res, 200, { ok: true }), true; }
       if (route === 'clear-test-alert' && req.method === 'POST') { cap.clearTest(); return json(res, 200, { ok: true }), true; }
       if (route === 'clear-pushed' && req.method === 'POST') {   // take down what a webhook pushed (if the platform's all clear never came)
         const src = webhookFor((await readBody(req, 2000)).token);

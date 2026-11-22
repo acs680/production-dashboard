@@ -21,6 +21,20 @@
 'use strict';
 
 const SEV = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1, Unknown: 0 };
+
+// The Standard Response Protocol (SRP, the "I Love U Guys" Foundation): an alert whose event, headline, instruction or
+// description names one of its five actions is shown in that action's format (like Rise Vision's SRP templates).
+// Only for sources with SRP on (a school's alerting system, not weather: "secure loose objects" isn't a Secure).
+const SRP_WORDS = { lockdown: /\block[\s-]?down\b/i, evacuate: /\bevacuat(e|ion|ing)\b/i, shelter: /\bshelter(ing)?\b/i,
+  secure: /\b(secure|lock[\s-]?out)\b/i, hold: /\bhold\b/i };
+function srpOf(a) {
+  for (const f of [a.event, a.headline, a.instruction, a.description]) {   // the first field that names one; in it, the first named
+    let best = null;
+    for (const k of Object.keys(SRP_WORDS)) { const m = SRP_WORDS[k].exec(String(f || '')); if (m && (!best || m.index < best.i)) best = { k, i: m.index }; }
+    if (best) return best.k;
+  }
+  return '';
+}
 const UA = 'WorshipDashboard-signage/1.0 (church information display)';
 
 // ---------------------------------------------------------------- tiny XML reading (CAP is flat and regular)
@@ -265,7 +279,7 @@ function createCap(o) {
         st.at = Date.now(); state.set(k, st);
         try {
           const list = await fetchOne(src), before = new Set(st.alerts.map(a => a.id));
-          st.alerts = list.map(a => ({ ...a, source: src.name || (src.kind === 'nws' ? 'National Weather Service' : 'CAP feed') }));
+          st.alerts = list.map(a => ({ ...a, source: src.name || (src.kind === 'nws' ? 'National Weather Service' : 'CAP feed'), srpOk: src.srp === true }));
           for (const a of visible(st.alerts)) if (!before.has(a.id)) o.log(`Signage alert: ${a.event} (${a.severity}) ${a.area ? '— ' + a.area.slice(0, 80) : ''}`);
           if (st.ok === false) o.log(`Signage alerts: "${src.name || k}" working again`);
           st.ok = true; st.error = '';
@@ -317,7 +331,7 @@ function createCap(o) {
       // No end given: show it for a while. Emergent sends alert.ended, so its alerts stay until then (24 h at most).
       if (!a.expires || a.expires <= now) a.expires = now + (a.e3 ? 24 * 60 : src.minutes || 60) * 60e3;
       a.sent = Math.min(a.sent || now, now);
-      a.source = name;
+      a.source = name; a.srpOk = src.srp !== false;   // (webhooks: SRP on unless turned off)
       st.alerts = st.alerts.filter(x => x.id !== a.id).concat(a);
       added++;
       if (visible([a]).length) o.log(`Signage alert (pushed by ${name}): ${a.event} (${a.severity})${a.area ? ' — ' + a.area.slice(0, 80) : ''}`);
@@ -357,9 +371,13 @@ function createCap(o) {
     if (c.enabled) { const seen = new Set(); for (const st of state.values()) for (const a of visible(st.alerts)) if (!seen.has(a.id)) { seen.add(a.id); list.push(a); } }
     if (test && test.until > Date.now()) list.unshift(test.alert); else test = null;
     list.sort((a, b) => (a.test ? -1 : 0) - (b.test ? -1 : 0) || SEV[b.severity] - SEV[a.severity] || b.sent - a.sent);
-    return list.slice(0, 20).map(a => ({ id: a.id, event: a.event, headline: a.headline, description: a.description, instruction: a.instruction,
-      severity: a.severity, urgency: a.urgency, certainty: a.certainty, onset: a.onset, expires: a.expires, sent: a.sent, area: a.area,
-      sender: a.senderName || a.source || '', takeover: a.test ? !!a.testTakeover : takesOver(a), test: !!a.test || !!a.pushTest }));
+    const srpOn = !!(c.srp && c.srp.enabled);
+    return list.slice(0, 20).map(a => {
+      const srp = (srpOn || a.test) && a.srpOk ? srpOf(a) : '';   // an SRP action always fills the screen (tests of one: also before it's on)
+      return { id: a.id, event: a.event, headline: a.headline, description: a.description, instruction: a.instruction,
+        severity: a.severity, urgency: a.urgency, certainty: a.certainty, onset: a.onset, expires: a.expires, sent: a.sent, area: a.area,
+        sender: a.senderName || a.source || '', takeover: srp ? true : a.test ? !!a.testTakeover : takesOver(a), test: !!a.test || !!a.pushTest, srp };
+    });
   }
   function status() {
     const c = o.config();
@@ -378,15 +396,16 @@ function createCap(o) {
         (list.length ? `, ${vis.length} at or above your level` + (first ? ` (e.g. ${first.event}${first.area ? ' — ' + first.area.slice(0, 60) : ''})` : '') : ' (nothing active is normal)') };
     } catch (e) { return { ok: false, message: 'Couldn’t read it: ' + e.message }; }
   }
-  function sendTest(seconds, takeover) {
-    const now = Date.now(), secs = Math.max(10, Math.min(600, Number(seconds) || 120));
-    test = { until: now + secs * 1000, alert: { ...norm({ id: 'test-' + now, event: 'Test alert', severity: takeover ? 'Extreme' : 'Moderate', urgency: 'Immediate',
-      headline: 'This is a test of the alert display. No action is needed.', instruction: 'If this were a real alert, instructions would appear here.',
-      area: 'This building', expires: new Date(now + secs * 1000).toISOString(), senderName: 'Signage test' }), test: true, testTakeover: !!takeover } };
-    o.log(`Signage alerts: test alert sent to screens for ${secs} s`);
+  function sendTest(seconds, takeover, action) {
+    const now = Date.now(), secs = Math.max(10, Math.min(600, Number(seconds) || 120)), srp = SRP_WORDS[action] ? action : '';
+    const name = srp ? srp[0].toUpperCase() + srp.slice(1) : 'Test alert';
+    test = { until: now + secs * 1000, alert: { ...norm({ id: 'test-' + now, event: name, severity: takeover || srp ? 'Extreme' : 'Moderate', urgency: 'Immediate',
+      headline: 'This is a test of the alert display. No action is needed.', instruction: srp ? '' : 'If this were a real alert, instructions would appear here.',
+      area: 'This building', expires: new Date(now + secs * 1000).toISOString(), senderName: 'Signage test' }), test: true, testTakeover: !!takeover || !!srp, srpOk: !!srp } };
+    o.log(`Signage alerts: test ${srp ? srp + ' (SRP) ' : ''}alert sent to screens for ${secs} s`);
   }
   function clearTest() { test = null; }
   return { poll, forScreens, status, testSource, sendTest, clearTest, receive, clearPushed };
 }
 
-module.exports = { createCap, parseFeed, parsePush, nwsUrl, SEV };
+module.exports = { createCap, parseFeed, parsePush, nwsUrl, srpOf, SEV };

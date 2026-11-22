@@ -88,7 +88,8 @@
     clock: { w: 700, h: 200, format: 'ampm', style: { size: 140, weight: 700, align: 'center' } },
     image: { w: 800, h: 450, style: { radius: 16 } }, video: { w: 800, h: 450, style: { radius: 16 } }, live: { w: 960, h: 540, style: { radius: 16 } },
     events: { w: 1200, h: 620, count: 5, style: { size: 52, valign: 'top' } }, services: { w: 900, h: 300, count: 3, style: { size: 48, valign: 'top' } },
-    shape: { w: 700, h: 320, style: { bg: '#000000', bgOpacity: 55, radius: 24 } }
+    shape: { w: 700, h: 320, style: { bg: '#000000', bgOpacity: 55, radius: 24 } },
+    qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } }
   };
 
   function open(design, opts) {
@@ -208,6 +209,7 @@
       push();
       var n = NEW[kind] || {}, l = SD().newLayer(kind, Math.round((W - n.w) / 2), Math.round((H - n.h) / 2), n.w, n.h, clone(n.style || {}), {});
       ['text', 'source', 'format', 'count'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
+      if (kind === 'qr') l.light = '';   // (on the white box)
       if ((kind === 'image' || kind === 'video') && !l.media) { var first = mediaList.filter(function (x) { return x.type === (kind === 'image' ? 'image' : 'video'); })[0]; if (first) l.media = first.name; }
       d.layers.push(l); sel = l.id; draw(); panel();
     }
@@ -231,7 +233,7 @@
     var DEF = { 'l.style.size': 64, 'l.style.weight': 700, 'l.style.lineHeight': 115, 'l.style.bgOpacity': 100, 'l.style.radius': 0, 'l.style.padding': 0,
       'l.style.border': 0, 'l.style.blur': 0, 'l.style.opacity': 100, 'l.style.spacing': 0, 'l.style.angle': 90, 'l.style.font': 'Inter', 'l.style.align': 'left',
       'l.style.valign': 'middle', 'l.style.color': '#ffffff', 'l.style.borderColor': '#ffffff', 'l.anim': 'none', 'l.delay': 0, 'l.count': 4, 'l.groupDays': true,
-      'l.format': 'ampm', 'bg.angle': 135, 'bg.dim': 0, 'bg.tintOpacity': 0, 'bg.fit': 'cover', 'bg.motion': 'none', 'bg.color': '#0b0d10', 'bg.color2': '#14213d' };
+      'l.format': 'ampm', 'l.dark': '#000000', 'bg.angle': 135, 'bg.dim': 0, 'bg.tintOpacity': 0, 'bg.fit': 'cover', 'bg.motion': 'none', 'bg.color': '#0b0d10', 'bg.color2': '#14213d' };
     function val(path) {
       var v = get(path);
       if (v != null && v !== '') return v;
@@ -261,9 +263,12 @@
         if (k === 'clock') h += f('Shows', select2('l.format', [['ampm', '9:41 AM'], ['time', '9:41'], ['date', 'Sunday, November 22'], ['datetime', 'Date and time']]), true);
         if (k === 'image' || k === 'video') h += f(k === 'image' ? 'Picture' : 'Video (plays muted, loops)', select2('l.media', mediaOpts(k === 'image' ? 'image' : 'video')), true) + f('Fit', select2('l.fit', [['cover', 'Fill (crop)'], ['contain', 'Show it all']]), true);
         if (k === 'live') h += chk('l.sound', 'Sound (if the screen’s browser allows it)');
+        if (k === 'qr') h += f('Link or text (what a phone opens)', '<textarea data-p="l.text" style="min-height:3rem">' + esc(l.text || '') + '</textarea>', true) +
+          f('Code color', color('l.dark')) + f('Background (✕ = see-through)', color('l.light', true)) +
+          '<p class="muted w" style="font-size:.8rem;margin:0">Dark on light scans best. Keep it at least about 300 px on a TV for phones across a room.</p>';
         if (k === 'events' || k === 'services') h += f('How many', input('l.count', 'number', ' min="1" max="12"')) + (k === 'events' ? chk('l.groupDays', 'Group by day') : '');
         h += '</div>';
-        if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape') {
+        if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape' && k !== 'qr') {
           h += '<h3>Text style</h3><div class="dze-g">' + f('Font', select2('l.style.font', Object.keys(SD().FONTS).map(function (n) { return [n, n]; })), true) +
             f('Size', input('l.style.size', 'number', ' min="8" max="600"')) + f('Weight', select2('l.style.weight', [[300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold'], [900, 'Black']])) +
             f('Color', color('l.style.color')) + f('Line height (%)', input('l.style.lineHeight', 'number', ' min="70" max="250"')) +
@@ -282,7 +287,7 @@
           '<div class="w" style="display:flex;gap:.3rem;flex-wrap:wrap"><button type="button" data-al="cx">Center ↔</button><button type="button" data-al="cy">Center ↕</button><button type="button" data-al="full">Fill the canvas</button></div></div>';
       }
       h += '<h3>Layers (top first)</h3><div class="dze-layers">' + d.layers.slice().reverse().map(function (x) {
-        var nm = x.kind === 'text' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.source || 'next service') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') : '';
+        var nm = x.kind === 'text' || x.kind === 'qr' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.source || 'next service') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') : '';
         return '<div class="dze-lr' + (x.id === sel ? ' on' : '') + (x.hidden ? ' off' : '') + '" data-l="' + esc(x.id) + '"><span class="k">' + esc(SD().KINDS[x.kind]) + '</span><span class="n">' + esc(nm) + '</span>' +
           '<button type="button" data-act="hide" title="' + (x.hidden ? 'Show' : 'Hide') + '">' + (x.hidden ? '◌' : '●') + '</button><button type="button" data-act="up" title="Bring forward">↑</button>' +
           '<button type="button" data-act="down" title="Send backward">↓</button><button type="button" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button type="button" data-act="del" title="Delete (Del)">✕</button></div>';

@@ -189,6 +189,41 @@ async function main() {
     ok((await fetch(base + f)).status === 200, 'served: ' + f);
   ok((await fetch(base + '/signage/vendor/fonts/..%2F..%2Fconfig.json')).status === 404, 'only font files');
   r = await call('/api/signage/now'); ok(r.j.slides[0].type === 'design' && r.j.slides[0].design.layers.length === 2, 'the player gets the design');
+  // ---- QR code layers, playlists for different screens
+  c3.playlists = [{ name: 'Lobby' }, { name: 'Lobby' }, { name: '  ' }, { name: 'Green Room!' }];
+  c3.slides = [{ id: 'q', type: 'design', playlists: ['lobby', 'nope'], design: { layers: [{ kind: 'qr', text: 'https://example.org', dark: '#112233', light: '', style: {} }] } },
+               { id: 'g', type: 'text', heading: 'G', playlists: ['green-room'] }, { id: 'e', type: 'text', heading: 'E' }];
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+  const qr = r.j.content.slides[0].design.layers[0];
+  ok(qr.kind === 'qr' && qr.text === 'https://example.org' && qr.dark === '#112233' && qr.light === '', 'QR layer kept (colors, see-through background)');
+  ok(JSON.stringify(r.j.content.playlists.map(x => x.id)) === '["lobby","lobby-2","green-room"]', 'playlists: ids from names, unique, empty names dropped');
+  ok(JSON.stringify(r.j.content.slides[0].playlists) === '["lobby"]', 'a slide keeps only existing playlists');
+  const ids = async q => (await call('/api/signage/now' + q)).j.slides.map(x => x.id).join();
+  ok(await ids('?p=lobby') === 'q,e' && await ids('?p=green-room') === 'g,e' && await ids('') === 'q,g,e' && await ids('?p=unknown') === 'q,g,e', 'each screen gets its playlist (and slides for every screen)');
+  ok((await fetch(base + '/signage/vendor/qrcode.js')).status === 200, 'QR library served');
+
+  // ---- SRP format (Standard Response Protocol): webhook sources on by default, others off
+  const { srpOf } = require('../cap');
+  ok(srpOf({ event: 'Lockdown' }) === 'lockdown' && srpOf({ headline: 'LOCKOUT now' }) === 'secure' && srpOf({ event: 'Fire', instruction: 'Evacuate to the field' }) === 'evacuate' &&
+     srpOf({ event: 'Shelter in Place' }) === 'shelter' && srpOf({ headline: 'Hold in your room', description: 'secure your things' }) === 'hold' && srpOf({ event: 'Medical', description: 'household' }) === '', 'SRP actions found in an alert');
+  const keepSources = c3.alerts.sources;
+  c3.alerts.enabled = true; c3.alerts.srp = { enabled: true, lockdown: { color: '#aa0000', text: 'Locks, lights, out of sight.', icon: '../x.png' } };
+  c3.alerts.sources = [{ kind: 'webhook', name: 'School' }, { kind: 'webhook', name: 'Weather relay', srp: false }, { kind: 'nws', area: 'TN' }];
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+  const sa = r.j.content.alerts;
+  ok(sa.srp.lockdown.icon === 'x.png' && sa.srp.hold.text === 'In your room or area. Clear the halls.' && sa.sources.map(x => x.srp).join() === 'true,false,false', 'SRP settings: defaults, file names only; on for webhooks, off for weather');
+  await hook(sa.sources[1].token, JSON.stringify({ title: 'Wind Advisory', message: 'Secure loose objects', severity: 'moderate' }));
+  await hook(sa.sources[0].token, e3('alert.created', 900, 'Lockdown'));
+  r = await call('/api/signage/alerts');
+  const lk = r.j.alerts.find(x => x.event === 'Lockdown'), wx = r.j.alerts.find(x => x.event === 'Wind Advisory');
+  ok(lk && lk.srp === 'lockdown' && lk.takeover && r.j.srp.lockdown.color === '#aa0000', 'a school lockdown shows in SRP format, full screen');
+  ok(wx && !wx.srp && !wx.takeover, 'a weather "secure" from a non-SRP source stays a normal alert');
+  await hook(sa.sources[0].token, e3('alert.ended', 900, 'Lockdown'));
+  await call('/api/signage/admin/send-test-alert', { method: 'POST', headers: A, body: JSON.stringify({ srp: 'evacuate' }) });
+  r = await call('/api/signage/alerts'); ok(r.j.alerts[0].test && r.j.alerts[0].srp === 'evacuate' && r.j.alerts[0].takeover, 'SRP test alert (Evacuate)');
+  await call('/api/signage/admin/clear-test-alert', { method: 'POST', headers: A, body: '{}' });
+  c3.alerts.sources = keepSources; c3.alerts.srp = { enabled: false };
+
   // ---- in a browser (if Playwright is installed): a design fills the screen, and an emergency alert stays above every layer
   let pw = null; try { pw = require('playwright'); } catch { /* not installed */ }
   if (pw) {

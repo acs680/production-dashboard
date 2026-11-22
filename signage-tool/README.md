@@ -54,7 +54,8 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
     - **Background:** a color, gradient, picture (optionally with a slow zoom), video or the live video, with
       *Darken* and a *Tint* so text on top stays readable.
     - **Layers on top**, in any order: text, countdown (to the next service or a ProPresenter timer), clock,
-      picture, video, live video, calendar events, service times, and shapes (panels, bars, frosted glass).
+      picture, video, live video, calendar events, service times, **QR codes** (a link or text, for phones to scan;
+      dark on light scans best, about 300 px or more on a TV), and shapes (panels, bars, frosted glass).
       Each has a font (Inter, Montserrat, Oswald, Playfair Display, or the system font; bundled, so the TVs need no
       internet), size, weight, color, alignment, a box (background, gradient, rounded corners, border, shadow,
       blur), and an entrance animation (fade, rise, zoom, slide in) with a delay.
@@ -62,6 +63,7 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
       nudge (Shift: 10 px); it snaps to the edges, the center and other layers. The layer list sets the order (↑ ↓),
       hides, duplicates and deletes. Undo/redo (Ctrl+Z / Ctrl+Shift+Z), Delete, Ctrl+D. *▶ Play* shows the
       animations. What the designer shows is what the screens show (the same drawing code).
+    - Templates include *Scan me (QR code)*.
     - The bottom bar is hidden on a designed slide unless the slide asks for it; emergency alerts always cover
       every layer, and a full-screen alert mutes its live video.
   - **Pictures and videos:** drag files in (PNG, JPG, GIF, WebP, MP4, WebM; up to 2 GB each). They are kept
@@ -76,8 +78,12 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
 
 ## 3. Screens
 - **A dedicated signage TV:** open `http://<this computer's IP>:8090/signage` (always signage).
+- **Different slides on different screens:** content area → *Screens and playlists*: add a playlist for each kind
+  of screen (Lobby, Green room, Kids' wing…). Each gets a link, e.g. `…/signage?p=lobby`, to open on those TVs.
+  In each slide, *Show on* chooses its playlists (*All screens* by default). A screen without a playlist link
+  (`/signage`) shows every slide; so does a link to a playlist that was removed.
 - **Dashboard pages:** the dashboard's Settings → Pages → a page → *Off-hours signage*, and how many hours before a
-  service it gives the screen back (default 12). It also stays off while Services Live is running. To test a page,
+  service it gives the screen back (default 12); *Signage playlist* picks a playlist for that page (e.g. `lobby`). It also stays off while Services Live is running. To test a page,
   add `?signage=1` to its address (`?signage=0` turns it off).
 - If the dashboard pages are opened over https, give the tool an https address too (browsers won't show an http
   page inside an https one).
@@ -183,6 +189,18 @@ In the content area, *Emergency alerts* → On, then add sources:
 - *Test: strip* / *Test: whole screen* puts a clearly marked test on every signage screen for 2 minutes.
 - Screens check every 15 seconds. Alerts appear on `/signage` and on dashboard pages while they're showing
   signage (not over the production dashboard during a service). The feed addresses and webhook secrets stay on the server.
+
+**School safety format (SRP):** for the Standard Response Protocol of the "I Love U Guys" Foundation, like Rise
+Vision's SRP templates. With *SRP format* on, an alert whose event, headline, instructions or description names
+**Hold**, **Secure** (or *Lockout*), **Lockdown**, **Evacuate** or **Shelter** fills the screen in that action's
+format: its color, the action, its directive (e.g. "Locks, lights, out of sight."), your icon, then the alert's own
+words, the area and the time. Checked in that order of fields; in a field, the action named first.
+- Only sources with *SRP format* checked: on by default for webhooks (e.g. Emergent), off for the National Weather
+  Service and other feeds (a wind advisory saying "secure loose objects" is not a Secure).
+- Set each action's color and directive to match your SRP posters. The SRP icons are the Foundation's trademarked
+  artwork, so they aren't included: upload the official icons your school uses and choose them per action.
+- *Test* next to each action shows a clearly marked test in that format on every screen for a minute.
+- Emergent: its alert types become the event (e.g. *Lockdown*), so SRP alert types match by name.
 
 ## 6. Light on the computer
 The TVs ask for the slide list once a minute and alerts every 15 seconds; pictures and videos are plain files.

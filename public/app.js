@@ -1357,16 +1357,18 @@
     }
     return true;
   }
+  // the tool's player, with this page's playlist if it has one (the tool's Screens and playlists)
+  function signageSrc() { var p = V().signagePlaylist; return cfg.signageUrl + '/signage?embed=1' + (p ? '&p=' + encodeURIComponent(p) : ''); }
   function applySignage() {
     var on = offHours();
     if (on && !signageEl) {
       signageEl = document.createElement('iframe');
-      signageEl.id = 'signageFrame'; signageEl.src = cfg.signageUrl + '/signage?embed=1'; signageEl.setAttribute('allow', 'autoplay; fullscreen');
+      signageEl.id = 'signageFrame'; signageEl.src = signageSrc(); signageEl.setAttribute('allow', 'autoplay; fullscreen');
       signageEl.title = 'Signage';
       document.body.appendChild(signageEl);
       toggleClass(document.body, 'signage-on', true);
-    } else if (on && signageEl && signageEl.src.indexOf(cfg.signageUrl + '/') !== 0) {
-      signageEl.src = cfg.signageUrl + '/signage?embed=1';                      // the tool's address changed in Settings
+    } else if (on && signageEl && signageEl.getAttribute('src') !== signageSrc()) {
+      signageEl.src = signageSrc();                                             // the tool's address or the playlist changed in Settings
     } else if (!on && signageEl) {
       signageEl.parentNode.removeChild(signageEl); signageEl = null;          // back to the dashboard; the player is gone
       toggleClass(document.body, 'signage-on', false);
