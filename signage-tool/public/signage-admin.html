@@ -125,6 +125,7 @@
     </div>
     <div class="row lv-on"><button id="lvFind" class="lv-dev">Find devices</button><button id="lvPreview">Preview</button><button id="lvCheck" class="hidden">Check the picture</button><span id="lvMsg" class="muted"></span></div>
     <div id="lvBox" class="hidden" style="margin-top:0.6rem;max-width:32rem;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;position:relative"></div>
+    <details id="lvLog" class="hidden" style="margin-top:0.6rem"><summary class="muted">What the live video did (latest last)</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.8rem;margin:0.4rem 0 0;max-height:16rem;overflow:auto"></pre></details>
     <div id="lvFrame" class="hidden" style="margin-top:0.6rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start"><img alt="A frame from the stream" style="max-width:20rem;width:100%;border-radius:8px;background:#000"><p class="muted" style="flex:1;min-width:14rem"></p></div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Live video box in a corner</h3>
     <div class="grid2">
@@ -496,7 +497,7 @@
     v.addEventListener('error', () => { perr = v.error ? 'the browser couldn’t play it (' + (v.error.message || 'code ' + v.error.code) + ')' : ''; });
     const go = () => {
       if (dead) return;
-      if (window.Hls && Hls.isSupported()) { if (hls) hls.destroy(); hls = new Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 1 }); hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) { perr = 'player: ' + (d.details || d.type) + (d.reason ? ' (' + d.reason + ')' : ''); t = setTimeout(go, 3000); } }); hls.on(Hls.Events.FRAG_BUFFERED, () => { perr = ''; }); hls.loadSource(src); hls.attachMedia(v); }
+      if (window.Hls && Hls.isSupported()) { if (hls) hls.destroy(); hls = new Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 1 }); hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) { perr = 'player: ' + (d.details || d.type) + (d.reason ? ' (' + d.reason + ')' : ''); t = setTimeout(go, 3000); } }); hls.on(Hls.Events.MANIFEST_PARSED, () => { perr = ''; }); hls.on(Hls.Events.FRAG_BUFFERED, () => { perr = ''; }); hls.loadSource(src); hls.attachMedia(v); }
       else if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src + '?t=' + Date.now(); v.onerror = () => { t = setTimeout(go, 3000); }; }
     };
     lvPrev = { destroy: () => { dead = true; clearTimeout(t); if (hls) hls.destroy(); },
@@ -512,6 +513,10 @@
     try {
       const st = await api('live-status');
       const pl = !lvPrev ? '' : !st.ready ? ' · preview: waiting for the stream' : ` · preview: ${esc(lvPrev.state())} (${esc(lvPrev.engine())})`;
+      const lg = $('lvLog'); lg.classList.toggle('hidden', !(st.events || []).length);
+      const t = x => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+      const txt = (st.events || []).map(e => t(e.at) + '  ' + e.m).join('\n');
+      if (lg.querySelector('pre').textContent !== txt) lg.querySelector('pre').textContent = txt;
       $('lvMsg').innerHTML = (st.error ? `<span class="bad">✗ ${esc(st.error)}</span>` : st.ready ? '<span class="ok">✓ Live</span>' : st.running ? 'Starting (a few seconds)…' : 'Connecting…') + pl;
     } catch { /* signed out */ }
     setTimeout(lvStatus, 2000);

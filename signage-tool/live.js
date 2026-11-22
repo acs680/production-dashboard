@@ -24,7 +24,10 @@ const PROTOCOLS = 'http,https,tcp,tls,crypto,udp,rtp,rtsp,rtsps,srt,rtmp,rtmps,h
 function createLive(o) {
   // o: { config: () => content.live, ffmpegPath: () => 'ffmpeg', log }
   let proc = null, procKey = '', dir = null, wantedAt = 0, startedAt = 0, lastErr = '', errLines = [], restartTimer = null, stopping = false;
-  const modeFor = {};   // Mac: a device that turned down ffmpeg's default frame rate/size -> { size, rate } it does support
+  const modeFor = {};
+  // What the live video did lately (starts, stops, restarts, ffmpeg's warnings), for the content area as well as the log
+  const events = [];
+  const note = (m, quiet) => { events.push({ at: Date.now(), m }); if (events.length > 40) events.shift(); if (!quiet) o.log('Live video: ' + m); };   // Mac: a device that turned down ffmpeg's default frame rate/size -> { size, rate } it does support
 
   const cfg = () => o.config() || {};
   const TEST = process.env.SIGNAGE_LIVE_TEST_INPUT === 'lavfi';   // the test pattern stands in for a capture device
@@ -45,13 +48,13 @@ function createLive(o) {
   function args(c, out) {
     const h = QUALITY[c.quality] ? Number(c.quality) : 720, kbps = QUALITY[h];
     const audioIn = c.source === 'device' && (TEST || (process.platform === 'linux' && c.audio)) ? '1:a:0' : '0:a:0?';
-    return ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs(c),
+    return ['-hide_banner', '-loglevel', 'warning', '-nostdin', ...inputArgs(c),
       '-map', '0:v:0', '-map', audioIn,
       // Capture devices (Mac especially) stamp frames from the computer's start-up time: start at 0, or ffmpeg fills the gap
       // with copies of the first frame (hours of them) and the stream never appears
       '-vf', `setpts=PTS-STARTPTS,yadif=mode=0:deint=interlaced,scale=-2:${h},format=yuv420p`, '-af', 'asetpts=PTS-STARTPTS',
       '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'main',
-      '-b:v', kbps + 'k', '-maxrate', kbps + 'k', '-bufsize', kbps * 2 + 'k', '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t-prev_forced_t,2))', '-sc_threshold', '0',
+      '-b:v', kbps + 'k', '-maxrate', kbps + 'k', '-bufsize', kbps * 2 + 'k', '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t-prev_forced_t,2))', '-g', '120', '-sc_threshold', '0',
       '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000',
       '-f', 'hls', '-hls_time', '2', '-hls_list_size', '5', '-hls_flags', 'delete_segments+independent_segments+omit_endlist+temp_file',
       '-hls_segment_filename', path.join(out, 'seg_%06d.ts'), path.join(out, 'index.m3u8')];
@@ -69,11 +72,20 @@ function createLive(o) {
     try { proc = spawn(o.ffmpegPath() || 'ffmpeg', args(c, dir), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true }); }
     catch (e) { lastErr = e.message; proc = null; return; }
     const me = proc;
-    o.log(`Live video: started (${c.source === 'url' ? 'stream' : 'capture ' + (c.video || 'test')})`);
+    note(`started (${c.source === 'url' ? 'stream' : 'capture ' + (c.video || 'test')})`);
     // the exact command, to try by hand (a password in a stream address is hidden)
     const q = a => /^[\w@%+=:,./-]+$/.test(a) ? a : `"${a.replace(/(["\\$`])/g, '\\$1')}"`;
-    o.log('Live video: ' + [o.ffmpegPath() || 'ffmpeg', ...args(c, dir)].map(a => q(String(a).replace(/(:\/\/)[^/@\s]+@/, '$1***@'))).join(' '));
-    me.stderr.on('data', d => { errLines.push(...String(d).split(/\r?\n/).filter(Boolean)); errLines = errLines.slice(-60); });
+    note([o.ffmpegPath() || 'ffmpeg', ...args(c, dir)].map(a => q(String(a).replace(/(:\/\/)[^/@\s]+@/, '$1***@'))).join(' '));
+    const seen = new Set();
+    me.stderr.on('data', d => {
+      const lines = String(d).split(/\r?\n/).filter(Boolean);
+      errLines.push(...lines); errLines = errLines.slice(-60);
+      for (const l of lines) {   // each different warning once per run (a camera can repeat one many times a second)
+        const k = l.replace(/0x[0-9a-f]+/gi, '').replace(/\d+/g, '#');
+        if (seen.has(k) || seen.size > 12 || /^\s*\[[^\]]*\]\s+\d+x\d+@|Supported (modes|pixel formats)|^\s*\[[^\]]*\]\s+(uyvy|yuyv|nv12|0rgb|bgr0)/i.test(l)) continue;
+        seen.add(k); note('ffmpeg: ' + l.replace(/^\[[^\]]*@ 0x[0-9a-f]+\]\s*/i, ''), true);
+      }
+    });
     me.on('error', e => { lastErr = e.code === 'ENOENT' ? 'ffmpeg wasn’t found. Install it, or set its location under “This signage tool”.' : e.message; });
     me.on('exit', code => {
       if (proc !== me) return;
@@ -83,17 +95,17 @@ function createLive(o) {
       const fix = process.platform === 'darwin' && c.source === 'device' && pickMode(errLines);
       if (fix && JSON.stringify(fix) !== JSON.stringify(modeFor[c.video])) {
         modeFor[c.video] = fix;
-        o.log(`Live video: ${c.video} needs a mode it supports; using ${fix.size} at ${fix.rate} fps`);
+        note(`${c.video} needs a mode it supports; using ${fix.size} at ${fix.rate} fps`);
         restartTimer = setTimeout(start, 300); return;
       }
-      if (!/wasn’t found/.test(lastErr)) lastErr = explain(errLines) || `ffmpeg stopped (code ${code})`;
-      o.log(`Live video: ${lastErr}`);
+      if (!/wasn’t found/.test(lastErr)) lastErr = explain(errLines) || (code === 0 ? 'the video source ended (the camera or stream stopped sending)' : `ffmpeg stopped (code ${code})`);
+      note(`ffmpeg stopped after ${Math.round((Date.now() - startedAt) / 1000)} s: ${lastErr}` + (Date.now() - wantedAt < IDLE_MS ? ' (trying again)' : ''));
       if (Date.now() - wantedAt < IDLE_MS) restartTimer = setTimeout(start, Date.now() - startedAt < 10e3 ? 10e3 : 3e3);   // keep trying while screens want it
     });
   }
   function stop(why) {
     clearTimeout(restartTimer); restartTimer = null;
-    if (proc) { stopping = true; o.log(`Live video: stopped (${why})`); try { proc.kill(); } catch { /* gone */ } proc = null; }
+    if (proc) { stopping = true; note(`stopped (${why})`); try { proc.kill(); } catch { /* gone */ } proc = null; }
     setTimeout(() => { if (!proc) cleanDir(); }, 1500);
   }
   // Stop when nobody watches; restart when the settings change
@@ -130,7 +142,9 @@ function createLive(o) {
   }
   function status() {
     const ready = !!(dir && fs.existsSync(path.join(dir, 'index.m3u8')));
-    return { enabled: enabled(), running: !!proc, ready, error: proc ? stalled(ready) : lastErr, since: proc ? startedAt : 0, watching: proc ? Date.now() - wantedAt < 10e3 : false };
+    let segs = 0; try { segs = dir ? fs.readdirSync(dir).filter(f => /^seg_\d+\.ts$/.test(f)).length : 0; } catch { /* gone */ }
+    return { enabled: enabled(), running: !!proc, ready: ready && segs > 0, segments: segs, error: proc ? stalled(ready && segs > 0) : lastErr, since: proc ? startedAt : 0,
+      watching: proc ? Date.now() - wantedAt < 10e3 : false, events: events.slice(-15) };
   }
 
   // A frame from the stream being sent (the newest segment), to tell "the feed is black" from "the player isn't playing"
@@ -188,7 +202,9 @@ function explain(lines) {
   if (/Could not run graph|device already in use|busy|Could not set video options/i.test(all))
     return 'The capture device is busy or refused the settings (close other programs using it, e.g. OBS, Zoom, a browser tab). ' + (lines.filter(l => /error|could not|fail/i.test(l)).slice(-1)[0] || '');
   if (/Selected (framerate|video size)[^\n]*not supported/i.test(all)) return lines.filter(l => /Selected (framerate|video size)/i.test(l)).slice(-1)[0].replace(/^\[[^\]]*\]\s*/, '') + ' (and no listed mode worked)';
-  const useful = lines.filter(l => !/^\s*\[[^\]]*\]\s+\d+x\d+@/.test(l) && !/Supported modes|Error opening input files/i.test(l));
+  let useful = lines.filter(l => !/^\s*\[[^\]]*\]\s+\d+x\d+@/.test(l) && !/Supported modes|Error opening input files/i.test(l));
+  const errs = useful.filter(l => /error|fail|could not|cannot|invalid|not supported|denied|unable|no such|refused|timed? ?out/i.test(l));
+  if (errs.length) useful = errs;
   return useful.slice(-2).map(l => l.replace(/^\[[^\]]*\]\s*/, '')).join(' · ');
 }
 // "Supported modes:" from AVFoundation, e.g. "  1280x720@[1.000000 30.000000]fps" -> the biggest size, at 30 fps where the
