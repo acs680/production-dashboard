@@ -30,15 +30,18 @@ const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services', 'live', 
 // Designed slides (public/design.js): a 1920x1080 canvas with a background and layers
 const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'services', 'shape', 'qr'];
 const FONTS = ['Inter', 'Montserrat', 'Oswald', 'Playfair Display', 'System'];
-// SRP actions (cap.js matches them): the format each is shown in; colors, wording and icon can be changed
+// SRP actions (cap.js matches them) and the format each is shown in. The actions and directives are the
+// Foundation's, word for word, and can't be changed (its terms of use: public/srp/NOTICE.txt); Evacuate and Shelter
+// may add a local line. The icons are the Foundation's (public/srp/*.png); the colors are theirs, and can be changed.
 const SRP_ACTIONS = ['hold', 'secure', 'lockdown', 'evacuate', 'shelter'];
 const SRP_DEFAULTS = {
-  hold: { color: '#6b3fa0', text: 'In your room or area. Clear the halls.' },
-  secure: { color: '#1f6fd1', text: 'Get inside. Lock outside doors.' },
-  lockdown: { color: '#c62828', text: 'Locks, lights, out of sight.' },
-  evacuate: { color: '#2e7d32', text: 'To the announced location.' },
-  shelter: { color: '#ef6c00', text: 'Using the announced hazard and safety strategy.' },
+  hold: { color: '#5c2e77', text: 'In Your Room or Area. Clear the Halls' },
+  secure: { color: '#4070d6', text: 'Get Inside. Lock Outside Doors' },
+  lockdown: { color: '#c01f25', text: 'Locks, Lights, Out of Sight' },
+  evacuate: { color: '#477e26', text: 'To the Announced Location' },
+  shelter: { color: '#d87a1d', text: 'Stating Hazard and Safety Strategy' },
 };
+const SRP_LOCAL = ['evacuate', 'shelter'];   // (localization the terms allow)
 const hex = v => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : '');
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d; };
 function cleanDesign(s) {
@@ -203,7 +206,7 @@ function createSignage(ctx) {
   const blankLive = () => ({ source: 'off', video: '', audio: '', url: '', quality: '720' });
   const blank = () => ({ display: blankDisplay(),
                          calendars: [], slides: [], playlists: [], alerts: blankAlerts(), live: blankLive() });
-  const blankSrp = () => ({ enabled: false, ...Object.fromEntries(SRP_ACTIONS.map(k => [k, { ...SRP_DEFAULTS[k], icon: '' }])) });
+  const blankSrp = () => ({ enabled: false, ...Object.fromEntries(SRP_ACTIONS.map(k => [k, { ...SRP_DEFAULTS[k], icon: 'official', local: '' }])) });
   const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '', srp: blankSrp() });
   let content = blank();
   try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}), srp: { ...blankSrp(), ...((c.alerts || {}).srp || {}) } }, live: { ...blankLive(), ...(c.live || {}) },
@@ -274,7 +277,8 @@ function createSignage(ctx) {
       always: clip(a.always, 600), ignore: clip(a.ignore, 600), pollSeconds: Math.max(30, Math.min(900, Number(a.pollSeconds) || 60)),
       publicBase: /^https?:\/\/[^\s/]+/i.test(String(a.publicBase || '').trim()) ? clip(a.publicBase, 300).trim().replace(/\/+$/, '') : '',
       srp: (r => ({ enabled: r.enabled === true, ...Object.fromEntries(SRP_ACTIONS.map(k => { const x = r[k] || {};
-        return [k, { color: hex(x.color) || SRP_DEFAULTS[k].color, text: x.text == null ? SRP_DEFAULTS[k].text : clip(x.text, 200), icon: path.basename(clip(x.icon, 200)) }]; })) }))(a.srp || {}),
+        const icon = !x.icon || x.icon === 'official' ? 'official' : x.icon === 'none' ? 'none' : path.basename(clip(x.icon, 200));   // the Foundation's icon unless another is chosen
+        return [k, { color: hex(x.color) || SRP_DEFAULTS[k].color, text: SRP_DEFAULTS[k].text, icon, local: SRP_LOCAL.includes(k) ? clip(x.local, 160).trim() : '' }]; })) }))(a.srp || {}),
       sources: (Array.isArray(a.sources) ? a.sources : []).slice(0, 8).map(x => {
         const kind = ['url', 'webhook'].includes(x.kind) ? x.kind : 'nws', s = { name: clip(x.name, 60), kind, area: clip(x.area, 300).trim(), url: clip(x.url, 2000).trim(), match: clip(x.match, 300),
           srp: kind === 'webhook' ? x.srp !== false : x.srp === true };   // SRP format: on for webhooks (school systems), off for weather unless chosen
@@ -285,6 +289,8 @@ function createSignage(ctx) {
         return s;
       }).filter(x => x.kind === 'webhook' || (x.kind === 'nws' ? x.area : /^https?:\/\//i.test(x.url))) };
   }
+  // (saved before the directives were fixed: the official wording and icons, as the terms of use ask)
+  content.alerts.srp = cleanAlerts({ srp: content.alerts.srp }).srp;
   // A webhook's secret, checked in constant time
   function webhookFor(token) {
     const t = Buffer.from(String(token || ''));
@@ -407,6 +413,7 @@ function createSignage(ctx) {
     // Live video (HLS) and the ProPresenter timers (from the dashboard), for screens
     if (p.startsWith('/signage/live/')) return live.handle(req, res, p), true;
     if (/^\/signage\/vendor\/[\w.-]+\.js$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;   // hls.js, qrcode.js
+    if (/^\/signage\/srp\/(hold|secure|lockdown|evacuate|shelter)\.png$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;   // the SRP icons
     if (p === '/signage/design.js' || p === '/signage/designer.js') return ctx.serveFile(res, p.slice('/signage/'.length)), true;
     if (p === '/signage/vendor/fonts/fonts.css' || /^\/signage\/vendor\/fonts\/[a-z-]+\.woff2$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;
     if (p === '/api/signage/timers') return json(res, 200, await ctx.ppTimers()), true;

@@ -207,11 +207,14 @@ async function main() {
   ok(srpOf({ event: 'Lockdown' }) === 'lockdown' && srpOf({ headline: 'LOCKOUT now' }) === 'secure' && srpOf({ event: 'Fire', instruction: 'Evacuate to the field' }) === 'evacuate' &&
      srpOf({ event: 'Shelter in Place' }) === 'shelter' && srpOf({ headline: 'Hold in your room', description: 'secure your things' }) === 'hold' && srpOf({ event: 'Medical', description: 'household' }) === '', 'SRP actions found in an alert');
   const keepSources = c3.alerts.sources;
-  c3.alerts.enabled = true; c3.alerts.srp = { enabled: true, lockdown: { color: '#aa0000', text: 'Locks, lights, out of sight.', icon: '../x.png' } };
+  c3.alerts.enabled = true; c3.alerts.srp = { enabled: true, lockdown: { color: '#aa0000', text: 'Changed wording', icon: '../x.png', local: 'not for lockdown' },
+    shelter: { local: 'Tornado: interior hallways' }, hold: { icon: 'none' } };
   c3.alerts.sources = [{ kind: 'webhook', name: 'School' }, { kind: 'webhook', name: 'Weather relay', srp: false }, { kind: 'nws', area: 'TN' }];
   r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
   const sa = r.j.content.alerts;
-  ok(sa.srp.lockdown.icon === 'x.png' && sa.srp.hold.text === 'In your room or area. Clear the halls.' && sa.sources.map(x => x.srp).join() === 'true,false,false', 'SRP settings: defaults, file names only; on for webhooks, off for weather');
+  ok(sa.srp.lockdown.icon === 'x.png' && sa.srp.hold.icon === 'none' && sa.srp.secure.icon === 'official' && sa.sources.map(x => x.srp).join() === 'true,false,false', 'SRP settings: the official icon by default, or none, or a file name only; on for webhooks, off for weather');
+  ok(sa.srp.lockdown.text === 'Locks, Lights, Out of Sight' && sa.srp.hold.text === 'In Your Room or Area. Clear the Halls' && sa.srp.lockdown.local === '' && sa.srp.shelter.local === 'Tornado: interior hallways', 'SRP directives are the official ones and fixed; local details only for Evacuate/Shelter');
+  for (const k of ['hold', 'secure', 'lockdown', 'evacuate', 'shelter']) { const rr = await fetch(base + '/signage/srp/' + k + '.png'); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png', 'SRP icon served: ' + k); }
   await hook(sa.sources[1].token, JSON.stringify({ title: 'Wind Advisory', message: 'Secure loose objects', severity: 'moderate' }));
   await hook(sa.sources[0].token, e3('alert.created', 900, 'Lockdown'));
   r = await call('/api/signage/alerts');

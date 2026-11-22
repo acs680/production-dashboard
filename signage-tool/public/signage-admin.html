@@ -67,7 +67,9 @@
   .pl code { overflow-wrap: anywhere; font-size: 0.85em; padding: 0.3rem 0.5rem; border-radius: 6px; background: rgba(127, 127, 127, 0.15); }
   @media (max-width: 700px) { .pl { grid-template-columns: 1fr auto; } .pl code { grid-column: 1 / -1; } }
   .srp-acts { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
-  .srp-act { display: grid; grid-template-columns: 7rem 3.2rem 1fr 12rem auto; gap: 0.5rem; align-items: center; }
+  .srp-act { display: grid; grid-template-columns: 10rem 3.2rem 1fr 12rem auto; gap: 0.5rem; align-items: center; }
+  .srp-name { display: flex; align-items: center; gap: 0.45rem; } .srp-ic { width: 2.2rem; height: 2.2rem; border-radius: 50%; flex: none; }
+  .srp-dirs { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; } .srp-dirtext { font-weight: 600; }
   .srp-act b { padding: 0.35rem 0.6rem; border-radius: 6px; color: #fff; text-align: center; text-transform: uppercase; font-size: 0.85em; letter-spacing: 0.04em; }
   .srp-act input[type=color] { padding: 0.1rem; height: 2.2rem; }
   @media (max-width: 700px) { .srp-act { grid-template-columns: 1fr 3.2rem; } .srp-act input:not([type=color]), .srp-act select, .srp-act button { grid-column: 1 / -1; } }
@@ -130,7 +132,7 @@
     <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button><button id="addHook">+ Webhook (alerting system pushes to us)</button></div>
     <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This signage tool’s public address for webhooks (optional, e.g. your Cloudflare Tunnel or Tailscale Funnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://church-mac.tail1234.ts.net"></label>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">School safety format (SRP)</h3>
-    <p class="help">For the Standard Response Protocol (the “I Love U Guys” Foundation): an alert from a source with <i>SRP format</i> checked whose event, headline, instructions or description names <b>Hold, Secure</b> (or Lockout), <b>Lockdown, Evacuate</b> or <b>Shelter</b> fills the screen in that action’s format: its color, the action, its directive, and your icon. Set the colors and wording to match your SRP posters; for the icons, upload the official SRP icons your school uses (they’re the Foundation’s trademarked artwork, so they aren’t included here) and choose them below.</p>
+    <p class="help">For schools and organizations that have adopted the Standard Response Protocol of the <a href="https://iloveuguys.org" target="_blank" rel="noopener">“I Love U Guys” Foundation</a>: an alert from a source with <i>SRP format</i> checked whose event, headline, instructions or description names <b>Hold, Secure</b> (or Lockout), <b>Lockdown, Evacuate</b> or <b>Shelter</b> fills the screen in that action’s format: its color, its icon, the action and its directive, then the alert’s own words. The icons, actions and directives are the Foundation’s and are shown as published (its terms of use: no changes to the actions and directives; Evacuate and Shelter may add local details).</p>
     <div class="grid2"><label class="f"><span>SRP format</span><select id="srpOn"><option value="false">Off</option><option value="true">On</option></select></label></div>
     <div id="srpActs" class="srp-acts"></div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
@@ -536,10 +538,13 @@
     $('srpOn').value = String(!!r.enabled);
     const pics = media.filter(m => m.type === 'image');
     $('srpActs').innerHTML = SRP.map(([k, nm]) => { const x = r[k] || {};
-      return `<div class="srp-act" data-srp="${k}"><b style="background:${esc(x.color || '#555')}">${nm}</b><input type="color" data-sf="color" value="${esc(x.color || '#555555')}" title="Color">` +
-        `<input data-sf="text" value="${esc(x.text || '')}" placeholder="Directive">` +
-        `<select data-sf="icon" title="Icon (an uploaded picture)"><option value="">No icon</option>${pics.map(m => `<option ${m.name === x.icon ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` +
-        `<button type="button" data-srptest="${k}">Test</button></div>`; }).join('');
+      const local = k === 'evacuate' || k === 'shelter', icon = x.icon || 'official';
+      return `<div class="srp-act" data-srp="${k}"><span class="srp-name"><img src="/signage/srp/${k}.png" alt="" class="srp-ic"><b style="background:${esc(x.color || '#555')}">${nm}</b></span>` +
+        `<input type="color" data-sf="color" value="${esc(x.color || '#555555')}" title="Color (the Foundation’s by default)">` +
+        `<span class="srp-dirs"><span class="srp-dirtext">“${esc(x.text || '')}”</span>${local ? `<input data-sf="local" value="${esc(x.local || '')}" placeholder="${k === 'evacuate' ? 'Local details (optional), e.g. To the football field' : 'Local details (optional), e.g. Tornado: interior hallways'}">` : ''}</span>` +
+        `<select data-sf="icon" title="Icon"><option value="official" ${icon === 'official' ? 'selected' : ''}>The SRP icon</option><option value="none" ${icon === 'none' ? 'selected' : ''}>No icon</option>` +
+        `${pics.map(m => `<option ${m.name === icon ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` +
+        `<button type="button" data-srptest="${k}">Test</button></div>`; }).join('') + `<p class="muted" style="font-size:0.85em;margin:0.2rem 0 0">SRP icons, actions and directives: © The “I Love U Guys” Foundation; trademarks of the Foundation. Used under its <a href="https://iloveuguys.org/Legal-Stuff.html#Terms-and-Conditions" target="_blank" rel="noopener">terms of use</a> (see <code>signage-tool/public/srp/NOTICE.txt</code>).</p>`;
   }
   $('srpOn').onchange = () => { content.alerts.srp.enabled = $('srpOn').value === 'true'; dirty(); };
   $('srpActs').addEventListener('input', e => {

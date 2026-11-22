@@ -190,17 +190,26 @@ In the content area, *Emergency alerts* → On, then add sources:
 - Screens check every 15 seconds. Alerts appear on `/signage` and on dashboard pages while they're showing
   signage (not over the production dashboard during a service). The feed addresses and webhook secrets stay on the server.
 
-**School safety format (SRP):** for the Standard Response Protocol of the "I Love U Guys" Foundation, like Rise
-Vision's SRP templates. With *SRP format* on, an alert whose event, headline, instructions or description names
-**Hold**, **Secure** (or *Lockout*), **Lockdown**, **Evacuate** or **Shelter** fills the screen in that action's
-format: its color, the action, its directive (e.g. "Locks, lights, out of sight."), your icon, then the alert's own
-words, the area and the time. Checked in that order of fields; in a field, the action named first.
+**School safety format (SRP):** for schools and organizations that have adopted the Standard Response Protocol of
+the "I Love U Guys" Foundation, like Rise Vision's SRP templates. With *SRP format* on, an alert whose event,
+headline, instructions or description names **Hold**, **Secure** (or *Lockout*), **Lockdown**, **Evacuate** or
+**Shelter** fills the screen in that action's format: its color, the Foundation's icon for it, the action and its
+directive, then the alert's own words, the area and the time. Checked in that order of fields; in a field, the
+action named first. Text shrinks to fit rather than overlap.
 - Only sources with *SRP format* checked: on by default for webhooks (e.g. Emergent), off for the National Weather
   Service and other feeds (a wind advisory saying "secure loose objects" is not a Secure).
-- Set each action's color and directive to match your SRP posters. The SRP icons are the Foundation's trademarked
-  artwork, so they aren't included: upload the official icons your school uses and choose them per action.
+- The five SRP icons are included (`public/srp/`, unmodified, from https://iloveuguys.org/Logos-and-Icons.html),
+  with the Foundation's colors as defaults. They're the Foundation's trademarked materials, used under its terms of
+  use (`public/srp/NOTICE.txt`): free for schools, districts, departments, agencies and organizations; not re-sold;
+  **core actions and directives not modified**. So the directives are shown word for word and can't be edited:
+  Hold "In Your Room or Area. Clear the Halls", Secure "Get Inside. Lock Outside Doors", Lockdown "Locks, Lights,
+  Out of Sight", Evacuate "To the Announced Location", Shelter "Stating Hazard and Safety Strategy". Evacuate and
+  Shelter can add a *local details* line (the localization the terms allow), e.g. "Tornado: interior hallways".
+  Each action can use another picture or no icon instead; its color can be changed.
 - *Test* next to each action shows a clearly marked test in that format on every screen for a minute.
 - Emergent: its alert types become the event (e.g. *Lockdown*), so SRP alert types match by name.
+- Organizations can document their SRP use with the Foundation (MOU, Notice of Use or Notice of Intent):
+  https://bold.iloveuguys.org/
 
 ## 6. Light on the computer
 The TVs ask for the slide list once a minute and alerts every 15 seconds; pictures and videos are plain files.

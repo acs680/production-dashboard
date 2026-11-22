@@ -133,12 +133,12 @@ function ppTimers() {
 }
 
 // ---------------------------------------------------------------- HTTP
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png' };
 function serveFile(res, name) {
-  const rel = /^vendor\/(fonts\/)?[\w.-]+\.(js|css|woff2)$/.test(name) && !name.includes('..') ? name : path.basename(name);   // the pages, and the vendored library and fonts
+  const rel = (/^vendor\/(fonts\/)?[\w.-]+\.(js|css|woff2)$/.test(name) || /^srp\/[a-z]+\.png$/.test(name)) && !name.includes('..') ? name : path.basename(name);   // the pages; the vendored library, fonts; SRP icons
   fs.readFile(path.join(ROOT, 'public', rel), (err, buf) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    const head = { 'Content-Type': MIME[path.extname(name)] || 'application/octet-stream', 'Cache-Control': rel.startsWith('vendor/') ? 'max-age=86400' : 'no-cache', 'X-Content-Type-Options': 'nosniff' };
+    const head = { 'Content-Type': MIME[path.extname(name)] || 'application/octet-stream', 'Cache-Control': /^(vendor|srp)\//.test(rel) ? 'max-age=86400' : 'no-cache', 'X-Content-Type-Options': 'nosniff' };
     if (name === 'signage-admin.html') head['X-Frame-Options'] = 'SAMEORIGIN';   // the player may be framed (by the dashboard); the content area not
     res.writeHead(200, head); res.end(buf);
   });
