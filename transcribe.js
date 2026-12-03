@@ -18,6 +18,11 @@ const { spawn, execFile } = require('child_process');
 const RATE = 16000;
 const KEEP = 400;
 
+// Noise gate (per transcript channel, optional): 10 ms blocks at 16 kHz
+const GATE_BLOCK = 160, GATE_DELAY = 15, GATE_OPEN_BLOCKS = 3, GATE_HOLD_MS = 900;
+const HP_A = (1 / (2 * Math.PI * 150)) / (1 / (2 * Math.PI * 150) + 1 / 16000);   // one-pole high-pass at 150 Hz
+// The gate setting: a level in dBFS (-90 to -10), or off
+function gateLevel(v) { if (v === '' || v == null || v === false) return null; const n = Number(v); return Number.isFinite(n) ? Math.max(-90, Math.min(-10, Math.round(n))) : null; }
 // Low-latency capture: no input buffering, and every audio packet goes down the pipe at once
 const LOW_DELAY_IN = ['-fflags', 'nobuffer', '-flags', 'low_delay', '-probesize', '32', '-analyzeduration', '0'];
 const LOW_DELAY_OUT = ['-flush_packets', '1'];
@@ -127,6 +132,8 @@ class CommsEngine {
     this.speakers = {};       // transcript channel id -> intercom capture (who is talking)
     this.helpers = {};
     this.runs = {};
+    this.gates = {};          // transcript channel id -> noise gate state (and the level for Settings)
+    this.touched = new Map(); // entry id -> when the engine last changed it
     this.file = path.join(opts.root, 'comms-history.json');
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
@@ -138,7 +145,8 @@ class CommsEngine {
     const c = this.o.cfg;
     return (Array.isArray(c.channels) ? c.channels : []).filter(ch => ch && ch.name)
       .map((ch, i) => ({ id: String(ch.id || 'ch' + (i + 1)), name: String(ch.name).trim(), color: ch.color || null,
-                         device: ch.device == null ? '' : String(ch.device), channel: Math.max(1, parseInt(ch.channel, 10) || 1) }));
+                         device: ch.device == null ? '' : String(ch.device), channel: Math.max(1, parseInt(ch.channel, 10) || 1),
+                         gate: gateLevel(ch.gate) }));
   }
   // Keywords in ProdCom's shape: highlighted, or hidden ("sensitive")
   keywords() {
@@ -237,6 +245,8 @@ class CommsEngine {
     // From the intercom: who was talking when this line started (or just before, as speech ends a moment later)
     const sp = this.speakers[ch.id];
     const speaker = old ? old.speaker : sp && sp.talkers && Date.now() - sp.talkersAt < 4000 ? sp.talkers.map(x => x.replace(/ \(.*\)$/, '')).join(', ') : '';
+    this.touched.set(id, Date.now());
+    if (this.touched.size > KEEP * 3) for (const k of [...this.touched.keys()].slice(0, KEEP)) this.touched.delete(k);
     this.entries.set(id, { id, channelId: ch.id, channelName: ch.name, text, inProgress: m.t === 'partial', date: old ? old.date : new Date().toISOString(),
                            revision: (old ? old.revision : 0) + 1, source: 'audio', runKey, corrected: m.t === 'final', speaker });
     if (this.entries.size > KEEP + 50) {
@@ -267,10 +277,7 @@ class CommsEngine {
     this.captures.push(cap);
     this.o.audio.subscribe(id, chunk => {
       cap.lastData = Date.now();
-      for (const ch of list) {
-        const h = this.helpers[ch.id];
-        if (h && h.stdin.writable && h.stdin.writableLength < RATE * 2 * 5) h.stdin.write(chunk);
-      }
+      for (const ch of list) this.feed(ch, chunk);
     });
     setInterval(() => { if (Date.now() - cap.lastData > 4000) cap.err = 'no audio from the other campus yet'; }, 2000);
   }
@@ -286,8 +293,7 @@ class CommsEngine {
       for (let i = 0; i < frame.length; i++) { out.writeInt16LE(frame[i], i * 4); out.writeInt16LE(frame[i], i * 4 + 2); }
       for (const ch of list) {
         this.speakers[ch.id] = cap;
-        const h = this.helpers[ch.id];
-        if (h && h.stdin.writable && h.stdin.writableLength < RATE * 2 * 5) h.stdin.write(out);
+        this.feed(ch, out);
       }
     });
     if (!unsub) for (const ch of list) this.channelState[ch.id].error = `no intercom channel called "${name}" (Settings → Intercom)`;
@@ -322,16 +328,13 @@ class CommsEngine {
         if (b.length % frame) left = b.subarray(frames * frame);
         cap.lastData = Date.now(); cap.err = '';
         for (let k = 0; k < n; k++) {
-          const h = this.helpers[list[k].id];
-          if (!h || !h.stdin.writable) continue;
           let out;
           if (n === 1) out = b.subarray(0, frames * 2);
           else {
             out = Buffer.allocUnsafe(frames * 2);
             for (let i = 0; i < frames; i++) out.writeInt16LE(b.readInt16LE(i * frame + k * 2), i * 2);
           }
-          // If the engine falls behind, drop audio rather than build up a delay
-          if (h.stdin.writableLength < RATE * 2 * 5) h.stdin.write(out);
+          this.feed(list[k], out);
         }
       });
       p.on('close', () => { cap.proc = null; if (!this.stopped) setTimeout(go, 3000); });
@@ -341,7 +344,55 @@ class CommsEngine {
     setInterval(() => { if (cap.proc && cap.lastData && Date.now() - cap.lastData > 6000) { cap.err = 'no audio arriving from the device'; cap.proc.kill('SIGKILL'); } }, 3000);
   }
 
+  // ---- audio to a channel's speech engine, through its noise gate (if it has one)
+  // The gate listens to the audio with the low rumble filtered out, opens once it has stayed above the
+  // channel's level for 30 ms (so pops and clicks don't open it), and closes after 0.9 s below it. While
+  // closed, the engine gets silence instead of the noise floor, so it finishes the line instead of waiting on
+  // "speech" that never comes. The audio runs 150 ms late through the gate, so the first word isn't cut off.
+  feed(ch, buf) {
+    const g = this.gates[ch.id] || (this.gates[ch.id] = { open: false, run: 0, lastAbove: 0, closedAt: Date.now(), q: [], rem: null, y: 0, x: 0, meter: null });
+    if (g.rem) { buf = Buffer.concat([g.rem, buf]); g.rem = null; }
+    const usable = buf.length - (buf.length % (GATE_BLOCK * 2));
+    if (usable < buf.length) g.rem = Buffer.from(buf.subarray(usable));
+    const out = [];
+    for (let o = 0; o < usable; o += GATE_BLOCK * 2) {
+      const block = buf.subarray(o, o + GATE_BLOCK * 2);
+      // level of this 10 ms, high-passed at ~150 Hz (only for deciding; the audio itself isn't changed)
+      let sum = 0;
+      for (let i = 0; i < GATE_BLOCK; i++) {
+        const x = block.readInt16LE(i * 2);
+        g.y = HP_A * (g.y + x - g.x); g.x = x;
+        sum += g.y * g.y;
+      }
+      const rms = Math.sqrt(sum / GATE_BLOCK) / 32768, db = rms > 0 ? 20 * Math.log10(rms) : -120;
+      g.meter = g.meter == null ? db : Math.max(db, g.meter - 0.6);           // for Settings: falls back slowly
+      if (ch.gate == null) { out.push(block); continue; }
+      const now = Date.now();
+      if (db >= ch.gate) { g.run++; if (g.run >= GATE_OPEN_BLOCKS) { g.lastAbove = now; if (!g.open) g.open = true; } }
+      else g.run = 0;
+      if (g.open && now - g.lastAbove > GATE_HOLD_MS) { g.open = false; g.closedAt = now; }
+      g.q.push(block);
+      if (g.q.length > GATE_DELAY) { const b = g.q.shift(); out.push(g.open ? b : Buffer.alloc(b.length)); }
+    }
+    const h = this.helpers[ch.id];
+    // If the engine falls behind, drop audio rather than build up a delay
+    if (out.length && h && h.stdin.writable && h.stdin.writableLength < RATE * 2 * 5) h.stdin.write(out.length === 1 ? out[0] : Buffer.concat(out));
+  }
+  // For Settings: each channel's level now, and whether its gate is open
+  levels() {
+    return this.channels().map(ch => { const g = this.gates[ch.id];
+      return { id: ch.id, name: ch.name, gate: ch.gate, level: g && g.meter != null ? Math.round(g.meter) : null, open: ch.gate == null ? null : !!(g && g.open) }; });
+  }
+
   updateState() {
+    // A gated channel that has been quiet for a few seconds: a line the engine left "in progress" is done
+    for (const ch of this.channels()) {
+      const g = this.gates[ch.id];
+      if (ch.gate == null || !g || g.open || Date.now() - g.closedAt < 4000) continue;
+      let changed = false;
+      for (const e of this.entries.values()) if (e.inProgress && e.channelId === ch.id && Date.now() - (this.touched.get(e.id) || 0) > 4000) { e.inProgress = false; changed = true; }
+      if (changed) this.changed(true);
+    }
     const errs = [];
     for (const cap of this.captures) {
       const ok = cap.proc && Date.now() - cap.lastData < 4000;

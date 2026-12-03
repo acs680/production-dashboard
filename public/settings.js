@@ -555,7 +555,8 @@
         F(null, 'Check it', remote ? `Runs on ${remote.name}’s Mac.` : null, () => testButton('comms', () => ({ language: get('comms.language') }))),
         F(null, 'Build the engine', 'Only needed after an update, or if the check says it isn’t built. Takes up to a minute.', () => testButton('comms-build', () => ({ language: get('comms.language') }), 'Build now'))) : null,
       src === 'builtin' ? card('Channels', 'One per comms channel: the audio device and which of its channels carries it (e.g. a Dante Virtual Soundcard channel), or an intercom channel (each line then says who was talking). Each channel is transcribed separately.',
-        F('comms.channels', 'Channels', null, commsChannelsEditor, { wide: true })) : null,
+        F('comms.channels', 'Channels', null, commsChannelsEditor, { wide: true }),
+        F(null, 'Levels now', 'Noise gate: noise, hum and pops below this level aren’t sent to the speech engine, so a quiet channel stops showing “…” as if someone were talking. Watch the level here while nobody talks and while someone does, and set the gate in between (e.g. noise at -70 and speech at -35: try -55). Blank = off. Applies after Save & apply.', commsLevelsBox)) : null,
       src === 'builtin' ? card('Keywords', 'Highlight words on the TVs, or hide them (shown as ****). For alerts that flash the screen, use Alerts.',
         F('comms.keywords', 'Keywords', null, () => {
           const list = clone(get('comms.keywords') || []);
@@ -924,6 +925,24 @@
   // Built-in transcription: channels
   const COMMS_COLORS = [['#4EA1FF', 'Blue'], ['#34D17A', 'Green'], ['#C77DFF', 'Purple'], ['#FF8A1F', 'Orange'], ['#FF4D4F', 'Red'], ['#FFD60A', 'Yellow'], ['#2DD4BF', 'Teal'], ['#FF6FB5', 'Pink'], ['#FFFFFF', 'White']];
   const commsChannelNames = () => (get('comms.channels') || []).map(c => c && c.name).filter(Boolean);
+  // Each transcript channel's level now (and its gate), refreshed every second while this is on screen
+  function commsLevelsBox() {
+    const box = h('div', { class: 'ctl', 'data-comms-levels': '' }, h('span', { class: 'muted' }, 'Save & apply, then the levels show here.'));
+    const tick = () => {
+      if (!document.body.contains(box)) return clearInterval(t);
+      if (document.hidden) return;
+      api('comms-levels').then(j => {
+        const l = j.levels || [];
+        box.replaceChildren(...(l.length ? l.map(x => h('div', null,
+          h('span', { class: 'test-out ' + (x.open === false ? 'bad' : 'ok') }, x.open == null ? '●' : x.open ? '▲' : '▽'), ` ${x.name}: `,
+          h('b', null, x.level == null ? 'no audio' : `${x.level} dBFS`),
+          h('span', { class: 'muted' }, x.gate == null ? ' · no gate' : ` · gate ${x.gate} dBFS, ${x.open ? 'open (sending)' : 'closed (quiet)'}`)))
+          : [h('span', { class: 'muted' }, 'No channels running yet (Save & apply).')]));
+      }).catch(() => {});
+    };
+    const t = setInterval(tick, 1000); setTimeout(tick, 50);
+    return box;
+  }
   function commsChannelsEditor() {
     const list = clone(get('comms.channels') || []);
     const devs = devOpts().audioDevices || [];
@@ -937,7 +956,8 @@
       choices.length > 1 ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: choices }
                   : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
       { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
-    ], (l, rr) => { set('comms.channels', l); if (rr) render(); },
+      { key: 'gate', label: 'Noise gate (dBFS)', type: 'number', width: '0.7fr', placeholder: 'Off' },
+    ], (l, rr) => { set('comms.channels', l.map(x => ({ ...x, gate: x.gate === '' || x.gate == null || !Number.isFinite(Number(x.gate)) ? null : Number(x.gate) }))); if (rr) render(); },
       { addLabel: '+ Add channel', newRow: { name: '', color: COMMS_COLORS[list.length % COMMS_COLORS.length][0], device: '', channel: list.length + 1 },
         extra: r => h('button', { type: 'button', class: 'icon', title: 'Check this channel has sound', onclick: async e => {
           const b = e.currentTarget; b.textContent = '…';

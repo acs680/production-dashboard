@@ -2288,6 +2288,7 @@ const admin = require('./admin')({
   comms: {
     clear: () => { if (comms) comms.clear(); },
     exportText: () => comms ? comms.exportText() : '',
+    levels: () => comms ? comms.levels() : [],
     build: () => Comms.buildHelper(ROOT),
     check: lang => Comms.checkHelper(ROOT, lang || commsCfg.language),
   },

@@ -689,6 +689,12 @@ behavior.
   exactly what someone listening to that channel hears (other campuses too, on shared channels), and each
   line says who was talking (e.g. "Rachel: we're ready").
   Each channel is transcribed separately and color-coded on the TVs, the same as ProdCom.
+- **Noise gate** (per channel, optional): if hiss, hum or pops make a quiet channel show "…" as if someone
+  were talking, set a gate level in dBFS. Below it, the speech engine gets silence instead, so it finishes
+  the line. **Levels now** under the channels shows each channel's level live: note it while nobody talks
+  and while someone does, and set the gate in between (e.g. noise at -70, speech at -35: try -55).
+  Short pops don't open it (it needs 30 ms above the level), it stays open 0.9 s after speech, and the
+  first word isn't cut off. Blank = off. A line still showing "…" after 4 quiet seconds is closed.
 - **Keywords**: highlight a word on the TVs, or hide it (shown as `****`). It can apply to every
   channel or just one. Keyword alerts (flashing border) work from this transcript too: choose
   "ProdCom" under Look in.

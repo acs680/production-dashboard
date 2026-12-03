@@ -243,6 +243,8 @@ module.exports = function createAdmin(ctx) {
         names.add(n);
         const k = ch && ch.channel;
         if (k != null && k !== '' && (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > 128)) errs.push({ path: `comms.channels.${i}`, message: `${ch.name || 'channel ' + (i + 1)}: the input channel must be 1 to 128` });
+        const g = ch && ch.gate;
+        if (g != null && g !== '' && (typeof g !== 'number' || !Number.isFinite(g) || g < -90 || g > -10)) errs.push({ path: `comms.channels.${i}`, message: `${ch.name || 'channel ' + (i + 1)}: the noise gate is a level from -90 to -10 dBFS (or blank for off)` });
       });
       if (cm.enabled && !names.size) errs.push({ path: 'comms.channels', message: 'add at least one channel' });
       (Array.isArray(cm.replacements) ? cm.replacements : []).forEach((r, i) => {
@@ -477,6 +479,7 @@ module.exports = function createAdmin(ctx) {
       if (route === 'options') return json(res, 200, { ...await options(), outputDevices: await ctx.outputDevices().catch(() => []),
                                                        campusLists: ctx.link && ctx.link.hub ? ctx.link.hub.lists() : {} }), true;
       if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {}, b.campus || null)), true; }
+      if (route === 'comms-levels') return json(res, 200, { levels: ctx.comms && ctx.comms.levels ? ctx.comms.levels() : [] }), true;
       if (route === 'link-status') {
         const L = ctx.link || {};
         return json(res, 200, { campuses: L.hub ? L.hub.summary() : {}, agent: L.agent ? L.agent() : null, audio: ctx.audioStatus() }), true;
