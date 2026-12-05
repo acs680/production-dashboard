@@ -14,7 +14,7 @@
   var FONTS = { Inter: "'Inter', system-ui, sans-serif", Montserrat: "'Montserrat', system-ui, sans-serif", Oswald: "'Oswald', 'Arial Narrow', sans-serif",
     'Playfair Display': "'Playfair Display', Georgia, serif", System: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" };
   var KINDS = { text: 'Text', countdown: 'Countdown', clock: 'Clock', image: 'Picture', video: 'Video', live: 'Live video', events: 'Calendar events',
-    services: 'Service times', qr: 'QR code', shape: 'Shape' };
+    services: 'Service times', qr: 'QR code', weather: 'Weather', web: 'Web page', ticker: 'Scrolling text', shape: 'Shape', zone: 'Playlist area' };
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function hm(t, ampm) { var d = new Date(t), h = d.getHours() % 12 || 12; return h + ':' + pad(d.getMinutes()) + (ampm ? ' ' + (d.getHours() >= 12 ? 'PM' : 'AM') : ''); }
@@ -54,7 +54,7 @@
       '.dz-row small{display:block;font-size:.62em;opacity:.7;font-weight:500}.dz-day{font-size:.62em;letter-spacing:.12em;text-transform:uppercase;opacity:.65;font-weight:800;margin-top:.5em}' +
       '.dz-num{font-variant-numeric:tabular-nums}' +
       '@keyframes dzFade{from{opacity:0}}@keyframes dzRise{from{opacity:0;transform:translateY(60px)}}@keyframes dzZoom{from{opacity:0;transform:scale(.85)}}' +
-      '@keyframes dzLeft{from{opacity:0;transform:translateX(-120px)}}@keyframes dzKen{from{transform:scale(1)}to{transform:scale(1.12)}}' +
+      '@keyframes dzTick{to{transform:translateX(-50%)}}@keyframes dzLeft{from{opacity:0;transform:translateX(-120px)}}@keyframes dzKen{from{transform:scale(1)}to{transform:scale(1.12)}}' +
       '.dz-live{position:relative;width:100%;height:100%;background:#000}.dz-live .lmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9aa4b2;font-size:28px}' +
       '.dz-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;font:700 34px Inter,system-ui,sans-serif;' +
       'color:rgba(255,255,255,.85);background:repeating-linear-gradient(45deg,#1c2430,#1c2430 24px,#222c3a 24px,#222c3a 48px);border:3px dashed rgba(255,255,255,.35)}' +
@@ -62,19 +62,92 @@
     document.head.appendChild(s);
   }
 
+  // ---- weather icons (simple line drawings, in the layer's color; the accent for the sun)
+  var WX = {
+    sun: '<circle cx="32" cy="32" r="11" fill="none" stroke="A" stroke-width="4"/><g stroke="A" stroke-width="4" stroke-linecap="round"><path d="M32 6v7M32 51v7M6 32h7M51 32h7M13.6 13.6l5 5M45.4 45.4l5 5M13.6 50.4l5-5M45.4 18.6l5-5"/></g>',
+    moon: '<path d="M40 10a22 22 0 1 0 14 34 18 18 0 0 1-14-34z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/>',
+    cloud: '<path d="M18 48h28a11 11 0 0 0 0-22 15 15 0 0 0-29 3 9.5 9.5 0 0 0 1 19z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/>',
+    partly: '<g stroke="A" stroke-width="3.5" stroke-linecap="round"><circle cx="22" cy="22" r="8" fill="none"/><path d="M22 5v5M5 22h5M10 10l3.5 3.5M34 10l-3.5 3.5"/></g><path d="M22 52h25a10 10 0 0 0 0-20 13.5 13.5 0 0 0-26 3 8.5 8.5 0 0 0 1 17z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/>',
+    'partly-night': '<path d="M27 8a13 13 0 1 0 9 22 11 11 0 0 1-9-22z" fill="none" stroke="C" stroke-width="3.5" stroke-linejoin="round"/><path d="M22 54h25a10 10 0 0 0 0-20 13.5 13.5 0 0 0-26 3 8.5 8.5 0 0 0 1 17z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/>',
+    rain: '<path d="M18 38h28a10 10 0 0 0 0-20 14 14 0 0 0-27 3 8.5 8.5 0 0 0-1 17z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/><g stroke="C" stroke-width="4" stroke-linecap="round"><path d="M22 46l-4 9M33 46l-4 9M44 46l-4 9"/></g>',
+    storm: '<path d="M18 36h28a10 10 0 0 0 0-20 14 14 0 0 0-27 3 8.5 8.5 0 0 0-1 17z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/><path d="M33 40l-7 11h8l-5 10" fill="none" stroke="A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>',
+    snow: '<path d="M18 36h28a10 10 0 0 0 0-20 14 14 0 0 0-27 3 8.5 8.5 0 0 0-1 17z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/><g fill="C"><circle cx="22" cy="47" r="3"/><circle cx="34" cy="51" r="3"/><circle cx="46" cy="47" r="3"/><circle cx="28" cy="58" r="3"/><circle cx="40" cy="58" r="3"/></g>',
+    fog: '<path d="M18 30h28a10 10 0 0 0 0-20 14 14 0 0 0-27 3 8.5 8.5 0 0 0-1 17z" fill="none" stroke="C" stroke-width="4" stroke-linejoin="round"/><g stroke="C" stroke-width="4" stroke-linecap="round"><path d="M12 40h40M16 48h36M12 56h32"/></g>',
+    wind: '<g fill="none" stroke="C" stroke-width="4" stroke-linecap="round"><path d="M6 24h34a7 7 0 1 0-7-7M6 34h46a7 7 0 1 1-7 7M6 44h24"/></g>'
+  };
+  function wxIcon(kind, color, accent) { return '<svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true">' + (WX[kind] || WX.cloud).replace(/"C"/g, '"' + color + '"').replace(/"A"/g, '"' + (accent || color) + '"') + '</svg>'; }
+  var SAMPLE_WX = { ok: true, unit: 'F', now: { temp: 58, text: 'Partly Sunny', kind: 'partly' }, days: [['rain', 70, 56], ['rain', 67, 52], ['partly', 67, 43], ['fog', 56, 38], ['fog', 51, 35], ['sun', 60, 39], ['cloud', 58, 41]]
+    .map(function (x, i) { return { date: new Date(Date.now() + i * 86400e3).toISOString(), kind: x[0], hi: x[1], lo: x[2], text: '' }; }) };
+  function weatherHtml(l, w, color) {
+    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    if (!w || !w.ok) return '<div style="opacity:.6;font-size:.5em">' + (w && w.error === 'no location set' ? 'Weather: set the location (Display)' : '') + '</div>';
+    var acc = l.accent || '#ff7a1a';
+    if (l.mode === 'now') {
+      var n = w.now || {};
+      return '<div style="display:flex;align-items:center;gap:.3em;justify-content:inherit;width:100%;white-space:nowrap"><span style="width:1.3em;height:1.3em;flex:none">' + wxIcon(n.kind, color, acc) + '</span>' +
+        '<span style="display:flex;flex-direction:column;line-height:1"><span style="font-variant-numeric:tabular-nums">' + esc(n.temp) + '°</span>' +
+        (l.withText ? '<span style="font-size:.3em;opacity:.85;margin-top:.25em;font-weight:600">' + esc(n.text) + '</span>' : '') + '</span></div>';
+    }
+    var days = (w.days || []).slice(0, Math.max(1, Math.min(7, l.count || 5)));
+    return '<div style="display:flex;width:100%;justify-content:space-around;align-items:center;gap:.3em">' + days.map(function (d) {
+      var nm = new Date(d.date).toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase();
+      return '<div style="display:flex;align-items:center;gap:.3em"><span style="width:1.7em;height:1.7em;flex:none">' + wxIcon(d.kind, color, acc) + '</span><span style="display:flex;flex-direction:column;line-height:1.1;text-align:center">' +
+        '<b style="color:' + acc + '">' + esc(nm) + '</b><span style="font-size:.78em;font-variant-numeric:tabular-nums">' + (d.hi == null ? '' : esc(d.hi) + '°') + (d.hi != null && d.lo != null ? ' / ' : '') + (d.lo == null ? '' : esc(d.lo) + '°') + '</span>' +
+        (l.withText ? '<span style="font-size:.5em;opacity:.8;max-width:6em">' + esc(d.text) + '</span>' : '') + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  // ---- an analog clock face (hands set by tick)
+  function analogSvg(color, accent) {
+    var t = '', i;
+    for (i = 0; i < 12; i++) { var a = i * 30 * Math.PI / 180, r1 = i % 3 ? 40 : 38, r2 = 44; if (i % 3) t += '<line x1="' + (50 + r1 * Math.sin(a)) + '" y1="' + (50 - r1 * Math.cos(a)) + '" x2="' + (50 + r2 * Math.sin(a)) + '" y2="' + (50 - r2 * Math.cos(a)) + '" stroke="' + color + '" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>'; }
+    var num = function (n, x, y) { return '<text x="' + x + '" y="' + y + '" fill="' + color + '" font-size="9" font-weight="700" text-anchor="middle" dominant-baseline="central" font-family="Inter,system-ui,sans-serif">' + n + '</text>'; };
+    return '<svg viewBox="0 0 100 100" width="100%" height="100%"><circle cx="50" cy="50" r="48" fill="none" stroke="' + color + '" stroke-width="2.2"/>' + t +
+      num(12, 50, 12) + num(3, 88, 50) + num(6, 50, 88) + num(9, 12, 50) +
+      '<line class="h" x1="50" y1="50" x2="50" y2="27" stroke="' + accent + '" stroke-width="4" stroke-linecap="round"/><line class="m" x1="50" y1="50" x2="50" y2="15" stroke="' + color + '" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<line class="s" x1="50" y1="58" x2="50" y2="12" stroke="' + color + '" stroke-width="1" stroke-linecap="round" opacity=".8"/><circle cx="50" cy="50" r="2.6" fill="' + color + '"/></svg>';
+  }
+  function setHands(svg, now) {
+    var d = new Date(now), s = d.getSeconds(), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
+    var set = function (c, deg) { var x = svg.querySelector('.' + c); if (x) x.setAttribute('transform', 'rotate(' + deg + ' 50 50)'); };
+    set('h', h * 30); set('m', m * 6); set('s', s * 6);
+  }
+
   // ---- what a layer shows
   function clockText(f, now) {
     var d = new Date(now);
+    if (f === 'longdate') return d.toLocaleDateString(undefined, { month: 'long', day: '2-digit', year: 'numeric' });
+    if (f === 'weekday') return d.toLocaleDateString(undefined, { weekday: 'long' });
     if (f === 'date') return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
     if (f === 'time') return hm(now, false);
     if (f === 'datetime') return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '\n' + hm(now, true);
     return hm(now, true);
   }
+  // Seconds to go (or null): the next service, a ProPresenter timer, a date and time, or a time each (chosen) day
+  function countdownLeft(l, opts, now) {
+    var tg = l.target || (l.source ? 'timer' : 'service'), r;
+    if (tg === 'date') { if (!l.date) return null; var p = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(l.date); return p ? (new Date(+p[1], p[2] - 1, +p[3], +p[4], +p[5]) - now) / 1000 : null; }
+    if (tg === 'daily') {
+      var tm = /^(\d{2}):(\d{2})$/.exec(l.time || ''); if (!tm) return null;
+      var days = l.days && l.days.length ? l.days : [0, 1, 2, 3, 4, 5, 6];
+      for (var i = 0; i < 8; i++) {
+        var d = new Date(now); d.setDate(d.getDate() + i); d.setHours(+tm[1], +tm[2], 0, 0);
+        if (days.indexOf(d.getDay()) < 0) continue;
+        if (i === 0 && d <= now) return (d - now) / 1000;   // today's has passed: the words for after, until tomorrow
+        return (d - now) / 1000;
+      }
+      return null;
+    }
+    r = opts.remaining ? opts.remaining(tg === 'timer' ? l.source : 'service') : null;
+    return r ? r.secs : null;
+  }
   function countdownText(l, opts) {
-    var r = opts.remaining ? opts.remaining(l.source || 'service') : null;
-    if (opts.editor && !r) return fmt(l.source ? 300 : 754);   // a sample in the editor
-    if (!r || r.secs <= 0) return l.after || (r ? 'Starting now' : '');
-    return fmt(r.secs);
+    var left = countdownLeft(l, opts, new Date()), tg = l.target || (l.source ? 'timer' : 'service');
+    if (left == null && opts.editor && (tg === 'service' || tg === 'timer')) left = tg === 'timer' ? 300 : 754;   // a sample in the editor
+    if (left == null || left <= 0) return l.after || (left != null ? 'Starting now' : '');
+    if (l.show === 'days') return String(Math.ceil(left / 86400));
+    if (l.show !== 'hms' && left >= 86400) { var dd = Math.floor(left / 86400); return dd + 'd ' + fmt(left - dd * 86400).replace(/^(\d):/, '0$1:').replace(/^(\d\d:\d\d)$/, '00:$1'); }
+    return fmt(left);
   }
   function listHtml(l, opts) {
     var d = opts.data || {}, n = Math.max(1, Math.min(12, l.count || 4)), esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -100,7 +173,7 @@
 
   function render(slide, opts) {
     styles(); opts = opts || {};
-    var root = el('div', '', 'dz'), lives = [], ticks = [], fits = [], bg = slide.bg || {};
+    var root = el('div', '', 'dz'), lives = [], ticks = [], fits = [], tickers = [], bg = slide.bg || {};
     // ---- background
     var b = el('div', '', 'dz-bg');
     if (bg.kind === 'gradient') b.style.background = 'linear-gradient(' + (bg.angle == null ? 135 : bg.angle) + 'deg,' + (bg.color || '#14213d') + ',' + (bg.color2 || '#0b0d10') + ')';
@@ -150,6 +223,27 @@
       }
       var inner = el('div', '', 'dz-in');
       if (l.kind === 'text') inner.textContent = l.text || '';
+      else if (l.kind === 'clock' && l.format === 'analog') {
+        e.style.padding = '0'; inner.style.height = '100%'; inner.innerHTML = analogSvg(st.color || '#ffffff', l.accent || '#ff7a1a');
+        (function (svg) { var f = function () { setHands(svg, Date.now()); }; f(); ticks.push(f); })(inner.firstChild);
+      }
+      else if (l.kind === 'weather') {
+        (function (l, inner, fit) { var last = ''; var f = function () { var w = opts.weather ? opts.weather() : null; if ((!w || !w.ok) && opts.editor) w = SAMPLE_WX; var k = JSON.stringify(w); if (k !== last) { last = k; inner.innerHTML = weatherHtml(l, w, st.color || '#ffffff'); if (fit.e.isConnected) shrink(fit); } }; f(); ticks.push(f); fits.push(fit); })(l, inner, { e: e, size: st.size || 64 });
+      }
+      else if (l.kind === 'web') {
+        inner.style.height = '100%'; e.style.padding = '0';
+        if (opts.editor || opts.still || !l.url) inner.innerHTML = '<div class="dz-ph">Web page<small>' + (l.url ? String(l.url).replace(/^https:\/\//, '').split('/')[0] : 'set its address in the panel') + '</small></div>';
+        else { var fr = el('iframe', 'width:100%;height:100%;border:0;display:block;border-radius:inherit;background:#fff'); fr.src = l.url; fr.setAttribute('allow', 'autoplay; fullscreen'); fr.setAttribute('referrerpolicy', 'no-referrer'); inner.appendChild(fr); }
+      }
+      else if (l.kind === 'ticker') {
+        e.style.whiteSpace = 'nowrap'; inner.style.overflow = 'hidden';
+        var run = el('span', 'display:inline-block;padding-right:2em'); run.textContent = l.text || ''; inner.appendChild(run);
+        if (!opts.editor && !opts.still) tickers.push({ run: run, speed: l.speed || 120 });
+      }
+      else if (l.kind === 'zone') {
+        e.setAttribute('data-zone', '1');
+        if (opts.editor) { inner.style.height = '100%'; inner.innerHTML = '<div class="dz-ph">▶ PLAYLIST AREA<small>the screen’s slides play here</small></div>'; }
+      }
       else if (l.kind === 'countdown' || l.kind === 'clock') {
         // changing text on one line, made smaller when it doesn't fit (e.g. the words shown at zero)
         inner.className = 'dz-in dz-num'; if (l.kind === 'countdown' || l.format !== 'datetime') e.style.whiteSpace = 'nowrap';
@@ -178,7 +272,13 @@
     var api = {
       el: root, layers: out,
       tick: function () { for (var k = 0; k < ticks.length; k++) ticks[k](); },
-      fit: function () { for (var k = 0; k < fits.length; k++) shrink(fits[k]); },   // (once it's in the page)
+      fit: function () {   // (once it's in the page)
+        for (var k = 0; k < fits.length; k++) shrink(fits[k]);
+        // scrolling text: two copies, so it loops seamlessly, at its speed
+        for (k = 0; k < tickers.length; k++) { var t = tickers[k], w = t.run.offsetWidth; if (!w || t.on) continue; t.on = true; var p = t.run.parentNode, c = t.run.cloneNode(true); p.appendChild(c);
+          var wrap = el('span', 'display:inline-block;white-space:nowrap;animation:dzTick ' + (w / t.speed) + 's linear infinite'); p.insertBefore(wrap, t.run); wrap.appendChild(t.run); wrap.appendChild(c); }
+      },
+      zone: function () { for (var k = 0; k < layers.length; k++) if (layers[k].kind === 'zone' && !layers[k].hidden) return layers[k]; return null; },
       mute: function (on) { for (var k = 0; k < lives.length; k++) if (lives[k]) lives[k].mute(on); },
       hasLive: lives.length > 0 || bg.kind === 'live' || layers.some(function (x) { return x.kind === 'live' && !x.hidden; }),
       destroy: function () { for (var k = 0; k < lives.length; k++) if (lives[k]) lives[k].destroy(); lives = []; ticks = []; }
@@ -252,8 +352,64 @@
       L('text', 140, 380, 980, 320, { font: 'Montserrat', size: 104, weight: 800, valign: 'top', lineHeight: 105 }, { text: 'Scan to\nfill out a\nconnect card', anim: 'left', delay: 150 }),
       L('text', 140, 760, 980, 90, { font: 'Inter', size: 36, weight: 500, color: '#cbd5e1' }, { text: 'Point your phone’s camera at the code', anim: 'left', delay: 300 }),
       L('qr', 1240, 250, 540, 540, { bg: '#ffffff', radius: 36, padding: 36, boxShadow: true }, { text: 'https://example.org/connect', dark: '#0b1220', light: '', anim: 'zoom', delay: 200 })] }); } },
+    { id: 'days-until', name: 'Days until… (countdown to a date)', make: function () { var y = new Date().getFullYear(), xm = new Date(y, 11, 25) < new Date() ? y + 1 : y; return T({ bg: { kind: 'gradient', color: '#7f1d1d', color2: '#1e1b4b', angle: 150 }, layers: [
+      L('shape', 260, 150, 1400, 240, { bg: '#dc2626', radius: 18, boxShadow: true }),
+      L('text', 260, 150, 1400, 240, { font: 'Playfair Display', size: 140, weight: 700, align: 'center' }, { text: 'Merry Christmas!', anim: 'zoom' }),
+      L('countdown', 560, 470, 800, 330, { font: 'Montserrat', size: 300, weight: 800, align: 'center' }, { target: 'date', date: xm + '-12-25T00:00', show: 'days', after: 'Today!', anim: 'rise', delay: 300 }),
+      L('text', 560, 800, 800, 110, { font: 'Playfair Display', size: 84, weight: 600, align: 'center', color: '#fde68a' }, { text: 'Days To Go', anim: 'fade', delay: 500 })] }); } },
+    { id: 'lunch', name: 'Lunch menu (week)', make: function () {
+      var cols = [['MONDAY', '#4dd0e1', 'Ham & cheese roll\nChips\nYogurt\nRice krispie treat'], ['TUESDAY', '#f43f5e', 'Corn dog\nMac & cheese\nVeggie medley\nBrownie'],
+        ['WEDNESDAY', '#facc15', 'Chicken alfredo\nGarlic bread\nBroccoli\nCookie'], ['THURSDAY', '#a3e635', 'Chicken sandwich\nChips\nVeggie medley\nRice krispie treat'], ['FRIDAY', '#a855f7', 'Pizza\nCorn & carrots\nChips\nCake']];
+      var ls = [L('text', 120, 70, 1200, 180, { font: 'Montserrat', size: 150, weight: 800, align: 'center' }, { text: 'LUNCH MENU', anim: 'fade' }),
+        L('text', 1360, 95, 440, 50, { font: 'Inter', size: 34, weight: 500, align: 'center' }, { text: 'TODAY IS' }),
+        L('clock', 1360, 140, 440, 80, { font: 'Inter', size: 56, weight: 900, align: 'center', upper: true }, { format: 'weekday' })];
+      cols.forEach(function (c, i) {
+        var x = 60 + i * 364;
+        ls.push(L('text', x, 300, 344, 170, { font: 'Oswald', size: 170, weight: 700, align: 'center', color: c[1] }, { text: c[0][0], anim: 'rise', delay: i * 120 }));
+        ls.push(L('text', x, 490, 344, 70, { font: 'Inter', size: 48, weight: 500, align: 'center' }, { text: c[0] }));
+        ls.push(L('shape', x + 142, 580, 60, 8, { bg: c[1], radius: 4 }));
+        ls.push(L('text', x, 620, 344, 380, { font: 'Inter', size: 32, weight: 500, align: 'center', valign: 'top', upper: true, lineHeight: 175 }, { text: c[2] }));
+      });
+      return T({ bg: { kind: 'color', color: '#2d2d2d' }, layers: ls }); } },
+    { id: 'weather', name: 'Weather', make: function () { return T({ bg: { kind: 'gradient', color: '#1e3a8a', color2: '#0f172a', angle: 160 }, layers: [
+      L('text', 140, 120, 900, 100, { font: 'Montserrat', size: 48, weight: 800, upper: true, spacing: 14, color: '#93c5fd' }, { text: 'Weather', anim: 'left' }),
+      L('weather', 120, 230, 900, 330, { font: 'Inter', size: 220, weight: 800 }, { mode: 'now', withText: true, anim: 'zoom', delay: 150 }),
+      L('clock', 1100, 260, 680, 160, { font: 'Inter', size: 120, weight: 700, align: 'right' }, { format: 'ampm' }),
+      L('clock', 1100, 420, 680, 80, { font: 'Inter', size: 44, weight: 500, align: 'right', color: '#cbd5e1' }, { format: 'date' }),
+      L('shape', 120, 640, 1680, 300, { bg: '#000000', bgOpacity: 30, radius: 28 }),
+      L('weather', 160, 660, 1600, 260, { font: 'Oswald', size: 58, weight: 600 }, { mode: 'forecast', count: 5, anim: 'rise', delay: 300 })] }); } },
     { id: 'blank', name: 'Blank', make: function () { return T({ bg: { kind: 'color', color: '#0b0d10' }, layers: [] }); } }
   ];
 
-  window.SignageDesign = { W: W, H: H, FONTS: FONTS, KINDS: KINDS, render: render, fitInto: fitInto, templates: templates, newLayer: L, fmt: fmt };
+  // Themes: layouts around the slides (a Playlist area shows where they play), like zoned presentations
+  var themeTemplates = [
+    { id: 'sidebar', name: 'Sidebar: clock, countdown, weather', make: function () { return T({ bg: { kind: 'gradient', color: '#1e1b6b', color2: '#0b0a2a', angle: 135 }, layers: [
+      L('shape', 0, 0, 560, 1080, { bg: '#16161f', bgOpacity: 92 }),
+      L('text', 30, 40, 500, 60, { font: 'Oswald', size: 44, weight: 600, align: 'center', color: '#ff7a1a', upper: true }, { text: 'Welcome to' }),
+      L('text', 30, 95, 500, 130, { font: 'Oswald', size: 110, weight: 700, align: 'center' }, { text: 'Our School' }),
+      L('clock', 120, 255, 320, 320, { color: '#ffffff' }, { format: 'analog', accent: '#ff7a1a' }),
+      L('clock', 30, 610, 500, 80, { font: 'Oswald', size: 60, weight: 600, align: 'center', upper: true }, { format: 'longdate' }),
+      L('text', 30, 685, 500, 40, { font: 'Oswald', size: 30, weight: 600, align: 'center', color: '#ff7a1a', upper: true }, { text: 'School starts in' }),
+      L('shape', 0, 735, 560, 160, { bg: '#ffffff', bg2: '#ff7a1a', angle: 180 }),
+      L('countdown', 20, 745, 520, 140, { font: 'Oswald', size: 96, weight: 700, align: 'center', color: '#1f1f2e' }, { target: 'daily', time: '08:00', days: [1, 2, 3, 4, 5], show: 'auto', after: 'School has started,\nhave a great day!' }),
+      L('zone', 600, 40, 1290, 726, { radius: 6, boxShadow: true }),
+      L('weather', 600, 790, 1290, 150, { font: 'Oswald', size: 44, weight: 600 }, { mode: 'forecast', count: 5 }),
+      L('shape', 0, 960, 1920, 120, { bg: '#0b0a1a', bgOpacity: 90 }),
+      L('text', 40, 970, 500, 100, { font: 'Oswald', size: 30, weight: 600, valign: 'middle', lineHeight: 130 }, { text: 'Social media\n@ourschool' }),
+      L('ticker', 580, 975, 1320, 90, { font: 'Oswald', size: 40, weight: 500 }, { text: '“Therefore keep watch, because you do not know on what day your Lord will come.” Matthew 24:42', speed: 90 })] }); } },
+    { id: 'bottom-bar', name: 'Full screen with a bottom bar (time, date, weather)', make: function () { return T({ bg: { kind: 'color', color: '#000000' }, layers: [
+      L('zone', 0, 0, 1920, 940, {}),
+      L('shape', 0, 940, 1920, 140, { bg: '#0b0d10', bgOpacity: 96 }),
+      L('clock', 50, 950, 380, 120, { font: 'Inter', size: 76, weight: 800 }, { format: 'ampm' }),
+      L('clock', 440, 950, 760, 120, { font: 'Inter', size: 44, weight: 500, color: '#cbd5e1' }, { format: 'date' }),
+      L('weather', 1260, 950, 620, 120, { font: 'Inter', size: 72, weight: 700, align: 'right' }, { mode: 'now', withText: true })] }); } },
+    { id: 'header-ticker', name: 'Header and scrolling announcements', make: function () { return T({ bg: { kind: 'gradient', color: '#0f766e', color2: '#0b1220', angle: 120 }, layers: [
+      L('text', 60, 25, 1300, 110, { font: 'Montserrat', size: 72, weight: 800 }, { text: 'Welcome' }),
+      L('clock', 1420, 25, 440, 110, { font: 'Montserrat', size: 64, weight: 700, align: 'right' }, { format: 'ampm' }),
+      L('zone', 60, 150, 1800, 790, { radius: 18, boxShadow: true }),
+      L('ticker', 0, 965, 1920, 115, { font: 'Inter', size: 50, weight: 600, bg: '#000000', bgOpacity: 55, padding: 20 }, { text: 'Announcements scroll here · Youth night Friday at 7 · Coffee in the lobby', speed: 120 })] }); } },
+    { id: 'blank-theme', name: 'Blank theme', make: function () { return T({ bg: { kind: 'color', color: '#0b0d10' }, layers: [L('zone', 160, 90, 1600, 900, {})] }); } }
+  ];
+
+  window.SignageDesign = { W: W, H: H, FONTS: FONTS, KINDS: KINDS, render: render, fitInto: fitInto, templates: templates, themeTemplates: themeTemplates, newLayer: L, fmt: fmt };
 })();
