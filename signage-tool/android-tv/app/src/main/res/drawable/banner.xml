@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Google TV / Android TV home screen tile (320x180) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#1E3A8A" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#1D4ED8" android:pathData="M0,120h320v60h-320z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M96,34h128a6,6 0 0 1 6,6v76a6,6 0 0 1 -6,6h-128a6,6 0 0 1 -6,-6v-76a6,6 0 0 1 6,-6z" />
+    <path android:fillColor="#2563EB" android:pathData="M98,42h124v72h-124z" />
+    <path android:fillColor="#FACC15" android:pathData="M148,58l30,20l-30,20z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M140,132h40v6h-40z" />
+    <path android:fillColor="#93C5FD" android:pathData="M110,150h100v6h-100z" />
+</vector>

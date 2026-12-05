@@ -103,6 +103,8 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
 
 ## 3. Screens and themes
 - **A dedicated signage TV:** open `http://<this computer's IP>:8090/signage` (always signage).
+- **Google TV / Android TV** (no browser): install the *Signage Player* app from `android-tv/` (see its README):
+  it shows the screen's link full screen, opens by itself when the TV comes on, and retries if the server is down.
 - **Different slides on different screens:** content area → *Screens and playlists*: add a playlist for each kind
   of screen (Lobby, Green room, Kids' wing…). Each gets a link, e.g. `…/signage?p=lobby`, to open on those TVs.
   In each slide, *Show on* chooses its playlists (*All screens* by default). A screen without a playlist link
