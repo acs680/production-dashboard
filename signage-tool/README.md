@@ -75,6 +75,22 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
     - Templates include *Scan me (QR code)*, *Days until…*, *Lunch menu (week)* and *Weather*.
     - The bottom bar is hidden on a designed slide unless the slide asks for it; emergency alerts always cover
       every layer, and a full-screen alert mutes its live video.
+  - **Holidays and seasons** (they come back by themselves every year, nothing to re-do):
+    - *+ Designed slide…* → *Holidays & seasons*: Christmas countdown, Countdown to Christmas break, Advent, New
+      Year, Valentine's Day, Easter, Mother's Day, Father's Day, Independence Day, Memorial / Veterans Day, Fall
+      festival, Thanksgiving, Back to school, Summer break and Graduation.
+    - A slide's **Show around a holiday** shows it only from some days before a holiday until some days after it
+      (e.g. Christmas: 40 days before, 1 after), every year. The holiday templates come with one set. Holidays:
+      New Year's Day, MLK Day, Valentine's Day, Presidents' Day, Palm Sunday, Good Friday, Easter, Mother's Day,
+      Memorial Day, Pentecost, Father's Day, Independence Day, Labor Day, Halloween / Fall festival, Veterans Day,
+      Thanksgiving, the first Sunday of Advent, Christmas Eve and Christmas (moving dates such as Easter and
+      Thanksgiving are worked out for each year).
+    - A countdown layer can count to **a holiday** (always the next one: "20 days until Christmas"). School dates
+      (Christmas break, first day of school, summer break, graduation) differ each year: those templates count to a
+      date you set in the designer.
+    - **Holiday art** layers (tree, star, snowflake, ornament, gift, holly, bell, candle, heart, cross, lily, leaf,
+      pumpkin, fireworks, flag, graduation cap, apple, pencil, sun; two colors each) and **effect** layers (falling
+      snow, confetti, leaves, hearts, twinkling stars; how many). They are drawn by the tool, so they work offline.
   - **Pictures and videos:** drag files in (PNG, JPG, GIF, WebP, MP4, WebM; up to 2 GB each). They are kept
     in the tool's `data/` folder (not in git).
   - **Calendars:** paste an iCal (.ics) address and press Test.
@@ -97,7 +113,13 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
   area** layer where the screen's slides play (each fitted into it) and anything else around it: clock, date,
   weather, countdown, logo, social media, a scrolling message… Choose one for all screens under *Display*, or per
   screen. Templates: *Sidebar: clock, countdown, weather*, *Full screen with a bottom bar (time, date, weather)*,
-  *Header and scrolling announcements*, and a blank theme. Emergency alerts still cover the whole screen.
+  *Header and scrolling announcements*, holiday themes (*Christmas*, *Easter*, *Fall / Thanksgiving*, *Winter*)
+  and a blank theme. Emergency alerts still cover the whole screen. A themed screen has no bottom bar (the theme
+  has its own clock, ticker…) unless that screen's own settings turn it on.
+- **Holiday themes:** set a theme's *Around a holiday* (in the Themes card) and, in its season, it replaces the everyday
+  theme on every screen that has a theme (Christmas theme from 40 days before Christmas, for example), then the
+  everyday theme comes back. Screens set to theme *None* stay full screen. Turn it off for all screens under
+  *Display → Holiday themes*, or for one screen in its settings.
 - **Dashboard pages:** the dashboard's Settings → Pages → a page → *Off-hours signage*, and how many hours before a
   service it gives the screen back (default 12); *Signage playlist* picks a playlist for that page (e.g. `lobby`). It also stays off while Services Live is running. To test a page,
   add `?signage=1` to its address (`?signage=0` turns it off).

@@ -6,6 +6,7 @@
 <title>Signage content</title>
 <link rel="stylesheet" href="/signage/vendor/fonts/fonts.css">
 <script src="/signage/vendor/qrcode.js"></script>
+<script src="/signage/holidays.js"></script>
 <script src="/signage/design.js"></script>
 <script src="/signage/designer.js"></script>
 <style>
@@ -113,7 +114,7 @@
     <div class="row" style="margin-top:0.5rem"><input id="plName" placeholder="New playlist, e.g. Lobby" style="max-width:18rem"><button id="plAdd">+ Add playlist</button></div>
   </div>
   <div class="card"><h2>Themes</h2>
-    <p class="help">A theme is a layout around the slides, like a zoned presentation: a <b>Playlist area</b> where the screen’s slides play, with a clock, weather, countdown, logo, social media, a scrolling message… around it. Choose one for all screens under <b>Display</b>, or per screen in its <b>Settings</b>. Without one, slides fill the screen.</p>
+    <p class="help">A theme is a layout around the slides, like a zoned presentation: a <b>Playlist area</b> where the screen’s slides play, with a clock, weather, countdown, logo, social media, a scrolling message… around it. Choose one for all screens under <b>Display</b>, or per screen in its <b>Settings</b>. Without one, slides fill the screen. A theme set <i>around a holiday</i> (like the Christmas, Easter and Fall templates) takes over by itself in those days every year, on screens that have a theme.</p>
     <div id="themes" class="themes"></div>
     <div class="row" style="margin-top:0.5rem"><button id="thAdd" class="primary">+ New theme…</button></div>
   </div>
@@ -192,6 +193,7 @@
       <label class="f"><span>In the bar: next calendar event</span><select data-d="tickerEvents"><option value="true">Show</option><option value="false">Hide</option></select></label>
       <label class="f"><span>A service without an end time lasts (minutes)</span><input type="number" min="15" max="360" data-d="serviceMinutes"></label>
       <label class="f"><span>Theme (a layout around the slides; screens can choose their own)</span><select id="dTheme"></select></label>
+      <label class="f"><span>Holiday themes</span><select data-d="seasonal"><option value="true">Automatically, around their holiday</option><option value="false">Off</option></select></label>
     </div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Weather</h3>
     <p class="help">For weather layers: the building’s location (the National Weather Service, United States). On a phone or in Google Maps, long-press the building to see its latitude and longitude.</p>
@@ -291,6 +293,7 @@
     if (s.startDate || s.endDate) parts.push((s.startDate || '…') + ' to ' + (s.endDate || '…'));
     if (s.when) parts.push(s.when === 'service' ? 'during services' : 'outside services');
     if ((s.playlists || []).length) parts.push('on ' + s.playlists.map(id => (plOf(id) || {}).name || id).join(', '));
+    if (s.season && s.season.holiday) { const hn = ((window.SignageHolidays ? SignageHolidays.list : []).find(x => x.id === s.season.holiday) || {}).name || s.season.holiday; parts.push(`around ${hn} (${s.season.before} days before${s.season.after ? ' to ' + s.season.after + ' after' : ''})`); }
     return parts.length ? parts.join(' · ') : 'Always';
   }
   function thumb(s) {
@@ -329,6 +332,10 @@
       `<div class="f wide muted">Leave “Counts down to” empty for the next service time from Planning Center, or type a ProPresenter timer’s name (the list shows the timers ProPresenter has now, through the dashboard).</div>`;
     h += field('Show', `<select data-k="when">${Object.entries(WHEN).map(([k, t]) => `<option value="${k}" ${(s.when || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`);
     h += field(s.type === 'video' ? 'Show for (seconds; blank = the whole video)' : 'Show for (seconds; blank = the default)', `<input type="number" min="3" max="3600" data-k="seconds" value="${s.seconds == null ? '' : s.seconds}">`);
+    { const se = s.season || {};
+      h += `<div class="f wide"><span>Show around a holiday, every year (none = by the days and dates below)</span><div class="row" style="gap:0.5rem">` +
+        `<select data-season="holiday" style="max-width:16rem"><option value="">No</option>${(window.SignageHolidays ? SignageHolidays.list : []).map(x => `<option value="${x.id}" ${se.holiday === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` +
+        (se.holiday ? `<input type="number" min="0" max="120" data-season="before" value="${se.before ?? 14}" style="max-width:6rem"><span class="muted">days before, to</span><input type="number" min="0" max="60" data-season="after" value="${se.after ?? 0}" style="max-width:6rem"><span class="muted">days after</span>` : '') + `</div></div>`; }
     if ((content.playlists || []).length) h += `<div class="f wide"><span>Show on</span><div class="chips"><button type="button" class="chip${(s.playlists || []).length ? '' : ' on'}" data-pls="">All screens</button>` +
       content.playlists.map(p => `<button type="button" class="chip${(s.playlists || []).includes(p.id) ? ' on' : ''}" data-pls="${esc(p.id)}">${esc(p.name)}</button>`).join('') + `</div></div>`;
     h += `<div class="f wide"><span>Days (none = every day)</span><div class="chips">${DAYS.map((d, k) => `<button type="button" class="chip${(s.days || []).includes(k) ? ' on' : ''}" data-day="${k}">${d}</button>`).join('')}</div></div>`;
@@ -375,6 +382,8 @@
   $('slides').addEventListener('change', e => {
     const el = e.target.closest('[data-i]'); if (!el) return;
     const s = content.slides[+el.dataset.i];
+    const sk = e.target.dataset.season;
+    if (sk) { const v = e.target.value; if (sk === 'holiday') s.season = v ? { holiday: v, before: (s.season && s.season.before) ?? 14, after: (s.season && s.season.after) ?? 0 } : null; else s.season[sk] = Number(v) || 0; return draw(); }
     if (e.target.matches('[data-on]')) { s.enabled = e.target.checked; return draw(); }
     const k = e.target.dataset.k; if (!k) return;
     s[k] = k === 'seconds' ? (e.target.value === '' ? null : Number(e.target.value)) : k === 'sound' || k === 'bar' ? e.target.value === 'true' : e.target.value;
@@ -394,7 +403,8 @@
     if (t === 'design') {   // from a template, then straight into the designer
       return Designer.pickTemplate((d, tpl) => {
         const s = { id: 's' + Date.now().toString(36), type: 'design', title: tpl && tpl.id !== 'blank' ? tpl.name : '', enabled: true, media: '', url: '', fit: 'cover', seconds: null, heading: '', body: '',
-          bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: '', sound: false, source: '', after: '', bar: false, design: d };
+          bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: '', sound: false, source: '', after: '', bar: false, design: d,
+          season: tpl && tpl.season ? { ...tpl.season } : null };   // holiday templates show themselves around their day
         // fill the template's pictures/videos with the first uploaded ones, as a start
         const img = media.find(m => m.type === 'image'), vid = media.find(m => m.type === 'video');
         if (d.bg.kind === 'image' && img) d.bg.media = img.name; if (d.bg.kind === 'video' && vid) d.bg.media = vid.name;
@@ -542,6 +552,7 @@
     const b = o.box, k = o.countdown;
     return `<div class="pl-own">` +
       f('Theme', sel('theme', [same, ['none', 'None (slides fill the screen)'], ...(content.themes || []).map(t => [t.id, t.name])], o.theme == null ? '' : o.theme)) +
+      f('Holiday themes', sel('seasonal', [same, ['true', 'Automatically'], ['false', 'Off']], o.seasonal == null ? '' : o.seasonal)) +
       f('Bar along the bottom', sel('ticker', [same, ['true', 'On'], ['false', 'Off']], o.ticker == null ? '' : o.ticker)) +
       f('Each slide shows for (seconds)', `<input type="number" min="3" max="600" data-own="defaultSeconds" data-pi="${i}" value="${o.defaultSeconds == null ? '' : o.defaultSeconds}" placeholder="Same as Display">`) +
       f('Between slides', sel('transition', [same, ['fade', 'Fade'], ['cut', 'Cut']], o.transition == null ? '' : o.transition)) +
@@ -556,7 +567,7 @@
     const t = e.target, key = t.dataset.own; if (!key) return;
     const p = content.playlists[+t.dataset.pi]; p.own = p.own || {};
     const [a, b] = key.split('.'), v = t.value;
-    if (!b) { if (v === '') delete p.own[a]; else p.own[a] = a === 'ticker' ? v === 'true' : a === 'defaultSeconds' ? Number(v) : v; }
+    if (!b) { if (v === '') delete p.own[a]; else p.own[a] = a === 'ticker' || a === 'seasonal' ? v === 'true' : a === 'defaultSeconds' ? Number(v) : v; }
     else if (v === '' && (b === 'when' || b === 'source')) delete p.own[a];
     else { p.own[a] = p.own[a] || JSON.parse(JSON.stringify(content.display[a])); p.own[a][b] = v; }   // (starts from Display's)
     drawPlaylists(); dirty();
@@ -586,7 +597,11 @@
   function drawThemes() {
     themeThumbs.forEach(a => a.destroy()); themeThumbs = [];
     const th = content.themes || [];
-    $('themes').innerHTML = th.map((t, i) => `<div class="th" data-th="${i}"><div class="dz-thumb"></div><input data-thname value="${esc(t.name)}"><button data-thedit>Edit</button><button class="icon" data-thdel title="Remove">✕</button></div>`).join('')
+    $('themes').innerHTML = th.map((t, i) => { const se = t.season || {};
+      return `<div class="th" data-th="${i}"><div class="dz-thumb"></div><div style="display:flex;flex-direction:column;gap:0.35rem;min-width:0"><input data-thname value="${esc(t.name)}">` +
+        `<div class="row" style="gap:0.4rem"><span class="muted" style="font-size:0.85em">Around a holiday:</span><select data-thseason="holiday" style="max-width:13rem"><option value="">No</option>${(window.SignageHolidays ? SignageHolidays.list : []).map(x => `<option value="${x.id}" ${se.holiday === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` +
+        (se.holiday ? `<input type="number" min="0" max="120" data-thseason="before" value="${se.before ?? 14}" style="max-width:5rem" title="days before"><span class="muted" style="font-size:0.85em">days before, to</span><input type="number" min="0" max="60" data-thseason="after" value="${se.after ?? 0}" style="max-width:5rem" title="days after"><span class="muted" style="font-size:0.85em">after</span>` : '') +
+        `</div></div><button data-thedit>Edit</button><button class="icon" data-thdel title="Remove">✕</button></div>`; }).join('')
       || '<p class="muted">No themes yet.</p>';
     $('themes').querySelectorAll('[data-th]').forEach(r => themeThumbs.push(Designer.thumb(r.querySelector('.dz-thumb'), th[+r.dataset.th].design)));
     const cur = content.display.theme || '';
@@ -600,8 +615,14 @@
     content.themes = content.themes || [];
     let name = tpl && tpl.id !== 'blank-theme' ? tpl.name.split(':')[0].split('(')[0].trim() : 'Theme', id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'theme', base = id, n = 2;
     while (content.themes.some(x => x.id === id)) id = base + '-' + n++;
-    const t = { id, name, design: d }; content.themes.push(t); draw(); editTheme(t);
+    const t = { id, name, design: d, season: tpl && tpl.season ? { ...tpl.season } : null }; content.themes.push(t); draw(); editTheme(t);
   }, { themes: true });
+  $('themes').addEventListener('change', e => {
+    const r = e.target.closest('[data-th]'), k = e.target.dataset.thseason; if (!r || !k) return;
+    const t = content.themes[+r.dataset.th], v = e.target.value;
+    if (k === 'holiday') t.season = v ? { holiday: v, before: (t.season && t.season.before) ?? 14, after: (t.season && t.season.after) ?? 0 } : null; else t.season[k] = Number(v) || 0;
+    draw();
+  });
   $('themes').addEventListener('input', e => { const r = e.target.closest('[data-th]'); if (r && e.target.matches('[data-thname]')) { content.themes[+r.dataset.th].name = e.target.value; dirty(); } });
   $('themes').addEventListener('click', e => {
     const r = e.target.closest('[data-th]'); if (!r) return;

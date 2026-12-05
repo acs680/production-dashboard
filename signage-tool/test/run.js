@@ -251,12 +251,40 @@ async function main() {
   ok(own.theme === 'side-bar' && own.ticker === false && own.defaultSeconds === 600 && own.transition === 'cut' && own.box.corner === 'tl' && !('junk' in own) && !('theme' in r.j.content.playlists[1].own), 'a screen keeps only its own valid settings');
   const nl = (await call('/api/signage/now?p=lobby')).j, nh = (await call('/api/signage/now?p=hall')).j;
   ok(nl.theme && nl.theme.layers[0].kind === 'zone' && nl.display.ticker === false && nl.display.transition === 'cut' && nl.display.eventDays === 14, 'a screen gets its own settings over Display’s, and its theme');
-  ok(nh.theme && nh.display.ticker === true && nh.display.transition === 'fade', 'a screen without its own gets Display’s (theme too)');
+  ok(nh.theme && nh.display.ticker === false && nh.display.transition === 'fade', 'a screen without its own gets Display’s (theme too; no bottom bar on a themed screen)');
   r = await call('/api/signage/weather'); ok(r.j.ok && r.j.place === 'Clinton, TN' && r.j.now.temp === 58 && r.j.now.kind === 'partly' && r.j.days.length === 3 && r.j.days[0].hi === 60 && r.j.days[0].lo === 40 && r.j.days[0].kind === 'rain', 'weather from the National Weather Service format');
   r = await call('/api/signage/admin/test-weather', { method: 'POST', headers: A, body: JSON.stringify({ lat: 10, lon: 10 }) }); ok(!r.j.ok, 'weather test: a place with no forecast');
   const { kindOf } = require('../weather');
   ok(kindOf('Slight Chance Thunderstorms') === 'storm' && kindOf('Snow Showers Likely') === 'snow' && kindOf('Mostly Sunny', true) === 'partly' && kindOf('Clear', false) === 'moon' && kindOf('Areas Of Fog') === 'fog', 'weather icons from the forecast words');
   nws.close(); c3.themes = []; c3.playlists = []; c3.display.theme = '';
+
+  // ---- holidays: dates, and slides and themes that show themselves around a holiday every year
+  const HOL = require('../public/holidays.js'), ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  ok(ymd(HOL.easter(2026)) === '2026-4-5' && ymd(HOL.easter(2027)) === '2027-3-28' && ymd(HOL.next('thanksgiving', new Date(2026, 0, 1))) === '2026-11-26' && ymd(HOL.next('mlk', new Date(2026, 11, 5))) === '2027-1-18'
+    && ymd(HOL.next('memorial', new Date(2026, 0, 1))) === '2026-5-25' && ymd(HOL.next('advent', new Date(2026, 0, 1))) === '2026-11-29' && ymd(HOL.next('mothers', new Date(2027, 0, 1))) === '2027-5-9', 'holiday dates (Easter, Thanksgiving, MLK, Memorial, Advent, Mother’s Day)');
+  ok(ymd(HOL.next('christmas', new Date(2026, 11, 25, 20))) === '2026-12-25' && ymd(HOL.next('christmas', new Date(2026, 11, 26))) === '2027-12-25', 'a holiday counts as “next” all of its day, then moves to next year');
+  ok(HOL.inSeason('christmas', new Date(2026, 11, 5), 40, 1) && HOL.inSeason('christmas', new Date(2026, 11, 26, 9), 40, 1) && !HOL.inSeason('christmas', new Date(2026, 11, 27), 40, 1) && !HOL.inSeason('christmas', new Date(2026, 10, 1), 40, 1)
+    && HOL.inSeason('newyear', new Date(2026, 11, 28), 7, 0), 'holiday seasons (also across the new year)');
+  // today's nearest holiday, and the one furthest off: so these checks work on any day of the year
+  const today = new Date(), days = id => Math.ceil((HOL.next(id, today) - today) / 864e5);
+  const near = HOL.list.map(h => h.id).sort((a, b) => days(a) - days(b))[0], far = HOL.list.map(h => h.id).sort((a, b) => days(b) - days(a))[0];
+  const c5 = (await call('/api/signage/admin/content')).j.content;
+  c5.slides = [{ id: 'near', type: 'text', heading: 'Near', season: { holiday: near, before: days(near) + 1, after: 0 } }, { id: 'far', type: 'text', heading: 'Far', season: { holiday: far, before: 0, after: 0 } },
+    { id: 'bad', type: 'text', heading: 'Bad', season: { holiday: 'arbor', before: 3 } }, { id: 'big', type: 'text', heading: 'Big', season: { holiday: near, before: 500, after: 500 } },
+    { id: 'hol', type: 'design', design: { layers: [{ kind: 'art', art: 'nope' }, { kind: 'effect', effect: 'lava', density: 999 }, { kind: 'countdown', target: 'holiday', holiday: 'arbor' }, { kind: 'countdown', target: 'holiday', holiday: 'easter' }] } }];
+  c5.themes = [{ name: 'Everyday', design: { layers: [{ kind: 'zone', x: 100, y: 100, w: 1000, h: 600 }] } }, { name: 'Holiday', season: { holiday: near, before: days(near) + 1 }, design: { layers: [{ kind: 'zone', x: 0, y: 0, w: 960, h: 540 }] } }];
+  c5.display.theme = 'everyday';
+  c5.playlists = [{ name: 'Lobby' }, { name: 'Full', own: { theme: 'none' } }, { name: 'Plain', own: { seasonal: false } }];
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c5) });
+  const s5 = r.j.content.slides, hl = s5[4].design.layers;
+  ok(s5[0].season.holiday === near && s5[2].season === null && s5[3].season.before === 120 && s5[3].season.after === 60 && r.j.content.themes[1].season.holiday === near && r.j.content.themes[0].season === null, 'seasons cleaned (unknown holiday dropped, days capped)');
+  ok(hl[0].art === 'star' && hl[1].effect === 'snow' && hl[1].density === 150 && hl[2].holiday === 'christmas' && hl[3].holiday === 'easter' && hl[3].target === 'holiday', 'art, effect and holiday countdown layers cleaned');
+  const n5 = (await call('/api/signage/now?p=lobby')).j, f5 = (await call('/api/signage/now?p=full')).j, p5 = (await call('/api/signage/now?p=plain')).j, ids5 = n5.slides.map(x => x.id);
+  ok(ids5.includes('near') && !ids5.includes('far') && ids5.includes('bad') && ids5.includes('hol'), `a holiday slide shows in its season only (near: ${near}, far: ${far}: ${ids5})`);
+  ok(n5.theme && n5.theme.layers[0].w === 960, 'a holiday theme in season takes over from the screen’s everyday theme');
+  ok(!f5.theme && p5.theme && p5.theme.layers[0].w === 1000, 'not on a full-screen screen (theme None), nor where Holiday themes are off');
+  r = await call('/signage/holidays.js'); ok(r.code === 200 && /SignageHolidays/.test(r.t), 'the holiday dates are served to the screens');
+  c3.themes = []; c3.playlists = []; c3.display.theme = '';
 
   // ---- in a browser (if Playwright is installed): a design fills the screen, and an emergency alert stays above every layer
   let pw = null; try { pw = require('playwright'); } catch { /* not installed */ }
