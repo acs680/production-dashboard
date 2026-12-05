@@ -22,13 +22,21 @@ const path = require('path');
 const crypto = require('crypto');
 const { createCap } = require('./cap');
 const { createLive, URL_OK } = require('./live');
+const { createWeather } = require('./weather');
+const HOLIDAYS = require('./public/holidays.js');   // (the same file the screens use)
+const HOLIDAY_IDS = HOLIDAYS.list.map(h => h.id);
+// A season: shown from `before` days before a holiday to `after` days after it, every year
+const cleanSeason = x => x && HOLIDAY_IDS.includes(x.holiday) ? { holiday: x.holiday, before: num(x.before, 0, 120, 14), after: num(x.after, 0, 60, 0) } : null;
 
 const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
                     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;          // 2 GB per file
 const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'services', 'live', 'countdown', 'design'];
 // Designed slides (public/design.js): a 1920x1080 canvas with a background and layers
-const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'services', 'shape', 'qr'];
+const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'services', 'shape', 'qr', 'weather', 'web', 'ticker', 'zone', 'art', 'effect'];
+const ARTS = ['tree', 'star', 'snowflake', 'ornament', 'gift', 'holly', 'bell', 'candle', 'heart', 'cross', 'lily', 'leaf', 'pumpkin', 'firework', 'flag', 'cap', 'apple', 'pencil', 'sun'];
+const EFFECTS = ['snow', 'confetti', 'leaves', 'hearts', 'stars'];
+const CLOCKS = ['ampm', 'time', 'analog', 'date', 'longdate', 'weekday', 'datetime'];
 const FONTS = ['Inter', 'Montserrat', 'Oswald', 'Playfair Display', 'System'];
 // SRP actions (cap.js matches them) and the format each is shown in. The actions and directives are the
 // Foundation's, word for word, and can't be changed (its terms of use: public/srp/NOTICE.txt); Evacuate and Shelter
@@ -54,9 +62,19 @@ function cleanDesign(s) {
       const st = l.style || {};
       return { id: txt(l.id || 'l' + i, 20).replace(/[^\w-]/g, ''), kind: l.kind, hidden: l.hidden === true, name: txt(l.name, 60),
         x: num(l.x, -1920, 3840, 0), y: num(l.y, -1080, 2160, 0), w: num(l.w, 8, 3840, 400), h: num(l.h, 8, 2160, 200),
-        text: txt(l.text, 2000), source: txt(l.source, 80).trim(), after: txt(l.after, 120), format: ['ampm', 'time', 'date', 'datetime'].includes(l.format) ? l.format : 'ampm',
+        text: txt(l.text, 2000), source: txt(l.source, 80).trim(), after: txt(l.after, 120), format: CLOCKS.includes(l.format) ? l.format : 'ampm',
+        // countdown: to the next service, a ProPresenter timer (source), a date and time, or a time every day (on some days)
+        target: ['service', 'timer', 'date', 'daily', 'holiday'].includes(l.target) ? l.target : l.source ? 'timer' : 'service',
+        holiday: HOLIDAY_IDS.includes(l.holiday) ? l.holiday : 'christmas',
+        art: ARTS.includes(l.art) ? l.art : 'star', effect: EFFECTS.includes(l.effect) ? l.effect : 'snow', density: num(l.density, 5, 150, 50),
+        c1: hex(l.c1), c2: hex(l.c2),   // (art / effect colors; '' = their own)
+        date: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(l.date || '')) ? l.date : '', time: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(l.time || '')) ? l.time : '',
+        days: (Array.isArray(l.days) ? l.days : []).map(Number).filter(x => x >= 0 && x <= 6), show: ['auto', 'days', 'hms'].includes(l.show) ? l.show : 'auto',
+        accent: hex(l.accent) || '#ff7a1a',   // (analog clock's second hand, weather icons)
+        mode: ['now', 'forecast'].includes(l.mode) ? l.mode : 'forecast', withText: l.withText === true,   // (weather)
+        url: /^https:\/\/\S+$/i.test(String(l.url || '').trim()) ? txt(l.url, 2000).trim() : '', speed: num(l.speed, 20, 600, 120),   // (web page; ticker px/s)
         media: path.basename(txt(l.media, 200)), fit: l.kind === 'text' ? l.fit !== false : l.fit === 'contain' ? 'contain' : 'cover', sound: l.sound === true,
-        count: num(l.count, 1, 12, 4), groupDays: l.groupDays !== false,
+        count: num(l.count, 1, 12, l.kind === 'weather' ? 5 : 4), groupDays: l.groupDays !== false,
         dark: hex(l.dark) || '#000000', light: l.light === '' ? '' : hex(l.light) || '#ffffff',   // (QR code; light '' = see-through)
         anim: ['none', 'fade', 'rise', 'zoom', 'left'].includes(l.anim) ? l.anim : 'none', delay: num(l.delay, 0, 5000, 0),
         style: { font: FONTS.includes(st.font) ? st.font : 'Inter', size: num(st.size, 8, 600, 64), weight: num(st.weight, 100, 900, 700), color: hex(st.color) || '#ffffff',
@@ -200,22 +218,24 @@ function createSignage(ctx) {
   //        auth: { hasPassword(), check(pw), signedIn(req), signIn(res), signOut(res), setup(pw) },
   //        info: { standalone, settingsUrl, passwordHelp } for the content area's page }
   const dir = ctx.dataDir, mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
-  const blankDisplay = () => ({ defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14, serviceMinutes: 75,
+  const blankDisplay = () => ({ defaultSeconds: 10, transition: 'fade', ticker: true, tickerPlanTimes: true, tickerEvents: true, eventDays: 14, serviceMinutes: 75, theme: '',
     box: { when: 'off', corner: 'br', size: 'medium', sound: false },
     countdown: { source: 'off', timer: '', label: 'Service starts in', within: 60, corner: 'tr' } });
   const blankLive = () => ({ source: 'off', video: '', audio: '', url: '', quality: '720' });
   const blank = () => ({ display: blankDisplay(),
-                         calendars: [], slides: [], playlists: [], alerts: blankAlerts(), live: blankLive() });
+                         calendars: [], slides: [], playlists: [], themes: [], weather: { lat: '', lon: '' }, alerts: blankAlerts(), live: blankLive() });
   const blankSrp = () => ({ enabled: false, ...Object.fromEntries(SRP_ACTIONS.map(k => [k, { ...SRP_DEFAULTS[k], icon: 'official', local: '' }])) });
   const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '', srp: blankSrp() });
   let content = blank();
-  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}), srp: { ...blankSrp(), ...((c.alerts || {}).srp || {}) } }, live: { ...blankLive(), ...(c.live || {}) },
+  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, themes: Array.isArray(c.themes) ? c.themes : [], weather: { lat: '', lon: '', ...(c.weather || {}) }, alerts: { ...blankAlerts(), ...(c.alerts || {}), srp: { ...blankSrp(), ...((c.alerts || {}).srp || {}) } }, live: { ...blankLive(), ...(c.live || {}) },
     display: { ...blankDisplay(), ...(c.display || {}), box: { ...blankDisplay().box, ...((c.display || {}).box || {}) }, countdown: { ...blankDisplay().countdown, ...((c.display || {}).countdown || {}) } } }; } catch { /* first time */ }
   // Emergency alerts (CAP): only fetched while turned on with a source added
   const pushedFile = path.join(dir, 'pushed-alerts.json');
   const cap = createCap({ config: () => content.alerts, fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log, store: {
     load: () => JSON.parse(fs.readFileSync(pushedFile, 'utf8')),
     save: o => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(pushedFile + '.tmp', JSON.stringify(o)); fs.renameSync(pushedFile + '.tmp', pushedFile); } } });
+  // Weather layers (weather.js): the National Weather Service, only while a screen shows one
+  const weather = createWeather({ config: () => content.weather, fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log });
   // Live video (live.js): ffmpeg only while a screen shows it
   const live = createLive({ config: () => content.live, ffmpegPath: () => (ctx.ffmpegPath && ctx.ffmpegPath()) || 'ffmpeg', log: ctx.log });
   let events = [], eventsAt = 0, eventsErr = {};
@@ -229,27 +249,51 @@ function createSignage(ctx) {
   const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
   const hhmm = v => (/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v || '').trim()) ? String(v).trim().padStart(5, '0') : '');
   const ymd = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : '');
-  // Playlists: named lists for different screens (/signage?p=<id>); a slide shows on the ones it names, or on all
-  function cleanPlaylists(list) {
+  // The look of the screens (Display), and the same rules for a screen's own settings
+  function cleanDisplay(d) {
+    return { defaultSeconds: Math.max(3, Math.min(600, Number(d.defaultSeconds) || 10)), transition: d.transition === 'cut' ? 'cut' : 'fade', seasonal: d.seasonal !== false,
+      ticker: d.ticker !== false, tickerPlanTimes: d.tickerPlanTimes !== false, tickerEvents: d.tickerEvents !== false,
+      eventDays: Math.max(1, Math.min(60, Number(d.eventDays) || 14)), serviceMinutes: Math.max(15, Math.min(360, Number(d.serviceMinutes) || 75)),
+      box: (b => ({ when: ['off', 'always', 'service', 'noservice'].includes(b.when) ? b.when : 'off', corner: CORNERS.includes(b.corner) ? b.corner : 'br',
+        size: ['small', 'medium', 'large'].includes(b.size) ? b.size : 'medium', sound: b.sound === true }))(d.box || {}),
+      countdown: (k => ({ source: ['off', 'service', 'timer'].includes(k.source) ? k.source : 'off', timer: clip(k.timer, 80).trim(), label: clip(k.label, 80),
+        within: Math.max(1, Math.min(1440, Number(k.within) || 60)), corner: CORNERS.includes(k.corner) ? k.corner : 'tr' }))(d.countdown || {}) };
+  }
+  // Screens (playlists): named lists for different screens (/signage?p=<id>); a slide shows on the ones it names, or on
+  // all. Each can change the look for itself (own: only what it sets; the rest comes from Display).
+  const OWN = ['theme', 'ticker', 'defaultSeconds', 'transition', 'box', 'countdown', 'seasonal'];
+  function cleanPlaylists(list, tids) {
     const out = [], ids = new Set();
     for (const x of (Array.isArray(list) ? list : []).slice(0, 30)) {
       const name = clip(x && x.name, 60).trim(); if (!name) continue;
       let id = clip(x.id || name, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'screen', base = id, n = 2;
       while (ids.has(id)) id = base + '-' + n++;
-      ids.add(id); out.push({ id, name });
+      ids.add(id);
+      const o = x.own && typeof x.own === 'object' ? x.own : {}, full = cleanDisplay(o), own = {};
+      for (const k of OWN) if (o[k] != null) own[k] = k === 'theme' ? (o.theme === 'none' || tids.has(o.theme) ? o.theme : undefined) : full[k];
+      for (const k of Object.keys(own)) if (own[k] === undefined) delete own[k];
+      out.push({ id, name, own });
+    }
+    return out;
+  }
+  // Themes: a designed layout around the slides (a "Playlist area" layer shows where they play), like a zoned template
+  function cleanThemes(list) {
+    const out = [], ids = new Set();
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 30)) {
+      const name = clip(x && x.name, 60).trim() || 'Theme';
+      let id = clip(x && x.id || name, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'theme', base = id, n = 2;
+      while (ids.has(id)) id = base + '-' + n++;
+      ids.add(id); out.push({ id, name, design: cleanDesign((x && x.design) || {}), season: cleanSeason(x && x.season) });   // season: used by itself around a holiday
     }
     return out;
   }
   function clean(c) {
-    const d = c && c.display || {}, playlists = cleanPlaylists(c.playlists), pids = new Set(playlists.map(x => x.id));
+    const d = c && c.display || {}, themes = cleanThemes(c.themes), tids = new Set(themes.map(x => x.id));
+    const playlists = cleanPlaylists(c.playlists, tids), pids = new Set(playlists.map(x => x.id));
     return {
-      display: { defaultSeconds: Math.max(3, Math.min(600, Number(d.defaultSeconds) || 10)), transition: d.transition === 'cut' ? 'cut' : 'fade',
-                 ticker: d.ticker !== false, tickerPlanTimes: d.tickerPlanTimes !== false, tickerEvents: d.tickerEvents !== false,
-                 eventDays: Math.max(1, Math.min(60, Number(d.eventDays) || 14)), serviceMinutes: Math.max(15, Math.min(360, Number(d.serviceMinutes) || 75)),
-                 box: (b => ({ when: ['off', 'always', 'service', 'noservice'].includes(b.when) ? b.when : 'off', corner: CORNERS.includes(b.corner) ? b.corner : 'br',
-                   size: ['small', 'medium', 'large'].includes(b.size) ? b.size : 'medium', sound: b.sound === true }))(d.box || {}),
-                 countdown: (k => ({ source: ['off', 'service', 'timer'].includes(k.source) ? k.source : 'off', timer: clip(k.timer, 80).trim(), label: clip(k.label, 80),
-                   within: Math.max(1, Math.min(1440, Number(k.within) || 60)), corner: CORNERS.includes(k.corner) ? k.corner : 'tr' }))(d.countdown || {}) },
+      display: { ...cleanDisplay(d), theme: tids.has(d.theme) ? d.theme : '' },
+      themes,
+      weather: (w => { const lat = Number(w.lat), lon = Number(w.lon); return w.lat !== '' && w.lon !== '' && w.lat != null && w.lon != null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 ? { lat, lon } : { lat: '', lon: '' }; })(c.weather || {}),
       live: (l => ({ source: ['off', 'device', 'url'].includes(l.source) ? l.source : 'off', video: clip(l.video, 300), audio: clip(l.audio, 300),
         url: URL_OK.test(String(l.url || '').trim()) ? clip(l.url, 2000).trim() : '', quality: ['480', '720', '1080'].includes(String(l.quality)) ? String(l.quality) : '720' }))(c.live || {}),
       calendars: (Array.isArray(c.calendars) ? c.calendars : []).slice(0, 12).map(x => ({ name: clip(x.name, 60), url: clip(x.url, 2000).trim(), color: clip(x.color, 20) }))
@@ -266,6 +310,7 @@ function createSignage(ctx) {
         from: hhmm(s.from), to: hhmm(s.to), startDate: ymd(s.startDate), endDate: ymd(s.endDate), when: WHEN.includes(s.when) ? s.when : '',
         sound: s.sound === true, source: clip(s.source, 80).trim(), after: clip(s.after, 120),
         playlists: (Array.isArray(s.playlists) ? s.playlists : []).map(String).filter(id => pids.has(id)),   // [] = every screen
+        season: cleanSeason(s.season),   // shows itself around a holiday every year
         ...(s.type === 'design' ? { design: cleanDesign(s.design || {}), bar: s.bar === true } : {}),
       })),
     };
@@ -305,6 +350,7 @@ function createSignage(ctx) {
   // Is a slide scheduled to show at this moment (this computer's local time)?
   function onNow(s, now = new Date()) {
     if (!s.enabled) return false;
+    if (s.season && !HOLIDAYS.inSeason(s.season.holiday, now, s.season.before, s.season.after)) return false;
     if (s.when && (s.when === 'service') !== serviceOn(now.getTime())) return false;
     const p2 = n => String(n).padStart(2, '0'), today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, hm = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
     if (s.startDate && today < s.startDate) return false;
@@ -398,22 +444,30 @@ function createSignage(ctx) {
     // What a screen shows now (no sign-in: screens; no calendar addresses)
     if (p === '/api/signage/now') {
       await refreshEvents(false).catch(() => {});
-      const now = Date.now(), d = content.display;
-      const on = serviceOn(now), b = d.box || {};
-      // which screen: /signage?p=lobby -> that playlist's slides (and those for every screen); unknown or none: all of them
+      const now = Date.now();
+      // which screen: /signage?p=lobby -> that playlist's slides (and those for every screen); unknown or none: all of them.
+      // Its own settings over Display's, and its theme (a layout around the slides) if it has one.
       const pl = (content.playlists || []).find(x => x.id === String(url.searchParams.get('p') || '').toLowerCase()) || null;
       const forScreen = s => !pl || !(s.playlists || []).length || s.playlists.includes(pl.id);
-      return json(res, 200, { display: d, now, planTimes: planTimes(), serviceOn: on, nextChange: nextChange(now), playlist: pl,
+      const d = { ...content.display, ...((pl && pl.own) || {}) }, tid = d.theme === 'none' ? '' : d.theme;
+      // a holiday theme in season takes over from the screen's theme (not from "None": full-screen screens stay so)
+      const seasonal = d.seasonal !== false && tid ? (content.themes || []).find(t => t.season && HOLIDAYS.inSeason(t.season.holiday, new Date(now), t.season.before, t.season.after)) : null;
+      const theme = seasonal || (content.themes || []).find(t => t.id === tid) || null;
+      if (theme && !(pl && pl.own && pl.own.ticker === true)) d.ticker = false;   // a theme brings its own clock and info: no bottom bar unless the screen asks
+      const on = serviceOn(now), b = d.box || {};
+      return json(res, 200, { display: d, theme: theme ? theme.design : null, now, planTimes: planTimes(), serviceOn: on, nextChange: nextChange(now), playlist: pl,
         live: { enabled: live.enabled(), box: live.enabled() && (b.when === 'always' || (b.when === 'service' && on) || (b.when === 'noservice' && !on)) },
         slides: content.slides.filter(s => forScreen(s) && onNow(s)).map(({ url, ...s }) => ({ ...s, url: s.type === 'web' ? url : '' })),
         events: events.filter(e => e.end >= now && e.start <= now + d.eventDays * 86400e3).slice(0, 60) }), true;
     }
     // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
+    if (p === '/api/signage/weather') return json(res, 200, await weather.forScreens()), true;
     if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens(), srp: content.alerts.srp || null }), true;
     // Live video (HLS) and the ProPresenter timers (from the dashboard), for screens
     if (p.startsWith('/signage/live/')) return live.handle(req, res, p), true;
     if (/^\/signage\/vendor\/[\w.-]+\.js$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;   // hls.js, qrcode.js
     if (/^\/signage\/srp\/(hold|secure|lockdown|evacuate|shelter)\.png$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;   // the SRP icons
+    if (p === '/signage/holidays.js') return ctx.serveFile(res, 'holidays.js'), true;
     if (p === '/signage/design.js' || p === '/signage/designer.js') return ctx.serveFile(res, p.slice('/signage/'.length)), true;
     if (p === '/signage/vendor/fonts/fonts.css' || /^\/signage\/vendor\/fonts\/[a-z-]+\.woff2$/.test(p)) return ctx.serveFile(res, p.slice('/signage/'.length)), true;
     if (p === '/api/signage/timers') return json(res, 200, await ctx.ppTimers()), true;
@@ -456,6 +510,7 @@ function createSignage(ctx) {
     const route = p.slice('/api/signage/admin/'.length);
     try {
       if (route === 'content' && req.method === 'GET') return json(res, 200, { content, media: mediaList(), calendarErrors: eventsErr }), true;
+      if (route === 'test-weather' && req.method === 'POST') { const b = await readBody(req, 2000); return json(res, 200, await weather.test(Number(b.lat), Number(b.lon))), true; }
       if (route === 'live-status' && req.method === 'GET') return json(res, 200, live.status()), true;
       if (route === 'live-frame' && req.method === 'GET') return json(res, 200, await live.frame()), true;
       if (route === 'live-devices' && req.method === 'GET') return json(res, 200, await live.devices()), true;

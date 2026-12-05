@@ -23,6 +23,7 @@ const dash = http.createServer((req, res) => {
 });
 
 async function main() {
+  process.env.TEST_NWS_PORT = String(await freePort());   // a stand-in National Weather Service
   // ---- live video: picking a capture mode the device supports (Mac), and readable errors
   const { pickMode, explain } = require('../live');
   ok(JSON.stringify(pickMode(['Supported modes:', '  1280x720@[1.000000 30.000000]fps', '  640x480@[1.000000 30.000000]fps'])) === '{"size":"1280x720","rate":"30"}', 'FaceTime-style camera: 720p at 30');
@@ -35,7 +36,7 @@ async function main() {
   const dashUrl = 'http://127.0.0.1:' + dash.address().port;
   fs.writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port, dataDir: path.join(tmp, 'data') }));
   const start = () => {
-    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json'), '--no-import'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SIGNAGE_LIVE_TEST_INPUT: 'lavfi', SIGNAGE_LIVE_IDLE_MS: '6000' } });
+    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json'), '--no-import'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SIGNAGE_LIVE_TEST_INPUT: 'lavfi', SIGNAGE_LIVE_IDLE_MS: '6000', SIGNAGE_NWS_BASE: 'http://127.0.0.1:' + process.env.TEST_NWS_PORT } });
     child.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d)); child.stderr.on('data', d => process.stderr.write(d));
   };
   const base = 'http://127.0.0.1:' + port;
@@ -226,6 +227,64 @@ async function main() {
   r = await call('/api/signage/alerts'); ok(r.j.alerts[0].test && r.j.alerts[0].srp === 'evacuate' && r.j.alerts[0].takeover, 'SRP test alert (Evacuate)');
   await call('/api/signage/admin/clear-test-alert', { method: 'POST', headers: A, body: '{}' });
   c3.alerts.sources = keepSources; c3.alerts.srp = { enabled: false };
+
+  // ---- themes, each screen's own settings, new layers, weather
+  const nws = http.createServer((req2, res2) => {
+    res2.setHeader('Content-Type', 'application/geo+json');
+    const B = 'http://127.0.0.1:' + nws.address().port, P = [];
+    for (let i = 0; i < 6; i++) P.push({ startTime: new Date(Date.now() + i * 12 * 3600e3).toISOString(), isDaytime: i % 2 === 0, temperature: i % 2 ? 40 : 60, temperatureUnit: 'F', shortForecast: i % 2 ? 'Mostly Clear' : 'Chance Rain Showers' });
+    if (req2.url.startsWith('/points/36.1000,-84.1000')) return res2.end(JSON.stringify({ properties: { forecast: B + '/f', forecastHourly: B + '/h', relativeLocation: { properties: { city: 'Clinton', state: 'TN' } } } }));
+    if (req2.url === '/f') return res2.end(JSON.stringify({ properties: { periods: P } }));
+    if (req2.url === '/h') return res2.end(JSON.stringify({ properties: { periods: [{ isDaytime: true, temperature: 58, temperatureUnit: 'F', shortForecast: 'Partly Sunny' }] } }));
+    res2.statusCode = 404; res2.end('{}');
+  });
+  await new Promise(r => nws.listen(Number(process.env.TEST_NWS_PORT), r));
+  const c4 = (await call('/api/signage/admin/content')).j.content;
+  c4.weather = { lat: 36.1, lon: -84.1 };
+  c4.themes = [{ name: 'Side bar', design: { layers: [{ kind: 'zone', x: 600, y: 40, w: 1290, h: 726 }, { kind: 'weather', mode: 'now', count: 99, x: 0, y: 0, w: 500, h: 200 },
+    { kind: 'clock', format: 'analog' }, { kind: 'countdown', target: 'daily', time: '08:00', days: [1, 2, 9], show: 'nope' }, { kind: 'web', url: 'javascript:alert(1)' }, { kind: 'ticker', text: 'Hi', speed: 5 }] } }];
+  c4.playlists = [{ name: 'Lobby', own: { theme: 'side-bar', ticker: false, defaultSeconds: 99999, transition: 'cut', box: { when: 'always', corner: 'tl', size: 'large' }, junk: 1 } }, { name: 'Hall', own: { theme: 'gone' } }];
+  c4.display.theme = 'side-bar'; c4.display.ticker = true;
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c4) });
+  const t4 = r.j.content.themes[0], ly = t4.design.layers, own = r.j.content.playlists[0].own;
+  ok(t4.id === 'side-bar' && ly.length === 6 && ly[1].count === 12 && ly[2].format === 'analog' && ly[3].target === 'daily' && ly[3].time === '08:00' && ly[3].days.join() === '1,2' && ly[3].show === 'auto' && ly[4].url === '' && ly[5].speed === 20, 'theme and new layers cleaned');
+  ok(own.theme === 'side-bar' && own.ticker === false && own.defaultSeconds === 600 && own.transition === 'cut' && own.box.corner === 'tl' && !('junk' in own) && !('theme' in r.j.content.playlists[1].own), 'a screen keeps only its own valid settings');
+  const nl = (await call('/api/signage/now?p=lobby')).j, nh = (await call('/api/signage/now?p=hall')).j;
+  ok(nl.theme && nl.theme.layers[0].kind === 'zone' && nl.display.ticker === false && nl.display.transition === 'cut' && nl.display.eventDays === 14, 'a screen gets its own settings over Display’s, and its theme');
+  ok(nh.theme && nh.display.ticker === false && nh.display.transition === 'fade', 'a screen without its own gets Display’s (theme too; no bottom bar on a themed screen)');
+  r = await call('/api/signage/weather'); ok(r.j.ok && r.j.place === 'Clinton, TN' && r.j.now.temp === 58 && r.j.now.kind === 'partly' && r.j.days.length === 3 && r.j.days[0].hi === 60 && r.j.days[0].lo === 40 && r.j.days[0].kind === 'rain', 'weather from the National Weather Service format');
+  r = await call('/api/signage/admin/test-weather', { method: 'POST', headers: A, body: JSON.stringify({ lat: 10, lon: 10 }) }); ok(!r.j.ok, 'weather test: a place with no forecast');
+  const { kindOf } = require('../weather');
+  ok(kindOf('Slight Chance Thunderstorms') === 'storm' && kindOf('Snow Showers Likely') === 'snow' && kindOf('Mostly Sunny', true) === 'partly' && kindOf('Clear', false) === 'moon' && kindOf('Areas Of Fog') === 'fog', 'weather icons from the forecast words');
+  nws.close(); c3.themes = []; c3.playlists = []; c3.display.theme = '';
+
+  // ---- holidays: dates, and slides and themes that show themselves around a holiday every year
+  const HOL = require('../public/holidays.js'), ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  ok(ymd(HOL.easter(2026)) === '2026-4-5' && ymd(HOL.easter(2027)) === '2027-3-28' && ymd(HOL.next('thanksgiving', new Date(2026, 0, 1))) === '2026-11-26' && ymd(HOL.next('mlk', new Date(2026, 11, 5))) === '2027-1-18'
+    && ymd(HOL.next('memorial', new Date(2026, 0, 1))) === '2026-5-25' && ymd(HOL.next('advent', new Date(2026, 0, 1))) === '2026-11-29' && ymd(HOL.next('mothers', new Date(2027, 0, 1))) === '2027-5-9', 'holiday dates (Easter, Thanksgiving, MLK, Memorial, Advent, Mother’s Day)');
+  ok(ymd(HOL.next('christmas', new Date(2026, 11, 25, 20))) === '2026-12-25' && ymd(HOL.next('christmas', new Date(2026, 11, 26))) === '2027-12-25', 'a holiday counts as “next” all of its day, then moves to next year');
+  ok(HOL.inSeason('christmas', new Date(2026, 11, 5), 40, 1) && HOL.inSeason('christmas', new Date(2026, 11, 26, 9), 40, 1) && !HOL.inSeason('christmas', new Date(2026, 11, 27), 40, 1) && !HOL.inSeason('christmas', new Date(2026, 10, 1), 40, 1)
+    && HOL.inSeason('newyear', new Date(2026, 11, 28), 7, 0), 'holiday seasons (also across the new year)');
+  // today's nearest holiday, and the one furthest off: so these checks work on any day of the year
+  const today = new Date(), days = id => Math.ceil((HOL.next(id, today) - today) / 864e5);
+  const near = HOL.list.map(h => h.id).sort((a, b) => days(a) - days(b))[0], far = HOL.list.map(h => h.id).sort((a, b) => days(b) - days(a))[0];
+  const c5 = (await call('/api/signage/admin/content')).j.content;
+  c5.slides = [{ id: 'near', type: 'text', heading: 'Near', season: { holiday: near, before: days(near) + 1, after: 0 } }, { id: 'far', type: 'text', heading: 'Far', season: { holiday: far, before: 0, after: 0 } },
+    { id: 'bad', type: 'text', heading: 'Bad', season: { holiday: 'arbor', before: 3 } }, { id: 'big', type: 'text', heading: 'Big', season: { holiday: near, before: 500, after: 500 } },
+    { id: 'hol', type: 'design', design: { layers: [{ kind: 'art', art: 'nope' }, { kind: 'effect', effect: 'lava', density: 999 }, { kind: 'countdown', target: 'holiday', holiday: 'arbor' }, { kind: 'countdown', target: 'holiday', holiday: 'easter' }] } }];
+  c5.themes = [{ name: 'Everyday', design: { layers: [{ kind: 'zone', x: 100, y: 100, w: 1000, h: 600 }] } }, { name: 'Holiday', season: { holiday: near, before: days(near) + 1 }, design: { layers: [{ kind: 'zone', x: 0, y: 0, w: 960, h: 540 }] } }];
+  c5.display.theme = 'everyday';
+  c5.playlists = [{ name: 'Lobby' }, { name: 'Full', own: { theme: 'none' } }, { name: 'Plain', own: { seasonal: false } }];
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c5) });
+  const s5 = r.j.content.slides, hl = s5[4].design.layers;
+  ok(s5[0].season.holiday === near && s5[2].season === null && s5[3].season.before === 120 && s5[3].season.after === 60 && r.j.content.themes[1].season.holiday === near && r.j.content.themes[0].season === null, 'seasons cleaned (unknown holiday dropped, days capped)');
+  ok(hl[0].art === 'star' && hl[1].effect === 'snow' && hl[1].density === 150 && hl[2].holiday === 'christmas' && hl[3].holiday === 'easter' && hl[3].target === 'holiday', 'art, effect and holiday countdown layers cleaned');
+  const n5 = (await call('/api/signage/now?p=lobby')).j, f5 = (await call('/api/signage/now?p=full')).j, p5 = (await call('/api/signage/now?p=plain')).j, ids5 = n5.slides.map(x => x.id);
+  ok(ids5.includes('near') && !ids5.includes('far') && ids5.includes('bad') && ids5.includes('hol'), `a holiday slide shows in its season only (near: ${near}, far: ${far}: ${ids5})`);
+  ok(n5.theme && n5.theme.layers[0].w === 960, 'a holiday theme in season takes over from the screen’s everyday theme');
+  ok(!f5.theme && p5.theme && p5.theme.layers[0].w === 1000, 'not on a full-screen screen (theme None), nor where Holiday themes are off');
+  r = await call('/signage/holidays.js'); ok(r.code === 200 && /SignageHolidays/.test(r.t), 'the holiday dates are served to the screens');
+  c3.themes = []; c3.playlists = []; c3.display.theme = '';
 
   // ---- in a browser (if Playwright is installed): a design fills the screen, and an emergency alert stays above every layer
   let pw = null; try { pw = require('playwright'); } catch { /* not installed */ }

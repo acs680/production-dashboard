@@ -6,6 +6,7 @@
 <title>Signage</title>
 <link rel="stylesheet" href="/signage/vendor/fonts/fonts.css">
 <script src="/signage/vendor/qrcode.js"></script>
+<script src="/signage/holidays.js"></script>
 <script src="/signage/design.js"></script>
 <style>
   /* Off-hours signage player: slides fill the screen, a bar along the bottom keeps the next service times */
@@ -15,6 +16,10 @@
   html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
     font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: none; }
   .dzwrap { position: absolute; inset: 0; overflow: hidden; background: #000; }
+  /* A theme (a layout around the slides): drawn behind, the slides play in its Playlist area */
+  #theme { position: absolute; left: 0; right: 0; top: var(--top, 0); bottom: var(--bar, 0); z-index: 0; overflow: hidden; background: #000; }
+  body.themed #stage { right: auto; bottom: auto; z-index: 1; overflow: hidden; }
+  body.themed .dzwrap { background: transparent; }
   .dz-live video { object-fit: cover; }
   /* Stacking, bottom to top: slides (#stage, its own stacking context so no design layer can rise above the rest),
      the bottom bar (2), the live box (3), the corner countdown (4), the alert strip (5), a full-screen alert (10) */
@@ -116,6 +121,7 @@
 </style>
 </head>
 <body>
+<div id="theme" class="hidden"></div>
 <div id="stage"><div class="layer" id="L0"></div><div class="layer" id="L1"></div></div>
 <div id="lbox" class="hidden"></div>
 <div id="ccd" class="hidden"><div class="cdl"></div><div class="cdt"></div></div>
@@ -271,7 +277,49 @@
     return { info: info, video: v, mute: function (on) { v.muted = on || !sound || noSound; if (v.paused && played) play(); },
       destroy: function () { dead = true; clearTimeout(retry); clearInterval(stall); cleanup(); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} box.innerHTML = ''; } };
   }
-  function muteLives() { var on = alertUp(); lives.forEach(function (l) { if (l) l.mute(on); }); if (boxLive) boxLive.mute(on); }
+  function muteLives() { var on = alertUp(); lives.forEach(function (l) { if (l) l.mute(on); }); if (boxLive) boxLive.mute(on); if (themeApi) themeApi.mute(on); }
+
+  // ---- the screen's theme (from its settings): drawn full screen; the slides' area placed over its Playlist area
+  var themeApi = null, themeSig = '', themeRo = null;
+  function designOpts() { return { data: data, remaining: remaining, weather: function () { return wx; }, live: function (box, snd) { return Live(box, snd); } }; }
+  function applyTheme() {
+    var t = data && data.theme, sig = t ? JSON.stringify(t) : '', box = $('theme'), st = $('stage');
+    if (sig === themeSig) return placeStage();
+    themeSig = sig;
+    if (themeApi) { themeApi.destroy(); themeApi = null; }
+    box.innerHTML = '';
+    if (!t || !window.SignageDesign) { box.className = 'hidden'; document.body.classList.remove('themed'); st.style.cssText = ''; return; }
+    box.className = ''; document.body.classList.add('themed');
+    themeApi = window.SignageDesign.fitInto(window.SignageDesign.render(t, designOpts()), box);
+    if (!themeRo && window.ResizeObserver) { themeRo = new ResizeObserver(function () { requestAnimationFrame(placeStage); }); themeRo.observe(box); }
+    placeStage(); muteLives();
+  }
+  function placeStage() {
+    var st = $('stage'), z = themeApi && themeApi.zone && themeApi.zone();
+    if (!themeApi) return;
+    if (themeApi.place) themeApi.place();
+    if (!z) { st.style.cssText = 'display:none'; return; }   // a theme without a Playlist area: just the theme
+    var box = $('theme'), r = box.getBoundingClientRect(), k = themeApi.scale || 1;
+    var ox = (box.clientWidth - 1920 * k) / 2, oy = (box.clientHeight - 1080 * k) / 2;
+    st.style.cssText = 'left:' + (r.left + ox + z.x * k) + 'px;top:' + (r.top + oy + z.y * k) + 'px;width:' + (z.w * k) + 'px;height:' + (z.h * k) + 'px' +
+      (z.style && z.style.radius ? ';border-radius:' + z.style.radius * k + 'px' : '');
+  }
+  window.addEventListener('resize', function () { setTimeout(placeStage, 0); });
+
+  // ---- weather for weather layers (only when a slide or the theme has one; every 10 minutes)
+  var wx = null;
+  function hasKind(k) {
+    var inD = function (d) { return !!d && (d.layers || []).some(function (l) { return l.kind === k && !l.hidden; }); };
+    return inD(data && data.theme) || list.some(function (s) { return s.type === 'design' && inD(s.design); });
+  }
+  function loadWeather() {
+    if (!data || !hasKind('weather')) return;
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/weather');
+    x.onload = function () { try { wx = JSON.parse(x.responseText); } catch (e) {} if (!wx || !wx.ok) setTimeout(loadWeather, 15e3); };   // not there yet: again soon
+    x.send();
+  }
+  setInterval(loadWeather, 10 * 60e3);
   // The box in a corner: when the settings say, and not while a live video slide fills the screen
   function applyBox() {
     var b = (data && data.display && data.display.box) || {}, want = !!(data && data.live && data.live.box) && !slideHasLive(current), el = $('lbox');
@@ -296,7 +344,8 @@
   function needTimers() {
     var k = data && data.display && data.display.countdown;
     return (k && k.source === 'timer' && k.timer) || list.some(function (s) { return (s.type === 'countdown' && s.source) ||
-      (s.type === 'design' && s.design && (s.design.layers || []).some(function (l) { return l.kind === 'countdown' && l.source; })); });
+      (s.type === 'design' && s.design && (s.design.layers || []).some(function (l) { return l.kind === 'countdown' && l.source; })); }) ||
+      !!(data && data.theme && (data.theme.layers || []).some(function (l) { return l.kind === 'countdown' && l.source; }));
   }
   function loadTimers() {
     if (!data || !needTimers()) return;
@@ -329,10 +378,11 @@
       try { data = JSON.parse(x.responseText); } catch (e) { return; }
       skew = (data.now || Date.now()) - Date.now();
       $('msg').style.display = 'none';
-      document.body.className = data.display && data.display.transition === 'cut' ? 'cut' : '';
+      document.body.classList.toggle('cut', !!(data.display && data.display.transition === 'cut'));   // (only its own class: "themed" stays)
       applyBar();
       // the slides scheduled for now; with none, the built-in "coming up" slide (never a blank screen)
       list = (data.slides || []).length ? data.slides : [{ id: '_services', type: 'services' }];
+      applyTheme(); if (!wx || !wx.ok) loadWeather();
       // the slide on screen isn't scheduled any more (e.g. a service just started): move on now
       if (idx < 0 || (current && !list.some(function (s) { return s.id === current.id; }))) { idx = -1; next(); }
       applyBox(); bar(); loadTimers();
@@ -397,7 +447,7 @@
     };
     var dw = el.querySelector('[data-design]');
     if (dw && window.SignageDesign) {
-      var api = window.SignageDesign.render(s.design || {}, { data: data, remaining: remaining, live: function (box, snd) { return Live(box, snd); } });
+      var api = window.SignageDesign.render(s.design || {}, designOpts());
       window.SignageDesign.fitInto(api, dw);
       designs[back] = api; lives[back] = { mute: api.mute, destroy: api.destroy };
       show(); timer = setTimeout(next, secs); return;
@@ -522,7 +572,7 @@
   loadAlerts();
   setInterval(loadAlerts, 15e3);
   setInterval(load, 60e3);
-  setInterval(function () { tick(); bar(); countdowns(); if (designs[front]) designs[front].tick(); }, 1000);
+  setInterval(function () { tick(); bar(); countdowns(); if (designs[front]) designs[front].tick(); if (themeApi) themeApi.tick(); }, 1000);
   setInterval(loadTimers, 5000);
 })();
 </script>

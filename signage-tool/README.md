@@ -55,7 +55,16 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
       *Darken* and a *Tint* so text on top stays readable.
     - **Layers on top**, in any order: text, countdown (to the next service or a ProPresenter timer), clock,
       picture, video, live video, calendar events, service times, **QR codes** (a link or text, for phones to scan;
-      dark on light scans best, about 300 px or more on a TV), and shapes (panels, bars, frosted glass).
+      dark on light scans best, about 300 px or more on a TV), shapes (panels, bars, frosted glass), and:
+      - **Weather:** right now (icon, temperature, words) or the next days (icon, day, high/low), from the National
+        Weather Service for the location under *Display → Weather* (latitude, longitude; United States). It's read
+        only while a screen shows a weather layer, every 30 minutes at most.
+      - **Clock** formats: 9:41 AM, 9:41, a **clock face** (analog), "Sunday, November 22", "November 22, 2026",
+        "Sunday", or date and time.
+      - **Countdown** to the next service, a ProPresenter timer, **a date and time** (e.g. "20 Days To Go"), or **a
+        time every day** on chosen weekdays (e.g. school start; after it, its words show until midnight: "School has
+        started, have a great day!"). Shown automatically (1d 04:12:00), in days only, or in hours.
+      - **Web page** (e.g. an embedded Google Slides presentation) and **scrolling text** (a ticker, at a set speed).
       Each has a font (Inter, Montserrat, Oswald, Playfair Display, or the system font; bundled, so the TVs need no
       internet), size, weight, color, alignment, a box (background, gradient, rounded corners, border, shadow,
       blur), and an entrance animation (fade, rise, zoom, slide in) with a delay.
@@ -63,9 +72,25 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
       nudge (Shift: 10 px); it snaps to the edges, the center and other layers. The layer list sets the order (↑ ↓),
       hides, duplicates and deletes. Undo/redo (Ctrl+Z / Ctrl+Shift+Z), Delete, Ctrl+D. *▶ Play* shows the
       animations. What the designer shows is what the screens show (the same drawing code).
-    - Templates include *Scan me (QR code)*.
+    - Templates include *Scan me (QR code)*, *Days until…*, *Lunch menu (week)* and *Weather*.
     - The bottom bar is hidden on a designed slide unless the slide asks for it; emergency alerts always cover
       every layer, and a full-screen alert mutes its live video.
+  - **Holidays and seasons** (they come back by themselves every year, nothing to re-do):
+    - *+ Designed slide…* → *Holidays & seasons*: Christmas countdown, Countdown to Christmas break, Advent, New
+      Year, Valentine's Day, Easter, Mother's Day, Father's Day, Independence Day, Memorial / Veterans Day, Fall
+      festival, Thanksgiving, Back to school, Summer break and Graduation.
+    - A slide's **Show around a holiday** shows it only from some days before a holiday until some days after it
+      (e.g. Christmas: 40 days before, 1 after), every year. The holiday templates come with one set. Holidays:
+      New Year's Day, MLK Day, Valentine's Day, Presidents' Day, Palm Sunday, Good Friday, Easter, Mother's Day,
+      Memorial Day, Pentecost, Father's Day, Independence Day, Labor Day, Halloween / Fall festival, Veterans Day,
+      Thanksgiving, the first Sunday of Advent, Christmas Eve and Christmas (moving dates such as Easter and
+      Thanksgiving are worked out for each year).
+    - A countdown layer can count to **a holiday** (always the next one: "20 days until Christmas"). School dates
+      (Christmas break, first day of school, summer break, graduation) differ each year: those templates count to a
+      date you set in the designer.
+    - **Holiday art** layers (tree, star, snowflake, ornament, gift, holly, bell, candle, heart, cross, lily, leaf,
+      pumpkin, fireworks, flag, graduation cap, apple, pencil, sun; two colors each) and **effect** layers (falling
+      snow, confetti, leaves, hearts, twinkling stars; how many). They are drawn by the tool, so they work offline.
   - **Pictures and videos:** drag files in (PNG, JPG, GIF, WebP, MP4, WebM; up to 2 GB each). They are kept
     in the tool's `data/` folder (not in git).
   - **Calendars:** paste an iCal (.ics) address and press Test.
@@ -76,12 +101,25 @@ working: the dashboard sends `/signage` and `/signage/admin` on to the tool.
   - **Display:** default slide length, fade or cut, what the bottom bar shows, and how long a service without an
     end time in Planning Center lasts (for "while a service is on"; default 75 minutes).
 
-## 3. Screens
+## 3. Screens and themes
 - **A dedicated signage TV:** open `http://<this computer's IP>:8090/signage` (always signage).
 - **Different slides on different screens:** content area → *Screens and playlists*: add a playlist for each kind
   of screen (Lobby, Green room, Kids' wing…). Each gets a link, e.g. `…/signage?p=lobby`, to open on those TVs.
   In each slide, *Show on* chooses its playlists (*All screens* by default). A screen without a playlist link
   (`/signage`) shows every slide; so does a link to a playlist that was removed.
+- **Each screen's own settings** (its *Settings*): theme, bottom bar, slide length, transition, live video box and
+  corner countdown. Whatever is left at *Same as Display* follows the Display card.
+- **Themes** (like zoned presentations): a layout around the slides, made in the designer, with a **Playlist
+  area** layer where the screen's slides play (each fitted into it) and anything else around it: clock, date,
+  weather, countdown, logo, social media, a scrolling message… Choose one for all screens under *Display*, or per
+  screen. Templates: *Sidebar: clock, countdown, weather*, *Full screen with a bottom bar (time, date, weather)*,
+  *Header and scrolling announcements*, holiday themes (*Christmas*, *Easter*, *Fall / Thanksgiving*, *Winter*)
+  and a blank theme. Emergency alerts still cover the whole screen. A themed screen has no bottom bar (the theme
+  has its own clock, ticker…) unless that screen's own settings turn it on.
+- **Holiday themes:** set a theme's *Around a holiday* (in the Themes card) and, in its season, it replaces the everyday
+  theme on every screen that has a theme (Christmas theme from 40 days before Christmas, for example), then the
+  everyday theme comes back. Screens set to theme *None* stay full screen. Turn it off for all screens under
+  *Display → Holiday themes*, or for one screen in its settings.
 - **Dashboard pages:** the dashboard's Settings → Pages → a page → *Off-hours signage*, and how many hours before a
   service it gives the screen back (default 12); *Signage playlist* picks a playlist for that page (e.g. `lobby`). It also stays off while Services Live is running. To test a page,
   add `?signage=1` to its address (`?signage=0` turns it off).

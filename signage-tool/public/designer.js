@@ -60,20 +60,27 @@
     return api;
   }
 
-  function pickTemplate(onPick) {
+  function pickTemplate(onPick, o) {
+    var list = o && o.themes ? SD().themeTemplates : SD().templates;
     css();
     var m = document.createElement('div'); m.className = 'dze-tpl';
-    m.innerHTML = '<div class="pane"><div class="row" style="display:flex;align-items:center;gap:.5rem"><h2 style="margin:0;flex:1;font-size:1.1rem">Start a designed slide from…</h2><button data-x>Cancel</button></div>' +
+    m.innerHTML = '<div class="pane"><div class="row" style="display:flex;align-items:center;gap:.5rem"><h2 style="margin:0;flex:1;font-size:1.1rem">' + (o && o.themes ? 'Start a theme from…' : 'Start a designed slide from…') + '</h2><button data-x>Cancel</button></div>' +
       '<p class="help" style="margin:.3rem 0 0">Pick a layout; then change its words, pictures, colors and layers in the designer. Everything can be moved.</p><div class="grid"></div></div>';
     var grid = $('.grid', m), apis = [];
-    SD().templates.forEach(function (t) {
+    var groups = [['', 'Everyday'], ['holiday', 'Holidays & seasons (they show themselves every year around the day)']], cards = [];
+    groups.forEach(function (g) {
+      var items = list.filter(function (t) { return (t.group || '') === g[0]; }); if (!items.length) return;
+      var hd = document.createElement('h3'); hd.textContent = g[1]; hd.style.cssText = 'grid-column:1/-1;margin:.6rem 0 0;font-size:.95rem;color:var(--muted,#95a0ae)'; grid.appendChild(hd);
+      items.forEach(function (t) { cards.push(t); add1(t); });
+    });
+    function add1(t) {
       var c = document.createElement('div'); c.className = 't';
       c.innerHTML = '<div class="th"></div><div class="nm">' + esc(t.name) + '</div>';
       c.onclick = function () { close(); onPick(t.make(), t); };
       grid.appendChild(c);
-    });
+    }
     document.body.appendChild(m);
-    [].forEach.call(m.querySelectorAll('.t'), function (c, i) { apis.push(thumb($('.th', c), SD().templates[i].make())); });
+    [].forEach.call(m.querySelectorAll('.t'), function (c, i) { apis.push(thumb($('.th', c), cards[i].make())); });
     function close() { apis.forEach(function (a) { a.destroy(); }); m.remove(); document.removeEventListener('keydown', key); }
     function key(e) { if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', key);
@@ -89,7 +96,13 @@
     image: { w: 800, h: 450, style: { radius: 16 } }, video: { w: 800, h: 450, style: { radius: 16 } }, live: { w: 960, h: 540, style: { radius: 16 } },
     events: { w: 1200, h: 620, count: 5, style: { size: 52, valign: 'top' } }, services: { w: 900, h: 300, count: 3, style: { size: 48, valign: 'top' } },
     shape: { w: 700, h: 320, style: { bg: '#000000', bgOpacity: 55, radius: 24 } },
-    qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } }
+    qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } },
+    weather: { w: 1200, h: 220, mode: 'forecast', count: 5, style: { size: 48, weight: 700, font: 'Oswald', align: 'center' } },
+    web: { w: 1280, h: 720, url: '', style: { radius: 12 } },
+    ticker: { w: 1920, h: 110, text: 'Welcome! Coffee and donuts in the lobby · Youth night Friday at 7', style: { size: 52, weight: 600, bg: '#000000', bgOpacity: 60, padding: 20 } },
+    zone: { w: 1280, h: 720, style: {} },
+    art: { w: 400, h: 400, art: 'star', style: {} },
+    effect: { x: 0, y: 0, w: 1920, h: 1080, effect: 'snow', density: 50, style: {} }
   };
 
   function open(design, opts) {
@@ -108,7 +121,7 @@
     document.body.appendChild(m); document.body.style.overflow = 'hidden';
     var stage = $('.dze-stage', m), side = $('.dze-side', m), over = document.createElement('div'); over.className = 'dze-over';
     var add = $('.dze-add', m);
-    Object.keys(SD().KINDS).forEach(function (k) { var b = document.createElement('button'); b.textContent = SD().KINDS[k]; b.onclick = function () { addLayer(k); }; add.appendChild(b); });
+    Object.keys(SD().KINDS).filter(function (k) { return k !== 'zone' || opts.theme; }).forEach(function (k) { var b = document.createElement('button'); b.textContent = SD().KINDS[k]; b.onclick = function () { addLayer(k); }; add.appendChild(b); });
 
     var layerById = function (id) { for (var i = 0; i < d.layers.length; i++) if (d.layers[i].id === id) return d.layers[i]; return null; };
     var indexOf = function (id) { for (var i = 0; i < d.layers.length; i++) if (d.layers[i].id === id) return i; return -1; };
@@ -121,7 +134,8 @@
     function draw() {
       if (api) api.destroy();
       stage.innerHTML = '';
-      api = SD().render(d, playing ? { data: data, remaining: remaining } : { editor: true, data: data, remaining: remaining });
+      var wx = opts.weather ? function () { return opts.weather; } : null;
+      api = SD().render(d, playing ? { data: data, remaining: remaining, weather: wx } : { editor: true, data: data, remaining: remaining, weather: wx });
       SD().fitInto(api, stage);
       stage.appendChild(over); syncOver(); drawOver();
     }
@@ -207,8 +221,8 @@
     // ---- layers
     function addLayer(kind) {
       push();
-      var n = NEW[kind] || {}, l = SD().newLayer(kind, Math.round((W - n.w) / 2), Math.round((H - n.h) / 2), n.w, n.h, clone(n.style || {}), {});
-      ['text', 'source', 'format', 'count'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
+      var n = NEW[kind] || {}, l = SD().newLayer(kind, n.x != null ? n.x : Math.round((W - n.w) / 2), n.y != null ? n.y : Math.round((H - n.h) / 2), n.w, n.h, clone(n.style || {}), {});
+      ['text', 'source', 'format', 'count', 'mode', 'url', 'speed', 'art', 'effect', 'density'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
       if (kind === 'qr') l.light = '';   // (on the white box)
       if ((kind === 'image' || kind === 'video') && !l.media) { var first = mediaList.filter(function (x) { return x.type === (kind === 'image' ? 'image' : 'video'); })[0]; if (first) l.media = first.name; }
       d.layers.push(l); sel = l.id; draw(); panel();
@@ -233,11 +247,12 @@
     var DEF = { 'l.style.size': 64, 'l.style.weight': 700, 'l.style.lineHeight': 115, 'l.style.bgOpacity': 100, 'l.style.radius': 0, 'l.style.padding': 0,
       'l.style.border': 0, 'l.style.blur': 0, 'l.style.opacity': 100, 'l.style.spacing': 0, 'l.style.angle': 90, 'l.style.font': 'Inter', 'l.style.align': 'left',
       'l.style.valign': 'middle', 'l.style.color': '#ffffff', 'l.style.borderColor': '#ffffff', 'l.anim': 'none', 'l.delay': 0, 'l.count': 4, 'l.groupDays': true,
-      'l.format': 'ampm', 'l.dark': '#000000', 'bg.angle': 135, 'bg.dim': 0, 'bg.tintOpacity': 0, 'bg.fit': 'cover', 'bg.motion': 'none', 'bg.color': '#0b0d10', 'bg.color2': '#14213d' };
+      'l.format': 'ampm', 'l.dark': '#000000', 'l.holiday': 'christmas', 'l.art': 'star', 'l.effect': 'snow', 'l.density': 50, 'l.target': 'service', 'l.show': 'auto', 'l.accent': '#ff7a1a', 'l.mode': 'forecast', 'l.speed': 120, 'bg.angle': 135, 'bg.dim': 0, 'bg.tintOpacity': 0, 'bg.fit': 'cover', 'bg.motion': 'none', 'bg.color': '#0b0d10', 'bg.color2': '#14213d' };
     function val(path) {
       var v = get(path);
       if (v != null && v !== '') return v;
       if (path === 'l.fit') { var l = layerById(sel); return l && l.kind === 'text' ? true : 'cover'; }
+      if (path === 'l.target') { var lt = layerById(sel); return lt && lt.source ? 'timer' : 'service'; }
       return DEF[path];
     }
     function set(path, v) { var t = target(path); if (t.o) t.o[t.k] = v; }
@@ -258,9 +273,32 @@
         var k = l.kind, st = l.style;
         h += '<h3>' + esc(SD().KINDS[k]) + '</h3><div class="dze-g">';
         if (k === 'text') h += f('Text', '<textarea data-p="l.text">' + esc(l.text || '') + '</textarea>', true) + chk('l.fit', 'Make smaller when it doesn’t fit');
-        if (k === 'countdown') h += f('Counts down to', input('l.source', 'text', ' list="dzeTimers" placeholder="Empty = the next service"'), true) + f('At zero, show', input('l.after', 'text', ' placeholder="Starting now"'), true) +
-          '<datalist id="dzeTimers">' + (opts.timerNames || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>';
-        if (k === 'clock') h += f('Shows', select2('l.format', [['ampm', '9:41 AM'], ['time', '9:41'], ['date', 'Sunday, November 22'], ['datetime', 'Date and time']]), true);
+        if (k === 'countdown') {
+          var tg = val('l.target');
+          h += f('Counts down to', select2('l.target', [['service', 'The next service (Planning Center)'], ['timer', 'A ProPresenter timer'], ['holiday', 'A holiday (every year)'], ['date', 'A date and time'], ['daily', 'A time every day (e.g. school start)']]), true);
+          if (tg === 'holiday') h += f('Holiday', select2('l.holiday', (window.SignageHolidays ? SignageHolidays.list : []).map(function (x) { return [x.id, x.name]; })), true);
+          if (tg === 'timer') h += f('Timer', input('l.source', 'text', ' list="dzeTimers" placeholder="e.g. Service Countdown"'), true) + '<datalist id="dzeTimers">' + (opts.timerNames || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>';
+          if (tg === 'date') h += f('Date and time', input('l.date', 'datetime-local'), true);
+          if (tg === 'daily') h += f('Time', input('l.time', 'time')) + '<span></span>' + '<div class="dze-f w"><span>On (none = every day)</span><div class="dze-seg">' +
+            ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(function (n, i) { return '<button type="button" data-day="' + i + '"' + ((layerById(sel).days || []).indexOf(i) >= 0 ? ' class="on"' : '') + '>' + n + '</button>'; }).join('') + '</div></div>';
+          h += f('Shows', select2('l.show', [['auto', '1d 04:12:00 (days only when a day or more)'], ['days', 'Days only (e.g. 20)'], ['hms', 'Hours: 28:12:00']]), true) +
+            f('When it’s reached, show', '<textarea data-p="l.after" style="min-height:3rem" placeholder="Starting now">' + esc(l.after || '') + '</textarea>', true);
+          if (tg === 'daily') h += '<p class="muted w" style="font-size:.8rem;margin:0">After the time, these words show until midnight (e.g. “School has started, have a great day!”).</p>';
+        }
+        if (k === 'clock') h += f('Shows', select2('l.format', [['ampm', '9:41 AM'], ['time', '9:41'], ['analog', 'A clock face'], ['date', 'Sunday, November 22'], ['longdate', 'November 22, 2026'], ['weekday', 'Sunday'], ['datetime', 'Date and time']]), true) +
+          (val('l.format') === 'analog' ? f('Hour hand color', color('l.accent')) : '');
+        if (k === 'weather') h += f('Shows', select2('l.mode', [['forecast', 'The next days'], ['now', 'Right now']]), true) +
+          (val('l.mode') === 'forecast' ? f('Days', input('l.count', 'number', ' min="1" max="7"')) : '<span></span>') + f('Accent (days, sun)', color('l.accent')) +
+          chk('l.withText', 'Words too (e.g. “Partly Sunny”)') + '<p class="muted w" style="font-size:.8rem;margin:0">From the National Weather Service, for the location under <b>Display</b> in the content area. The editor shows a sample.</p>';
+        if (k === 'web') h += f('Address (https://…)', '<textarea data-p="l.url" style="min-height:3rem">' + esc(l.url || '') + '</textarea>', true) +
+          '<p class="muted w" style="font-size:.8rem;margin:0">Google Slides: File → Share → Publish to web → Embed, and use the address in src="…". The editor shows a placeholder; the screens show the page.</p>';
+        if (k === 'ticker') h += f('Text', '<textarea data-p="l.text">' + esc(l.text || '') + '</textarea>', true) + f('Speed (pixels a second)', input('l.speed', 'number', ' min="20" max="600"'));
+        if (k === 'art') h += f('Picture', select2('l.art', Object.keys(SD().ART_NAMES).map(function (x) { return [x, SD().ART_NAMES[x]]; })), true) +
+          f('Color', color('l.c1', true)) + f('Second color', color('l.c2', true)) + '<p class="muted w" style="font-size:.8rem;margin:0">✕ = its own colors.</p>';
+        if (k === 'effect') h += f('Effect', select2('l.effect', Object.keys(SD().EFFECTS).map(function (x) { return [x, SD().EFFECTS[x]]; })), true) +
+          f('How many', input('l.density', 'range', ' min="5" max="150" step="5"'), true) + f('Color', color('l.c1', true)) + f('Second color', color('l.c2', true)) +
+          '<p class="muted w" style="font-size:.8rem;margin:0">Moves on the screens (and with ▶ Play); still here. Usually over everything: keep it at the top of the layers.</p>';
+        if (k === 'zone') h += '<p class="muted w" style="font-size:.85rem;margin:0">The screen’s slides play in this area (each fitted into it). Put the theme’s clock, weather, logo and so on around it.</p>';
         if (k === 'image' || k === 'video') h += f(k === 'image' ? 'Picture' : 'Video (plays muted, loops)', select2('l.media', mediaOpts(k === 'image' ? 'image' : 'video')), true) + f('Fit', select2('l.fit', [['cover', 'Fill (crop)'], ['contain', 'Show it all']]), true);
         if (k === 'live') h += chk('l.sound', 'Sound (if the screen’s browser allows it)');
         if (k === 'qr') h += f('Link or text (what a phone opens)', '<textarea data-p="l.text" style="min-height:3rem">' + esc(l.text || '') + '</textarea>', true) +
@@ -268,7 +306,7 @@
           '<p class="muted w" style="font-size:.8rem;margin:0">Dark on light scans best. Keep it at least about 300 px on a TV for phones across a room.</p>';
         if (k === 'events' || k === 'services') h += f('How many', input('l.count', 'number', ' min="1" max="12"')) + (k === 'events' ? chk('l.groupDays', 'Group by day') : '');
         h += '</div>';
-        if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape' && k !== 'qr') {
+        if (['image', 'video', 'live', 'shape', 'qr', 'web', 'zone', 'art', 'effect'].indexOf(k) < 0 && !(k === 'clock' && val('l.format') === 'analog')) {
           h += '<h3>Text style</h3><div class="dze-g">' + f('Font', select2('l.style.font', Object.keys(SD().FONTS).map(function (n) { return [n, n]; })), true) +
             f('Size', input('l.style.size', 'number', ' min="8" max="600"')) + f('Weight', select2('l.style.weight', [[300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold'], [900, 'Black']])) +
             f('Color', color('l.style.color')) + f('Line height (%)', input('l.style.lineHeight', 'number', ' min="70" max="250"')) +
@@ -287,7 +325,8 @@
           '<div class="w" style="display:flex;gap:.3rem;flex-wrap:wrap"><button type="button" data-al="cx">Center ↔</button><button type="button" data-al="cy">Center ↕</button><button type="button" data-al="full">Fill the canvas</button></div></div>';
       }
       h += '<h3>Layers (top first)</h3><div class="dze-layers">' + d.layers.slice().reverse().map(function (x) {
-        var nm = x.kind === 'text' || x.kind === 'qr' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.source || 'next service') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') : '';
+        var nm = x.kind === 'text' || x.kind === 'qr' || x.kind === 'ticker' ? (x.text || '').split('\n')[0] : x.kind === 'art' ? (SD().ART_NAMES[x.art] || '') : x.kind === 'effect' ? (SD().EFFECTS[x.effect] || '') :
+          x.kind === 'countdown' ? ({ timer: x.source, holiday: x.holiday, date: x.date && x.date.replace('T', ' '), daily: 'daily ' + (x.time || '') }[x.target] || 'next service') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') : '';
         return '<div class="dze-lr' + (x.id === sel ? ' on' : '') + (x.hidden ? ' off' : '') + '" data-l="' + esc(x.id) + '"><span class="k">' + esc(SD().KINDS[x.kind]) + '</span><span class="n">' + esc(nm) + '</span>' +
           '<button type="button" data-act="hide" title="' + (x.hidden ? 'Show' : 'Hide') + '">' + (x.hidden ? '◌' : '●') + '</button><button type="button" data-act="up" title="Bring forward">↑</button>' +
           '<button type="button" data-act="down" title="Send backward">↓</button><button type="button" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button type="button" data-act="del" title="Delete (Del)">✕</button></div>';
@@ -307,6 +346,7 @@
       if (t.tagName === 'SELECT' || t.type === 'checkbox') panel();
     });
     side.addEventListener('click', function (e) {
+      var dy = e.target.closest('[data-day]'); if (dy && sel) { push(); var L0 = layerById(sel), di = +dy.getAttribute('data-day'); L0.days = (L0.days || []).indexOf(di) >= 0 ? L0.days.filter(function (x) { return x !== di; }) : (L0.days || []).concat([di]).sort(); draw(); panel(); return; }
       var s = e.target.closest('[data-seg]'); if (s) { push(); set(s.getAttribute('data-seg'), s.getAttribute('data-v')); draw(); panel(); return; }
       var c = e.target.closest('[data-clear]'); if (c) { push(); set(c.getAttribute('data-clear'), ''); draw(); panel(); return; }
       if (e.target.closest('[data-bg]')) return select(null);
