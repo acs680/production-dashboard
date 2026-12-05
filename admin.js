@@ -149,6 +149,7 @@ module.exports = function createAdmin(ctx) {
         errs.push({ path: p.join('.'), message: `must be a ${int ? 'whole ' : ''}number from ${lo} to ${hi}` });
     };
     if (!c || typeof c !== 'object' || Array.isArray(c)) return [{ path: '', message: 'Settings are not in the expected format' }];
+    if (c.signageUrl != null && String(c.signageUrl).trim() && !/^https?:\/\/[^\s/]+\/?$/i.test(String(c.signageUrl).trim())) errs.push({ path: 'signageUrl', message: 'use the signage tool’s address, like http://192.168.1.10:8090' });
     num(['port'], 1, 65535); num(['serviceLength'], 10, 360); num(['serviceLead'], 0, 120); num(['keywordFlashSeconds'], 0, 3600); num(['chat', 'keepHours'], 1, 168, false); num(['chat', 'alertSeconds'], 3, 600); num(['keywordChatSeconds'], 5, 3600); num(['keywordItemSeconds'], 0, 3600); num(['keywordTimerSeconds'], 0, 3600); num(['cueGoSeconds'], 1, 600); num(['cueOnSeconds'], 0, 3600);
     if (get(c, ['chat', 'channels']) != null && !Array.isArray(get(c, ['chat', 'channels']))) errs.push({ path: 'chat.channels', message: 'must be a list' });
     if (c.keywordAlerts != null && !Array.isArray(c.keywordAlerts)) errs.push({ path: 'keywordAlerts', message: 'must be a list' });
@@ -242,6 +243,8 @@ module.exports = function createAdmin(ctx) {
         names.add(n);
         const k = ch && ch.channel;
         if (k != null && k !== '' && (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > 128)) errs.push({ path: `comms.channels.${i}`, message: `${ch.name || 'channel ' + (i + 1)}: the input channel must be 1 to 128` });
+        const g = ch && ch.gate;
+        if (g != null && g !== '' && (typeof g !== 'number' || !Number.isFinite(g) || g < -90 || g > -10)) errs.push({ path: `comms.channels.${i}`, message: `${ch.name || 'channel ' + (i + 1)}: the noise gate is a level from -90 to -10 dBFS (or blank for off)` });
       });
       if (cm.enabled && !names.size) errs.push({ path: 'comms.channels', message: 'add at least one channel' });
       (Array.isArray(cm.replacements) ? cm.replacements : []).forEach((r, i) => {
@@ -476,6 +479,7 @@ module.exports = function createAdmin(ctx) {
       if (route === 'options') return json(res, 200, { ...await options(), outputDevices: await ctx.outputDevices().catch(() => []),
                                                        campusLists: ctx.link && ctx.link.hub ? ctx.link.hub.lists() : {} }), true;
       if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {}, b.campus || null)), true; }
+      if (route === 'comms-levels') return json(res, 200, { levels: ctx.comms && ctx.comms.levels ? ctx.comms.levels() : [] }), true;
       if (route === 'link-status') {
         const L = ctx.link || {};
         return json(res, 200, { campuses: L.hub ? L.hub.summary() : {}, agent: L.agent ? L.agent() : null, audio: ctx.audioStatus() }), true;
@@ -571,5 +575,7 @@ module.exports = function createAdmin(ctx) {
     }
   }
 
-  return { handle, validate, test };
+  // is this request signed in to Settings? (for parts with their own pages)
+  const signedIn = req => validToken(cookieToken(req));
+  return { handle, validate, test, signedIn };
 };

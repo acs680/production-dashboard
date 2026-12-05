@@ -635,3 +635,7 @@ html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; 
 .spl-box.dose .spl-foot .fillnote { overflow: visible; }
 .spl-note .pace-near { color: var(--warn); font-weight: 700; }
 .spl-note .pace-over { color: var(--danger, #ff4d4f); font-weight: 700; }
+
+/* Off-hours signage: the player over the whole page (alerts still show above it) */
+#signageFrame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 45; background: #0b0d10; }
+body.signage-on .page-btns, body.signage-on .ic-bg-note { display: none !important; }

@@ -48,6 +48,7 @@ if (!process.env.DASHBOARD_WORKER && !CLI_ONLY) {
 const defaults = {
   port: 8080,
   title: 'Worship Dashboard',
+  signageUrl: '',               // the signage tool's address (signage-tool/), e.g. http://192.168.1.10:8090; '' = no off-hours signage
   logo: { data: '', size: 'medium' },   // picture shown left of the title on every page (Settings → General)
   showServiceCountdown: true,
   serviceLength: 75,            // the service clock: a service without an end time in Planning Center counts as this many minutes
@@ -1366,6 +1367,9 @@ const VIEW_BASE = {
   mobile: false,   // on screens narrower than 900 px: one column that scrolls like a web page
   cues: false,          // a Cues button / panel (the producer's cue lights; uses the Controls PIN)
   planPickAll: false,   // this page's plan picker can also show a plan on every screen (not only this one)
+  signage: false,       // off-hours: show the signage (slides, calendar...) when nothing's scheduled for signageHours
+  signageHours: 12,
+  signagePlaylist: '',  // the signage tool's playlist for this page ('' = every slide), e.g. "lobby"
   alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
@@ -1413,6 +1417,9 @@ const VIEWS = {};
     v.alertDismissAll = v.alertDismissAll === true;
     v.planPickAll = v.planPickAll === true;
     v.cues = v.cues === true;
+    v.signage = v.signage === true;
+    v.signageHours = Math.max(1, Math.min(168, Number(v.signageHours) || 12));
+    v.signagePlaylist = String(v.signagePlaylist || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls', 'cues'];
@@ -2281,6 +2288,7 @@ const admin = require('./admin')({
   comms: {
     clear: () => { if (comms) comms.clear(); },
     exportText: () => comms ? comms.exportText() : '',
+    levels: () => comms ? comms.levels() : [],
     build: () => Comms.buildHelper(ROOT),
     check: lang => Comms.checkHelper(ROOT, lang || commsCfg.language),
   },
@@ -2297,6 +2305,37 @@ const admin = require('./admin')({
     cachePath: linkCachePath,
   },
 });
+
+// ---------------------------------------------------------------- off-hours signage (a separate tool: signage-tool/)
+// Pages show the tool's player (signageUrl + /signage) in a frame during off-hours (public/app.js). The tool reads the
+// next service times (/api/dashboard/plan-times, for its bottom bar) and the ProPresenter timers (/api/dashboard/pp-timers,
+// for its countdowns) from here: read only, and nothing the TVs don't already show.
+const signageUrl = () => String(cfg.signageUrl || '').trim().replace(/\/+$/, '');
+function handleSignage(req, res, url) {
+  const p = url.pathname;
+  if (p === '/api/dashboard/plan-times' && req.method === 'GET') {
+    const pco = latest.pco || {};
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: !!pco.ok, at: Date.now(), plan: { serviceType: (pco.plan && pco.plan.serviceType) || '', title: (pco.plan && pco.plan.title) || '' },
+      planTimes: (pco.planTimes || []).slice(0, 20).map(t => ({ name: t.name || '', type: t.type || '', startsAt: t.startsAt || null, endsAt: t.endsAt || null })) }));
+    return true;
+  }
+  // ProPresenter timers for the tool's countdowns (every timer, not just the ones pages show); read only
+  if (p === '/api/dashboard/pp-timers' && req.method === 'GET') {
+    const cur = latest.pp || {}, list = ppTimersAll.length ? ppTimersAll : cur.allTimers || cur.timers || [];
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ connected: !!cur.connected, error: cur.connected ? '' : cur.error || 'ProPresenter isn’t connected', at: Date.now(),
+      timers: cur.connected ? list.slice(0, 40).map(t => ({ name: t.name || '', type: t.type || 'countdown', seconds: Number(t.seconds) || 0, state: t.state || '' })) : [] }));
+    return true;
+  }
+  // Old addresses from when signage was built in: on to the tool (TVs pointed at /signage keep working)
+  if (p === '/signage' || p === '/signage/' || p === '/signage/admin' || p === '/signage/admin/') {
+    if (!signageUrl()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Signage is a separate tool now (signage-tool/). Set its address in Settings → Pages → Off-hours signage.'); return true; }
+    res.writeHead(302, { Location: signageUrl() + p.replace(/\/$/, '') + url.search }); res.end();
+    return true;
+  }
+  return false;
+}
 
 if (LINK) {
   linkAgent = Link.createAgent({
@@ -2363,6 +2402,7 @@ const server = http.createServer(async (req, res) => {
   if (await handleAlertDismiss(req, res, url)) return;
   if (analytics && analytics.handle(req, res, url)) return;
   if (await admin.handle(req, res, url)) return;
+  if (handleSignage(req, res, url)) return;
   if (await chat.handle(req, res, url)) return;
   if (url.pathname === '/chat' || url.pathname === '/chat/') return serveFile(res, 'chat.html');
   if (url.pathname === '/comms' || url.pathname === '/comms/') return serveFile(res, 'comms.html');
@@ -2394,7 +2434,7 @@ const server = http.createServer(async (req, res) => {
       prodcomEnabled: !!pc.enabled || BUILTIN || DEMO, transcriptSource: BUILTIN ? 'Transcript' : 'ProdCom', prodcomOnDashboard: !!pc.showOnDashboard,
       prodcomDashboardLines: pc.dashboardLines, prodcomProductionLines: pc.productionLines,
       splEnabled: !!splCfg.enabled || DEMO, splOnDashboard: !!splCfg.showOnDashboard,
-      views: publicViews(), aliases: VIEW_ALIASES,
+      views: publicViews(), aliases: VIEW_ALIASES, signageUrl: signageUrl(),
       micNoteCategory: cfg.mics.source === 'note' ? cfg.mics.noteCategory : '',
       campus: thisCampus ? { id: thisCampus.id, name: thisCampus.name } : null,
       campuses: campusList.map(c => ({ id: c.id, name: c.name })),

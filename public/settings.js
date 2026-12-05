@@ -555,7 +555,8 @@
         F(null, 'Check it', remote ? `Runs on ${remote.name}’s Mac.` : null, () => testButton('comms', () => ({ language: get('comms.language') }))),
         F(null, 'Build the engine', 'Only needed after an update, or if the check says it isn’t built. Takes up to a minute.', () => testButton('comms-build', () => ({ language: get('comms.language') }), 'Build now'))) : null,
       src === 'builtin' ? card('Channels', 'One per comms channel: the audio device and which of its channels carries it (e.g. a Dante Virtual Soundcard channel), or an intercom channel (each line then says who was talking). Each channel is transcribed separately.',
-        F('comms.channels', 'Channels', null, commsChannelsEditor, { wide: true })) : null,
+        F('comms.channels', 'Channels', null, commsChannelsEditor, { wide: true }),
+        F(null, 'Levels now', 'Noise gate: noise, hum and pops below this level aren’t sent to the speech engine, so a quiet channel stops showing “…” as if someone were talking. Watch the level here while nobody talks and while someone does, and set the gate in between (e.g. noise at -70 and speech at -35: try -55). Blank = off. Applies after Save & apply.', commsLevelsBox)) : null,
       src === 'builtin' ? card('Keywords', 'Highlight words on the TVs, or hide them (shown as ****). For alerts that flash the screen, use Alerts.',
         F('comms.keywords', 'Keywords', null, () => {
           const list = clone(get('comms.keywords') || []);
@@ -924,6 +925,24 @@
   // Built-in transcription: channels
   const COMMS_COLORS = [['#4EA1FF', 'Blue'], ['#34D17A', 'Green'], ['#C77DFF', 'Purple'], ['#FF8A1F', 'Orange'], ['#FF4D4F', 'Red'], ['#FFD60A', 'Yellow'], ['#2DD4BF', 'Teal'], ['#FF6FB5', 'Pink'], ['#FFFFFF', 'White']];
   const commsChannelNames = () => (get('comms.channels') || []).map(c => c && c.name).filter(Boolean);
+  // Each transcript channel's level now (and its gate), refreshed every second while this is on screen
+  function commsLevelsBox() {
+    const box = h('div', { class: 'ctl', 'data-comms-levels': '' }, h('span', { class: 'muted' }, 'Save & apply, then the levels show here.'));
+    const tick = () => {
+      if (!document.body.contains(box)) return clearInterval(t);
+      if (document.hidden) return;
+      api('comms-levels').then(j => {
+        const l = j.levels || [];
+        box.replaceChildren(...(l.length ? l.map(x => h('div', null,
+          h('span', { class: 'test-out ' + (x.open === false ? 'bad' : 'ok') }, x.open == null ? '●' : x.open ? '▲' : '▽'), ` ${x.name}: `,
+          h('b', null, x.level == null ? 'no audio' : `${x.level} dBFS`),
+          h('span', { class: 'muted' }, x.gate == null ? ' · no gate' : ` · gate ${x.gate} dBFS, ${x.open ? 'open (sending)' : 'closed (quiet)'}`)))
+          : [h('span', { class: 'muted' }, 'No channels running yet (Save & apply).')]));
+      }).catch(() => {});
+    };
+    const t = setInterval(tick, 1000); setTimeout(tick, 50);
+    return box;
+  }
   function commsChannelsEditor() {
     const list = clone(get('comms.channels') || []);
     const devs = devOpts().audioDevices || [];
@@ -937,7 +956,8 @@
       choices.length > 1 ? { key: 'device', label: 'Audio device', type: 'select', width: '1.6fr', options: choices }
                   : { key: 'device', label: 'Audio device', width: '1.6fr', placeholder: 'System default' },
       { key: 'channel', label: 'Input channel', type: 'number', width: '0.6fr' },
-    ], (l, rr) => { set('comms.channels', l); if (rr) render(); },
+      { key: 'gate', label: 'Noise gate (dBFS)', type: 'number', width: '0.7fr', placeholder: 'Off' },
+    ], (l, rr) => { set('comms.channels', l.map(x => ({ ...x, gate: x.gate === '' || x.gate == null || !Number.isFinite(Number(x.gate)) ? null : Number(x.gate) }))); if (rr) render(); },
       { addLabel: '+ Add channel', newRow: { name: '', color: COMMS_COLORS[list.length % COMMS_COLORS.length][0], device: '', channel: list.length + 1 },
         extra: r => h('button', { type: 'button', class: 'icon', title: 'Check this channel has sound', onclick: async e => {
           const b = e.currentTarget; b.textContent = '…';
@@ -1162,6 +1182,13 @@
           box.append(h('div', { class: 'help' }, 'Width and height are relative: a column with 2 is twice as wide as one with 1, and a row with 2 twice as tall. Panels that have nothing to show (e.g. no plan notes) step aside for the others. On a screen too narrow for a row’s columns, that row scrolls left and right.'));
           return box;
         }, { wide: true })),
+      card('Off-hours signage', 'During the week this page can become an information screen: slides, videos, web pages (e.g. Google Slides), announcements, calendar events and emergency alerts, with the next service and rehearsal times along the bottom. That comes from the signage tool, a separate program (the signage-tool folder) on this computer or another one; its content and schedule are edited there.',
+        F('signageUrl', 'Signage tool address (all pages)', 'Where the TVs reach the signage tool, e.g. http://192.168.1.10:8090. Use an address the TVs can open, not localhost. Empty = no off-hours signage.', () => textInput('signageUrl', { placeholder: 'http://192.168.1.10:8090' })),
+        F(viewPath('signage'), 'Show signage off-hours', 'When nothing in the scheduled plan (call, rehearsal or service) is within the hours below, and Services Live isn’t running, this page shows the signage instead. It comes back by itself as a plan time gets close.', () => toggle(viewPath('signage'))),
+        F(viewPath('signageHours'), 'When nothing is scheduled within', null, () => textInput(viewPath('signageHours'), { type: 'number', min: 1, max: 168, unit: 'hours' }), { showIf: () => !!v.signage }),
+        F(viewPath('signagePlaylist'), 'Signage playlist', 'Which of the signage tool’s playlists this page shows (its short name, as in the playlist’s link: …/signage?p=lobby). Empty = every slide.', () => textInput(viewPath('signagePlaylist'), { placeholder: 'e.g. lobby' }), { showIf: () => !!v.signage }),
+        F(null, 'Content', null, () => { const u = String(get('signageUrl') || '').trim().replace(/\/+$/, ''); return u ? h('div', { class: 'inline' }, h('a', { class: 'btn small', href: u + '/signage/admin', target: '_blank', rel: 'noopener' }, 'Edit signage content ↗'),
+          h('a', { class: 'btn small', href: u + '/signage', target: '_blank', rel: 'noopener' }, 'Open the player ↗')) : h('span', { class: 'muted' }, 'Install the signage tool (see the README), then enter its address above.'); })),
       card('Comms', get('intercom.enabled') ? 'This page’s intercom: a Comms button that opens it as a station (best on a screen with a mouse or touch and a headset), or listening in the background with nothing on screen.' : 'Turn on the intercom under Intercom first.',
         F(viewPath('commsStation'), 'Intercom station', null, () => select(viewPath('commsStation'), [['', 'None'], ...((get('intercom.stations') || []).filter(x => x && x.name).map(x => [x.name, x.name]))])),
         F(viewPath('commsMode'), 'How', 'Listen in the background: the page joins by itself, listen only, with nothing on screen, e.g. the green room. Browsers play sound only after one click or tap on the page, so it shows “Click anywhere to turn on comms audio” until then (or set the TV’s browser to allow sound; see the README).',
@@ -1439,7 +1466,7 @@
   // ------------------------------------------------------------ render
   function sectionHasErrors(id) {
     const pre = { campuses: ['campuses', 'thisCampus'], chat: ['chat.'], alerts: ['keywordAlerts', 'keywordFlashSeconds', 'keywordChatSeconds', 'keywordItemSeconds', 'keywordTimerSeconds', 'cueGoSeconds', 'cueOnSeconds'], general: ['title', 'logo', 'port', 'showServiceCountdown', 'serviceLength', 'serviceLead'], propresenter: ['propresenter.'], pco: ['pco.'], mics: ['mics.'],
-                  shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], intercom: ['intercom', 'https.'], spl: ['spl.'], pages: ['views.'] }[id] || [];
+                  shure: ['shure.'], prodcom: ['prodcom.', 'comms.'], audio: ['audio.'], intercom: ['intercom', 'https.'], spl: ['spl.'], pages: ['views.', 'signageUrl'] }[id] || [];
     return errors.some(e => pre.some(p => e.path === p || e.path.startsWith(p)));
   }
   function renderNav() {

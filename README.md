@@ -689,6 +689,12 @@ behavior.
   exactly what someone listening to that channel hears (other campuses too, on shared channels), and each
   line says who was talking (e.g. "Rachel: we're ready").
   Each channel is transcribed separately and color-coded on the TVs, the same as ProdCom.
+- **Noise gate** (per channel, optional): if hiss, hum or pops make a quiet channel show "…" as if someone
+  were talking, set a gate level in dBFS. Below it, the speech engine gets silence instead, so it finishes
+  the line. **Levels now** under the channels shows each channel's level live: note it while nobody talks
+  and while someone does, and set the gate in between (e.g. noise at -70, speech at -35: try -55).
+  Short pops don't open it (it needs 30 ms above the level), it stays open 0.9 s after speech, and the
+  first word isn't cut off. Blank = off. A line still showing "…" after 4 quiet seconds is closed.
 - **Keywords**: highlight a word on the TVs, or hide it (shown as `****`). It can apply to every
   channel or just one. Keyword alerts (flashing border) work from this transcript too: choose
   "ProdCom" under Look in.
@@ -837,6 +843,28 @@ day, e.g. the sound tech from a 6:30 call time to the end of the last service, a
   for the person at the desk. The dose needs a calibrated input.
 
 In `config.json`: `{ "type": "dose", "weighting": "A", "since": "06:30", "hours": 7, "standard": "niosh" }`.
+
+## 4e. Off-hours signage (the signage tool)
+When nothing is scheduled for a while, a page can turn into an information display: slides, videos,
+announcements, web pages, calendar events and emergency alerts, with the next service and rehearsal times
+along the bottom. That comes from the **signage tool**, a separate program in the `signage-tool` folder
+that runs on this computer or another one. Its content, schedules and alerts are edited there, with its own
+password. See **[signage-tool/README.md](signage-tool/README.md)** to install it.
+
+- **Connect them:** Settings → Pages → *Off-hours signage* → **Signage tool address**, e.g.
+  `http://192.168.1.10:8090` (an address the TVs can open). Then turn on *Show signage off-hours* for each
+  page, and set how many hours before a service it gives the screen back (default 12). It also stays off
+  while Services Live is running, and when Planning Center can't be reached.
+- **A playlist per page:** the signage tool can have playlists for different screens (its *Screens and
+  playlists*). *Signage playlist* on a page picks one by its short name (as in its link, e.g. `lobby`); empty
+  shows every slide.
+- **To test a page:** add `?signage=1` to its address (`?signage=0` turns it off).
+- **Service times and timers for the tool:** the tool reads the next service and rehearsal times from
+  `http://<server-IP>:8080/api/dashboard/plan-times`, and ProPresenter's timers (for its countdowns) from
+  `/api/dashboard/pp-timers` (set the dashboard's address in the tool's content area). Both are read only.
+- **Old addresses:** `http://<server-IP>:8080/signage` and `/signage/admin` go on to the tool.
+- **Moving from the built-in signage:** your content in the `signage/` folder is kept; the signage tool copies it
+  on its first start (see its README).
 
 ## 5. Run it and point the TVs at it
 - Windows: double-click `start-windows.bat`. To start it at boot, add a shortcut to it in `shell:startup`.
