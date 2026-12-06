@@ -1374,6 +1374,10 @@ const VIEW_BASE = {
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
   orderScrollSpeed: 'normal',   // how fast the order of service scrolls: "slow", "normal", "fast", "faster"
+  teamScrollSpeed: 'normal', notesScrollSpeed: 'normal',   // the same for the team and plan notes boxes
+  textSize: {},                 // text size per box, in %: { order, notes, team, transcript, chat, mics, timers } (missing = 100)
+  emergencyAlerts: 'off',       // the signage tool's emergency alerts on this page: "off", "strip" (along the top), "full" (strip, and
+                                // the whole screen for the alerts the tool fills the screen with)
   orderScroll: 'bounce', teamScroll: 'bounce', notesScroll: 'bounce',   // the team and plan notes boxes too        // when Services Live isn't running: "bounce" (down and back), "loop" (continuous), "manual" (by hand)
   commsStation: '',             // intercom station this page uses ('' = no intercom on this page)
   commsMode: 'button',          // "button": a Comms button opens it; "background": listen only, always on, nothing on screen
@@ -1400,6 +1404,7 @@ const VIEW_DEFAULTS = {
   producer: { title: 'Producer', showTeam: false, showMics: true, spl: true, transcript: 'panel', alertDismissAll: true, planPickAll: true, cues: true },
 };
 const VIEW_ALIASES = { production: 'producer' };
+const TEXT_BOXES = ['order', 'notes', 'team', 'transcript', 'chat', 'mics', 'timers'];   // boxes with their own text size
 const VIEWS = {};
 {
   const user = cfg.views && typeof cfg.views === 'object' ? cfg.views : {};
@@ -1421,6 +1426,11 @@ const VIEWS = {};
     v.signage = v.signage === true;
     v.signageHours = Math.max(1, Math.min(168, Number(v.signageHours) || 12));
     v.signagePlaylist = String(v.signagePlaylist || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+    for (const k of ['orderScrollSpeed', 'teamScrollSpeed', 'notesScrollSpeed']) v[k] = ['slow', 'fast', 'faster'].includes(v[k]) ? v[k] : 'normal';
+    const ts = v.textSize && typeof v.textSize === 'object' ? v.textSize : {};
+    v.textSize = {};
+    for (const k of TEXT_BOXES) { const n = Number(ts[k]); if (Number.isFinite(n) && n !== 100) v.textSize[k] = Math.max(50, Math.min(250, Math.round(n))); }
+    v.emergencyAlerts = ['strip', 'full'].includes(v.emergencyAlerts) ? v.emergencyAlerts : 'off';
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls', 'cues'];
@@ -2312,6 +2322,33 @@ const admin = require('./admin')({
 // next service times (/api/dashboard/plan-times, for its bottom bar) and the ProPresenter timers (/api/dashboard/pp-timers,
 // for its countdowns) from here: read only, and nothing the TVs don't already show.
 const signageUrl = () => String(cfg.signageUrl || '').trim().replace(/\/+$/, '');
+// Emergency alerts on dashboard pages (Settings → Pages → Emergency alerts): the signage tool already reads the
+// weather service, CAP feeds and alerting webhooks; this reads its alert list (public, no feed addresses) every
+// 15 s, only while a page wants it, and passes it to the pages. The tool's own rules decide what fills the screen.
+let emergencyState = { ok: null, error: '' };
+async function pollEmergency() {
+  const want = signageUrl() && Object.values(VIEWS).some(v => v && v.emergencyAlerts && v.emergencyAlerts !== 'off');
+  if (!want) { if (latest.emergency && latest.emergency.alerts.length) publish('emergency', { alerts: [], srp: null, base: '' }); emergencyState = { ok: null, error: '' }; return; }
+  try {
+    const r = await fetchWithTimeout(signageUrl() + '/api/signage/alerts', { headers: { Accept: 'application/json' } }, 8000);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const alerts = (Array.isArray(j.alerts) ? j.alerts : []).slice(0, 20);
+    if (emergencyState.ok === false) console.log('Emergency alerts: the signage tool is answering again');
+    emergencyState = { ok: true, error: '' };
+    const before = new Set(((latest.emergency || {}).alerts || []).map(a => a.id));
+    for (const a of alerts) if (!before.has(a.id)) console.log(`Emergency alert on pages: ${a.event}${a.test ? ' (test)' : ''}`);
+    publish('emergency', { alerts, srp: j.srp || null, base: signageUrl() });
+  } catch (e) {
+    const msg = e.name === 'AbortError' ? 'no answer' : (e.cause && e.cause.code) || e.message;
+    if (emergencyState.error !== msg) console.warn(`Emergency alerts: can't read the signage tool (${signageUrl()}): ${msg}`);
+    // keep showing what was there until it expires on its own (pages drop expired alerts)
+    emergencyState = { ok: false, error: msg };
+  }
+}
+setInterval(() => pollEmergency().catch(() => {}), 15e3);
+setTimeout(() => pollEmergency().catch(() => {}), 5000);
+
 function handleSignage(req, res, url) {
   const p = url.pathname;
   if (p === '/api/dashboard/plan-times' && req.method === 'GET') {

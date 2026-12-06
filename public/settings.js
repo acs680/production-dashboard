@@ -1038,6 +1038,15 @@
 
   // ------------------------------------------------------------ pages editor
   const viewPath = k => `views.${page}.${k}`;
+  // Text size of one box on this page (views.<page>.textSize.<box>, in %; 100 = as designed)
+  const TEXT_SIZES = [[75, '75%'], [90, '90%'], [100, '100%'], [115, '115%'], [130, '130%'], [150, '150%'], [175, '175%'], [200, '200%']];
+  function textSizeField(v, box, label, showIf) {
+    const cur = Number((v.textSize || {})[box]) || 100;
+    return F(null, label || 'Text size', null, () => seg(TEXT_SIZES, TEXT_SIZES.some(x => x[0] === cur) ? cur : 100, val => {
+      const t = { ...(v.textSize || {}) }; if (val === 100) delete t[box]; else t[box] = val;
+      set(viewPath('textSize'), t); render(); }), showIf ? { showIf } : undefined);
+  }
+  const speedSeg = (v, k) => () => seg([['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast'], ['faster', 'Faster']], ['slow', 'fast', 'faster'].includes(v[k]) ? v[k] : 'normal', val => { set(viewPath(k), val); render(); });
   function renderPages() {
     const views = work.views || (work.views = {});
     const names = Object.keys(views);
@@ -1063,7 +1072,8 @@
         F(viewPath('showServiceCountdown'), 'Service countdown', get('showServiceCountdown') === false ? 'Turned off for every page under General.' : null, () => toggle(viewPath('showServiceCountdown'))),
         F(viewPath('showVideoCountdown'), 'Video Remaining clock', null, () => toggle(viewPath('showVideoCountdown'))),
         F(viewPath('showStageMessage'), 'Stage message', null, () => toggle(viewPath('showStageMessage'))),
-        F(viewPath('showPlanTimes'), 'Plan times (rehearsal, services)', null, () => toggle(viewPath('showPlanTimes')))),
+        F(viewPath('showPlanTimes'), 'Plan times (rehearsal, services)', null, () => toggle(viewPath('showPlanTimes'))),
+        textSizeField(v, 'timers', 'Timers text size')),
       card('Order of service', null,
         F(viewPath('showOrder'), 'Show the order of service', null, () => toggle(viewPath('showOrder'))),
         F(viewPath('orderDetails'), 'Item details', 'What each item shows. BPM, meter, arrangement, sequence, author and CCLI come from the song’s arrangement in Planning Center (songs only); the sequence is the item’s own if it was changed for this service.', () => {
@@ -1079,23 +1089,29 @@
         F(viewPath('orderScrollSpeed'), 'Scroll speed', 'Faster also shortens the pause at the top and bottom, so a long plan comes around sooner.',
           () => seg([['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast'], ['faster', 'Faster']], ['slow', 'fast', 'faster'].includes(v.orderScrollSpeed) ? v.orderScrollSpeed : 'normal', val => { set(viewPath('orderScrollSpeed'), val); render(); }),
           { showIf: () => v.showOrder !== false && v.orderScroll !== 'manual' }),
+        textSizeField(v, 'order', null, () => v.showOrder !== false),
         F(viewPath('itemNotes'), 'Item notes', null, () => toggle(viewPath('itemNotes')), { showIf: () => v.showOrder !== false }),
         F(viewPath('itemNoteCategories'), 'Item note categories', 'Which kinds of item notes, in this order.', () => tags(viewPath('itemNoteCategories'), { mode: 'allIfEmpty', allLabel: 'All categories', ordered: true, suggest: opts.itemNoteCategories }), { showIf: () => v.showOrder !== false && v.itemNotes !== false })),
       card('Team', null,
         F(viewPath('showTeam'), 'Show the team panel', null, () => toggle(viewPath('showTeam'))),
         F(viewPath('teamScroll'), 'Scrolling', 'When the team doesn’t fit: scroll down and back, scroll continuously (the top comes around again), or by hand (mouse, trackpad or touch).', () => seg([['bounce', 'Down and back'], ['loop', 'Continuously'], ['manual', 'By hand']], v.teamScroll === 'loop' || v.teamScroll === 'manual' ? v.teamScroll : 'bounce', val => { set(viewPath('teamScroll'), val); render(); }), { showIf: () => v.showTeam !== false }),
+        F(viewPath('teamScrollSpeed'), 'Scroll speed', null, speedSeg(v, 'teamScrollSpeed'), { showIf: () => v.showTeam !== false && v.teamScroll !== 'manual' }),
+        textSizeField(v, 'team', null, () => v.showTeam !== false),
         F(viewPath('teams'), 'Teams', 'Which teams, in this order.', () => tags(viewPath('teams'), { mode: 'allIfEmpty', allLabel: 'All teams', ordered: true, suggest: opts.teams }), { showIf: () => v.showTeam !== false }),
         F(viewPath('teamTitle'), 'Panel heading', 'Leave blank for "Scheduled" (or "<Team> Team" when one team is chosen).', () => textInput(viewPath('teamTitle'), { placeholder: 'Scheduled' }), { showIf: () => v.showTeam !== false })),
       card('Plan notes', 'Shown above the team panel, only when the plan has a matching note.',
         F(viewPath('planNoteCategories'), 'Plan note categories', 'With "All", the Mic Assignments note is left out (it has its own panel).', () => tags(viewPath('planNoteCategories'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.planNoteCategories })),
         F(viewPath('notesScroll'), 'Scrolling', 'When the notes don’t fit: scroll down and back, scroll continuously, or by hand.', () => seg([['bounce', 'Down and back'], ['loop', 'Continuously'], ['manual', 'By hand']], v.notesScroll === 'loop' || v.notesScroll === 'manual' ? v.notesScroll : 'bounce', val => { set(viewPath('notesScroll'), val); render(); }), { showIf: () => (v.planNoteCategories || []).length > 0 }),
+        F(viewPath('notesScrollSpeed'), 'Scroll speed', null, speedSeg(v, 'notesScrollSpeed'), { showIf: () => (v.planNoteCategories || []).length > 0 && v.notesScroll !== 'manual' }),
+        textSizeField(v, 'notes', null, () => (v.planNoteCategories || []).length > 0),
         F(viewPath('planNotesTitle'), 'Panel heading', null, () => textInput(viewPath('planNotesTitle'), { placeholder: 'Plan Notes' }), { showIf: () => (v.planNoteCategories || []).length > 0 })),
       card('Chat', get('chat.enabled') ? null : 'Chat is turned off under Chat.',
         F(viewPath('chat'), 'Chat', null, () => seg([[false, 'Off'], ['panel', 'Side panel'], ['strip', 'Strip along the bottom']],
           v.chat === 'panel' || v.chat === 'strip' ? v.chat : false, val => { set(viewPath('chat'), val); render(); })),
         F(viewPath('chatChannels'), 'Channels', null, () => tags(viewPath('chatChannels'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', suggest: (get('chat.channels') || []).map(c => c.name).filter(Boolean), suggestLabel: 'Your channels:' }), { showIf: () => !!v.chat }),
         F(viewPath('chatCompose'), 'Send from this page', 'Adds a message box under the chat. Turn on only for pages on a computer with a keyboard (e.g. the producer\u2019s screen).', () => toggle(viewPath('chatCompose')), { showIf: () => !!v.chat }),
-        F(viewPath('chatLines'), 'Lines in the strip', null, () => textInput(viewPath('chatLines'), { type: 'number', min: 1, max: 10, unit: 'lines', placeholder: '3' }), { showIf: () => v.chat === 'strip' })),
+        F(viewPath('chatLines'), 'Lines in the strip', null, () => textInput(viewPath('chatLines'), { type: 'number', min: 1, max: 10, unit: 'lines', placeholder: '3' }), { showIf: () => v.chat === 'strip' }),
+        textSizeField(v, 'chat', null, () => !!v.chat)),
       campusMode() ? card('Main campus strip', `Only on the other campuses’ TVs: ${(work.campuses.find(c => c.id === work.thisCampus) || {}).name || 'the main campus'}’s clocks, NOW / NEXT and comms transcript, shown after each campus’s delay (set under Campuses).`,
         F(viewPath('mainFeed'), 'Show the main campus strip', null, () => toggle(viewPath('mainFeed'))),
         F(viewPath('mainTimers'), 'Main campus timers', 'From the main campus’s ProPresenter.', () => tags(viewPath('mainTimers'), { mode: 'noneAllSome', noneLabel: 'None', allLabel: 'All', ordered: true, suggest: opts.timers, suggestLabel: 'From ProPresenter:' }), { showIf: () => !!v.mainFeed }),
@@ -1185,6 +1201,9 @@
           box.append(h('div', { class: 'help' }, 'Width and height are relative: a column with 2 is twice as wide as one with 1, and a row with 2 twice as tall. Panels that have nothing to show (e.g. no plan notes) step aside for the others. On a screen too narrow for a row’s columns, that row scrolls left and right.'));
           return box;
         }, { wide: true })),
+      card('Emergency alerts', 'Weather warnings, CAP feeds and alerting systems (e.g. Emergent E3) set up in the signage tool, shown on this page during services too. Strip: every alert in a colored strip along the top. Strip and full screen: the alerts the signage tool fills its screens with (warnings happening now, its “always” list, SRP actions) fill this page; the rest go in the strip. On a screen with a mouse, “Show the page” moves a full-screen alert to the strip on that screen. The signage tool’s Test buttons show here too.',
+        F(viewPath('emergencyAlerts'), 'Emergency alerts on this page', String(get('signageUrl') || '').trim() ? null : 'Needs the signage tool: set its address under Off-hours signage below.',
+          () => seg([['off', 'Off'], ['strip', 'Strip along the top'], ['full', 'Strip and full screen']], ['strip', 'full'].includes(v.emergencyAlerts) ? v.emergencyAlerts : 'off', val => { set(viewPath('emergencyAlerts'), val); render(); }))),
       card('Off-hours signage', 'During the week this page can become an information screen: slides, videos, web pages (e.g. Google Slides), announcements, calendar events and emergency alerts, with the next service and rehearsal times along the bottom. That comes from the signage tool, a separate program (the signage-tool folder) on this computer or another one; its content and schedule are edited there.',
         F('signageUrl', 'Signage tool address (all pages)', 'Where the TVs reach the signage tool, e.g. http://192.168.1.10:8090. Use an address the TVs can open, not localhost. Empty = no off-hours signage.', () => textInput('signageUrl', { placeholder: 'http://192.168.1.10:8090' })),
         F(viewPath('signage'), 'Show signage off-hours', 'When nothing in the scheduled plan (call, rehearsal or service) is within the hours below, and Services Live isn’t running, this page shows the signage instead. It comes back by itself as a plan time gets close.', () => toggle(viewPath('signage'))),
@@ -1211,7 +1230,8 @@
         F(viewPath('planPickAll'), 'Plan override on every screen', 'Off: picking a different plan (click the plan name in the header) changes only that screen. On: it can also show a plan on every screen that hasn’t picked its own, until a set time. Either way, Services Live, the Controls and the service analytics stay on the scheduled plan. The Producer page has this on.', () => toggle(viewPath('planPickAll'))),
         F(viewPath('alertDismissAll'), 'Dismiss clears it on every page', 'Off: the Dismiss button under an alert clears it only on screens showing this page; other pages keep it until it ends on its own. On: it clears the alert on every page, and on ProPresenter’s stage display if the alert put something there (the Producer page has this on).', () => toggle(viewPath('alertDismissAll')))),
       card('Mics', null,
-        F(viewPath('showMics'), 'Mic assignments panel', everyCampus('mics.source').every(x => x === 'none') ? 'Mic assignments are turned off under Mic assignments.' : 'With Shure battery and signal, if set up.', () => toggle(viewPath('showMics')))),
+        F(viewPath('showMics'), 'Mic assignments panel', everyCampus('mics.source').every(x => x === 'none') ? 'Mic assignments are turned off under Mic assignments.' : 'With Shure battery and signal, if set up.', () => toggle(viewPath('showMics'))),
+        textSizeField(v, 'mics', null, () => v.showMics !== false)),
       card('SPL meter', everyCampus('spl.enabled').some(Boolean) ? null : 'The SPL meter is turned off under SPL meter.',
         F(viewPath('spl'), 'Show the SPL meter', null, () => toggle(viewPath('spl'))),
         F(viewPath('splBoxes'), 'Boxes', null, () => {
@@ -1229,7 +1249,8 @@
         F(viewPath('transcript'), 'Transcript', null, () => seg([['off', 'Off'], ['strip', 'Strip along the bottom'], ['panel', 'Big panel']], tmode, val => {
           set(viewPath('transcript'), val === 'off' ? false : val); render(); })),
         F(viewPath('transcriptChannels'), 'Channels', null, () => tags(viewPath('transcriptChannels'), { mode: 'allIfEmpty', allLabel: 'All channels', suggest: opts.prodcomChannels, suggestLabel: 'Channels:' }), { showIf: () => tmode !== 'off' }),
-        F(viewPath('transcriptLines'), 'Lines', 'Leave blank to use the setting under Comms transcript.', () => textInput(viewPath('transcriptLines'), { type: 'number', min: 1, max: 500, unit: 'lines' }), { showIf: () => tmode !== 'off' })),
+        F(viewPath('transcriptLines'), 'Lines', 'Leave blank to use the setting under Comms transcript.', () => textInput(viewPath('transcriptLines'), { type: 'number', min: 1, max: 500, unit: 'lines' }), { showIf: () => tmode !== 'off' }),
+        textSizeField(v, 'transcript', null, () => tmode !== 'off')),
     );
     return out;
   }

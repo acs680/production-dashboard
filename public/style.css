@@ -59,12 +59,12 @@ body {
   padding: 0.9rem 1.3rem 1rem; position: relative;
 }
 .timer .label {
-  font-size: 1.3rem; color: var(--muted); font-weight: 600; text-transform: uppercase;
+  font-size: calc(1.3rem * var(--k-timers, 1)); color: var(--muted); font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   display: flex; align-items: center; gap: 0.6rem;
 }
 .timer .value {
-  font-size: 6.6rem; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums;
+  font-size: calc(6.6rem * var(--k-timers, 1)); font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em; white-space: nowrap;
 }
 .timer .dot { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--dim); flex: 0 0 auto; }
@@ -78,7 +78,7 @@ body {
 .timer.stale .label::after { content: "signal lost"; color: var(--warn); font-size: 0.85em; margin-left: auto; }
 .timer.native .label::before { content: ""; }
 .timers .empty {
-  flex: 1; text-align: center; color: var(--muted); font-size: 1.5rem; padding: 2.2rem;
+  flex: 1; text-align: center; color: var(--muted); font-size: calc(1.5rem * var(--k-timers, 1)); padding: 2.2rem;
   background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius);
 }
 
@@ -106,7 +106,7 @@ body {
 .items li {
   display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; gap: 1rem;
   padding: 0.55rem 1.2rem 0.55rem 1rem; border-left: 0.35rem solid transparent;
-  font-size: 1.6rem;
+  font-size: calc(1.6rem * var(--k-order, 1));
 }
 .items li .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .items li .d { display: block; font-size: 0.75em; color: var(--muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -121,7 +121,7 @@ body {
 .items li .note .txt { color: #c9ced6; white-space: pre-line; min-width: 0; }
 .items li.done .note .txt, .items li.done .note .cat { opacity: 0.55; }
 .items li.header {
-  font-size: 1.1rem; color: var(--next); text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;
+  font-size: calc(1.1rem * var(--k-order, 1)); color: var(--next); text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;
   padding-top: 1rem; padding-bottom: 0.25rem;
 }
 .items li.prepost .t { color: var(--muted); font-weight: 500; }
@@ -137,8 +137,8 @@ body {
 /* Teams */
 #teams { padding: 0.4rem 1.2rem 2rem; columns: 1; }
 .team-block { break-inside: avoid; margin-bottom: 1rem; }
-.team-block h3 { font-size: 1.1rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--next); padding: 0.6rem 0 0.3rem; }
-.row { display: flex; justify-content: space-between; gap: 1rem; font-size: 1.45rem; padding: 0.28rem 0; border-bottom: 1px solid var(--panel-2); }
+.team-block h3 { font-size: calc(1.1rem * var(--k-team, 1)); text-transform: uppercase; letter-spacing: 0.1em; color: var(--next); padding: 0.6rem 0 0.3rem; }
+.row { display: flex; justify-content: space-between; gap: 1rem; font-size: calc(1.45rem * var(--k-team, 1)); padding: 0.28rem 0; border-bottom: 1px solid var(--panel-2); }
 .row .pos { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .who { font-weight: 600; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .who.unconfirmed { color: var(--muted); font-style: italic; font-weight: 500; }
@@ -148,19 +148,19 @@ body {
 #mics { padding: 0.6rem 1rem 2rem; display: flex; flex-direction: column; gap: 0.6rem; }
 .mic { display: flex; align-items: center; gap: 0.9rem; background: var(--panel-2); border-radius: 0.6rem; padding: 0.65rem 0.9rem; }
 .mic .ch {
-  flex: 0 0 auto; min-width: 5.4rem; text-align: center; font-weight: 800; font-size: 1.2rem;
+  flex: 0 0 auto; min-width: 5.4rem; text-align: center; font-weight: 800; font-size: calc(1.2rem * var(--k-mics, 1));
   background: var(--next); color: #00142b; border-radius: 0.4rem; padding: 0.3rem 0.5rem; white-space: nowrap;
 }
 .mic-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.3rem; }
-.mic .nm { display: block; font-size: 1.55rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mic .nm { display: block; font-size: calc(1.55rem * var(--k-mics, 1)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mic.unassigned .ch { background: var(--line); color: var(--text); }
-.mic.unassigned .nm { color: var(--muted); font-weight: 500; font-size: 1.3rem; }
+.mic.unassigned .nm { color: var(--muted); font-weight: 500; font-size: calc(1.3rem * var(--k-mics, 1)); }
 .mic.unassigned .nm:empty { display: none; }
 .mic.noname .nm { color: var(--muted); font-weight: 500; font-style: italic; }
 .mic.off .ch { opacity: 0.6; }
 .mic.lowbatt { box-shadow: inset 0 0 0 2px var(--danger); }
-.mic-sub { font-size: 1rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-top: 0.8rem; }
-.mic-warn { color: var(--warn); font-size: 1.1rem; margin-top: 0.4rem; }
+.mic-sub { font-size: calc(1rem * var(--k-mics, 1)); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-top: 0.8rem; }
+.mic-warn { color: var(--warn); font-size: calc(1.1rem * var(--k-mics, 1)); margin-top: 0.4rem; }
 
 /* Shure meters: RF signal bars, battery, runtime */
 .meters { display: flex; align-items: center; gap: 0.7rem; }
@@ -181,8 +181,8 @@ body {
 .batt.mid i.on { background: var(--warn); }
 .batt.low i.on { background: var(--danger); }
 .batt.low { border-color: var(--danger); animation: pulse 1s ease-in-out infinite; }
-.run { font-size: 1.15rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.txoff { font-size: 0.95rem; font-weight: 700; letter-spacing: 0.08em; color: var(--dim); border: 1px solid var(--line); border-radius: 0.3rem; padding: 0.1rem 0.45rem; }
+.run { font-size: calc(1.15rem * var(--k-mics, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.txoff { font-size: calc(0.95rem * var(--k-mics, 1)); font-weight: 700; letter-spacing: 0.08em; color: var(--dim); border: 1px solid var(--line); border-radius: 0.3rem; padding: 0.1rem 0.45rem; }
 
 /* Footer */
 .status { display: flex; gap: 0.6rem; align-items: center; font-size: 1rem; color: var(--muted); }
@@ -208,7 +208,7 @@ body {
 .tx-state.ok { background: var(--live); color: #04150b; }
 .tx-state.bad { background: var(--danger); color: #fff; }
 .tx-list { padding: 0.5rem 1.2rem 0.7rem; display: flex; flex-direction: column; gap: 0.35rem; }
-.tx-line { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0.8rem; font-size: 1.5rem; line-height: 1.35; }
+.tx-line { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0.8rem; font-size: calc(1.5rem * var(--k-transcript, 1)); line-height: 1.35; }
 .tx-time { color: var(--dim); font-size: 0.75em; font-variant-numeric: tabular-nums; min-width: 5.2em; }
 .tx-ch {
   font-size: 0.72em; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap;
@@ -295,17 +295,17 @@ body {
 .panel.camnotes h2 { color: var(--warn); }
 #camNotes { padding: 0.7rem 1.2rem 1rem; display: flex; flex-direction: column; gap: 0.8rem; }
 .cam-note { border-left: 0.3rem solid var(--warn); padding: 0.1rem 0 0.1rem 0.9rem; }
-.cam-cat { font-size: 0.95rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--warn); margin-bottom: 0.2rem; }
-.cam-text { font-size: 1.45rem; line-height: 1.4; white-space: pre-line; }
+.cam-cat { font-size: calc(0.95rem * var(--k-notes, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--warn); margin-bottom: 0.2rem; }
+.cam-text { font-size: calc(1.45rem * var(--k-notes, 1)); line-height: 1.4; white-space: pre-line; }
 
 /* Page layouts are set by app.js from each page's settings. These adjust the panels for each role. */
 body.tx-strip .panel.tx { height: calc(var(--tx-lines, 4) * 2.15rem + 4.4rem); }
-body.tx-strip .tx-line { font-size: 1.35rem; }
+body.tx-strip .tx-line { font-size: calc(1.35rem * var(--k-transcript, 1)); }
 body.tx-strip .tx-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.tx-panel .tx-line { font-size: 1.7rem; }
+body.tx-panel .tx-line { font-size: calc(1.7rem * var(--k-transcript, 1)); }
 body.with-spl .timer { padding: 0.6rem 1.1rem 0.7rem; }
-body.with-spl .timer .value { font-size: 4.4rem; }
-body.with-spl .timer .label { font-size: 1.1rem; }
+body.with-spl .timer .value { font-size: calc(4.4rem * var(--k-timers, 1)); }
+body.with-spl .timer .label { font-size: calc(1.1rem * var(--k-timers, 1)); }
 .panel.camnotes { max-height: 42vh; }
 .panel.camnotes.alone { max-height: none; }
 
@@ -354,7 +354,7 @@ body.idle-cursor, body.idle-cursor * { cursor: none !important; }
 
 /* Crew chat on the TV pages */
 .chat-list { padding: 0.5rem 1.1rem 0.7rem; display: flex; flex-direction: column; gap: 0.45rem; }
-.chat-line { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0.7rem; font-size: 1.45rem; line-height: 1.3;
+.chat-line { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0.7rem; font-size: calc(1.45rem * var(--k-chat, 1)); line-height: 1.3;
   border-radius: 0.5rem; padding: 0.15rem 0.35rem; transition: background 1s; }
 .chat-line.fresh { background: rgba(78, 161, 255, 0.14); }
 .chat-line.urgent { background: rgba(255, 77, 79, 0.18); box-shadow: inset 0.3rem 0 0 var(--danger); }
@@ -368,13 +368,13 @@ body.idle-cursor, body.idle-cursor * { cursor: none !important; }
 .chat-urgent { color: var(--danger); font-size: 0.75em; letter-spacing: 0.08em; }
 #chatWrap { overflow: hidden; }
 /* Side panel: time + channel on one line, the message underneath */
-body.chat-panel .chat-line { display: block; font-size: 1.3rem; padding: 0.35rem 0.5rem; }
+body.chat-panel .chat-line { display: block; font-size: calc(1.3rem * var(--k-chat, 1)); padding: 0.35rem 0.5rem; }
 body.chat-panel .chat-time { margin-right: 0.5rem; }
 body.chat-panel .chat-body { display: block; margin-top: 0.15rem; }
 body.chat-strip .panel.chat { height: calc(var(--chat-lines, 3) * 2.15rem + 4.4rem); }
 body.chat-strip.with-chat-compose .panel.chat { height: calc(var(--chat-lines, 3) * 2.15rem + 8rem); }
 body.chat-strip.with-chat-setup .panel.chat { height: auto; max-height: 40vh; }
-body.chat-strip .chat-line { font-size: 1.3rem; }
+body.chat-strip .chat-line { font-size: calc(1.3rem * var(--k-chat, 1)); }
 body.chat-strip .chat-body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Sending chat from a page */
@@ -577,8 +577,8 @@ html.mobile .spl-row { flex-wrap: wrap; }
 html.mobile .main-row { flex-wrap: wrap; }
 html.mobile .ctl-drawer { width: 100vw; max-width: 100vw; }
 html.mobile .timer { padding: 0.6rem 0.8rem 0.7rem; }
-html.mobile .timer .label { font-size: 0.85rem; }
-html.mobile .timer .value, html.mobile body.with-spl .timer .value { font-size: 2.6rem; }
+html.mobile .timer .label { font-size: calc(0.85rem * var(--k-timers, 1)); }
+html.mobile .timer .value, html.mobile body.with-spl .timer .value { font-size: calc(2.6rem * var(--k-timers, 1)); }
 html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; }
 
 /* Services Live: End of Service, after the last item */
@@ -639,3 +639,45 @@ html.mobile .alert-banner { max-width: calc(100vw - 1.6rem); font-size: 1.2rem; 
 /* Off-hours signage: the player over the whole page (alerts still show above it) */
 #signageFrame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 45; background: #0b0d10; }
 body.signage-on .page-btns, body.signage-on .ic-bg-note { display: none !important; }
+
+/* Emergency alerts from the signage tool (Settings → Pages → Emergency alerts) */
+.sev-Extreme { --sev: #d1242f; --sev-ink: #fff; } .sev-Severe { --sev: #e8650a; --sev-ink: #fff; }
+.sev-Moderate { --sev: #f2c200; --sev-ink: #1a1400; } .sev-Minor, .sev-Unknown { --sev: #2f81f7; --sev-ink: #fff; }
+.em-strip { flex: none; margin: -1.2rem -1.4rem 0; height: 4.2rem; display: flex; align-items: center; gap: 1.2rem; padding: 0 1.6rem;
+  background: var(--sev); color: var(--sev-ink); font-size: 1.8rem; white-space: nowrap; overflow: hidden; }
+.em-strip .em-ico { flex: none; font-weight: 900; }
+.em-strip .em-cnt { flex: none; font-size: 0.75em; font-weight: 700; opacity: 0.85; }
+.em-strip .em-run { flex: 1; min-width: 0; overflow: hidden; }
+.em-strip .em-run > span { display: inline-block; }
+.em-strip .em-gap { display: inline-block; width: 4rem; }
+.em-strip .em-move { animation: emCrawl 20s linear infinite; }
+@keyframes emCrawl { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.em-full { position: fixed; inset: 0; z-index: 70; background: #0b0d10; color: #fff; display: flex; }
+.em-full > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.em-head { background: var(--sev); color: var(--sev-ink); padding: 2rem 4rem; display: flex; align-items: center; gap: 2rem; animation: emPulse 2s ease-in-out infinite; }
+@keyframes emPulse { 50% { filter: brightness(1.25); } }
+.em-head h1 { flex: 1; min-width: 0; font-size: 5.6rem; line-height: 1; font-weight: 900; text-transform: uppercase; }
+.em-tag { flex: none; font-size: 1.8rem; font-weight: 800; border: 0.22rem solid currentColor; border-radius: 0.5rem; padding: 0.25rem 0.8rem; }
+.em-cnt { flex: none; font-size: 1.8rem; font-weight: 700; }
+.em-body { flex: 1; min-height: 0; overflow: hidden; padding: 2.2rem 4rem 1rem; display: flex; flex-direction: column; gap: 1.3rem; border-left: 1rem solid var(--sev); }
+.em-ins { font-size: 2.8rem; line-height: 1.3; font-weight: 700; white-space: pre-line; }
+.em-body h2 { font-size: 2.4rem; line-height: 1.2; font-weight: 700; color: #e6eaf0; }
+.em-meta { font-size: 2.1rem; color: #c9d1db; display: flex; flex-wrap: wrap; gap: 0.5rem 2.5rem; }
+.em-meta b { color: #fff; }
+.em-desc { font-size: 2rem; line-height: 1.35; color: #c9d1db; white-space: pre-line; flex: 1; min-height: 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+.em-box.long .em-ins { font-size: 2.3rem; } .em-box.long .em-desc { font-size: 1.7rem; }
+.em-foot { padding: 1rem 4rem 1.4rem; font-size: 1.6rem; color: #95a0ae; border-left: 1rem solid var(--sev); }
+.em-srp { background: var(--srp); padding: 3rem 4.5rem 2.4rem; gap: 1.6rem; animation: emSrp 2.4s ease-in-out infinite; }
+@keyframes emSrp { 50% { box-shadow: inset 0 0 0 1.2rem rgba(255, 255, 255, 0.22); } }
+.em-srp .em-top { display: flex; gap: 1.6rem; align-items: center; font-size: 1.8rem; font-weight: 800; min-height: 2.4rem; }
+.em-srp-main { flex: 1; display: flex; align-items: center; gap: 4rem; min-height: 0; }
+.em-srp-main img { height: 34vh; width: 34vh; object-fit: contain; flex: none; }
+.em-srp-main h1 { font-size: 12rem; line-height: 0.95; font-weight: 900; text-transform: uppercase; }
+.em-dir { font-size: 4.2rem; font-weight: 700; margin-top: 1.6rem; line-height: 1.15; }
+.em-local { font-size: 3rem; font-weight: 700; margin-top: 1.2rem; }
+.em-srp .em-foot { border: 0; padding: 0; opacity: 0.9; color: #fff; }
+.em-min { position: absolute; right: 1.4rem; bottom: 1.2rem; font: inherit; font-size: 1.1rem; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 0.5rem; padding: 0.5rem 1rem; cursor: pointer; }
+html.mobile .em-strip { height: auto; min-height: 3rem; font-size: 1.1rem; margin: -0.8rem -0.8rem 0; }
+html.mobile .em-head h1 { font-size: 2.6rem; } html.mobile .em-ins { font-size: 1.5rem; } html.mobile .em-srp-main { flex-direction: column; } html.mobile .em-srp-main h1 { font-size: 5rem; }
