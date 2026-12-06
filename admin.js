@@ -138,8 +138,8 @@ module.exports = function createAdmin(ctx) {
           errs.push({ path: `campuses.${i}.follow`, message: `${cp.name || cp.id}: the delay must be from 0 to 15 minutes` });
         // check this campus's equipment settings the same way as a single campus
         const merged = { ...c };
-        for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
-        for (const e of validate(merged, true)) if (/^(propresenter|mics|shure|prodcom|comms|audio|spl)\./.test(e.path)) errs.push({ ...e, path: `campuses.${i}.${e.path}`, message: `${cp.name || cp.id}: ${e.message}` });
+        for (const sec of ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl', 'bandDirector']) merged[sec] = { ...(c[sec] || {}), ...((cp && cp[sec]) || {}) };
+        for (const e of validate(merged, true)) if (/^(propresenter|mics|shure|prodcom|comms|audio|spl|bandDirector)\./.test(e.path)) errs.push({ ...e, path: `campuses.${i}.${e.path}`, message: `${cp.name || cp.id}: ${e.message}` });
       });
     }
     const num = (p, lo, hi, int = true) => {
@@ -193,6 +193,31 @@ module.exports = function createAdmin(ctx) {
     const sp = get(c, ['controls', 'stagePresets']);
     if (sp != null && (!Array.isArray(sp) || sp.some(t => typeof t !== 'string' || t.length > 300))) errs.push({ path: 'controls.stagePresets', message: 'each preset must be text of up to 300 characters' });
     const cpin = get(c, ['controls', 'pin']);
+    const bd = c.bandDirector;
+    if (bd && typeof bd === 'object') {
+      if (bd.tf && !hostOk(bd.tf.host)) errs.push({ path: 'bandDirector.tf.host', message: 'is not a valid address' });
+      num(['bandDirector', 'tf', 'port'], 1, 65535);
+      const srcs = Array.isArray(bd.sources) ? bd.sources : [], names = new Set(), chans = new Map();
+      if (bd.sources != null && !Array.isArray(bd.sources)) errs.push({ path: 'bandDirector.sources', message: 'must be a list' });
+      srcs.forEach((x, i) => {
+        if (!x) return;
+        const n = String(x.name || '').trim().toLowerCase(), who = x.name || 'source ' + (i + 1);
+        if (n && names.has(n)) errs.push({ path: `bandDirector.sources.${i}`, message: `two sources are called "${x.name}"` });
+        names.add(n);
+        const k = x.channel;
+        if (k != null && k !== '' && (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > 40)) errs.push({ path: `bandDirector.sources.${i}`, message: `${who}: the TF input must be 1 to 40 (or blank until you know it)` });
+        else if (k) { if (chans.has(k)) errs.push({ path: `bandDirector.sources.${i}`, message: `${who} and ${chans.get(k)} both use TF input ${k}` }); chans.set(k, who); }
+        if (x.trim != null && x.trim !== '' && (typeof x.trim !== 'number' || x.trim < 1 || x.trim > 40)) errs.push({ path: `bandDirector.sources.${i}`, message: `${who}: the trim range is 1 to 40 dB` });
+        if (x.home != null && x.home !== '' && (typeof x.home !== 'number' || x.home < -60 || x.home > 10)) errs.push({ path: `bandDirector.sources.${i}`, message: `${who}: the home level is -60 to +10 dB` });
+      });
+      if (srcs.filter(x => x && x.role === 'resi').length > 1) errs.push({ path: 'bandDirector.sources', message: 'only one source can be the RESI feed' });
+      (Array.isArray(bd.presets) ? bd.presets : []).forEach((p, i) => {
+        if (!p) return;
+        for (const [k, v] of Object.entries(p.levels || {})) if (v && v.level != null && (typeof v.level !== 'number' || v.level < -60 || v.level > 10))
+          errs.push({ path: `bandDirector.presets.${i}`, message: `${p.name || 'preset ' + (i + 1)}: levels are -60 to +10 dB (or Off)` });
+      });
+      if (bd.enabled && !String((bd.tf && bd.tf.host) || '').trim()) errs.push({ path: 'bandDirector.tf.host', message: 'enter the TF’s IP address (or turn the page off)' });
+    }
     if (cpin && String(cpin).length < 4) errs.push({ path: 'controls.pin', message: 'use at least 4 characters' });
     if (!isCampus) for (const [name, v] of Object.entries(c.views || {}))
       if (v && v.controls && !cpin && !(readUserCfg().controls || {}).pin) errs.push({ path: `views.${name}.controls`, message: 'needs a Controls PIN first (Settings → ProPresenter → Controls)' });
@@ -266,7 +291,7 @@ module.exports = function createAdmin(ctx) {
     }
     for (const [name, v] of Object.entries(c.views || {})) {
       if (!/^[a-z0-9-]+$/.test(name)) errs.push({ path: `views.${name}`, message: 'page names can only use lowercase letters, numbers and dashes' });
-      if (['settings', 'api', 'events', 'chat', 'comms', 'intercom', 'analytics'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
+      if (['settings', 'api', 'events', 'chat', 'comms', 'intercom', 'analytics', 'band'].includes(name)) errs.push({ path: `views.${name}`, message: `"${name}" can't be used as a page name` });
       if (v && v.splBoxes) checkBoxes(v.splBoxes, `views.${name}.splBoxes`);
     }
     return errs;
@@ -352,7 +377,7 @@ module.exports = function createAdmin(ctx) {
     const secret = (field, p) => c[field] || (savedCampus && get(savedCampus, p)) || get(saved, p) || '';
     // Another campus's equipment is tested on that campus's Mac, over the campus link
     const hub = ctx.link && ctx.link.hub, here = ctx.campusInfo().thisCampus;
-    if (hub && campusId && here && campusId !== here && ['propresenter', 'prodcom', 'audio', 'ffmpeg', 'comms', 'comms-build'].includes(what)) {
+    if (hub && campusId && here && campusId !== here && ['propresenter', 'prodcom', 'audio', 'ffmpeg', 'comms', 'comms-build', 'tf'].includes(what)) {
       const cc = { ...c };
       if (what === 'prodcom') cc.apiKey = secret('apiKey', ['prodcom', 'apiKey']);
       return hub.remoteTest(campusId, (savedCampus && savedCampus.name) || campusId, what, cc, what === 'comms-build' ? 620e3 : 20e3);
@@ -380,6 +405,7 @@ module.exports = function createAdmin(ctx) {
         const j = await r.json();
         return { ok: true, message: `Connected. Channels: ${(j.data || []).map(x => x.name).join(', ') || 'none'}` };
       }
+      if (what === 'tf') return ctx.tfTest(c.host, c.port, (Array.isArray(c.inputs) ? c.inputs : []).map(Number));
       if (what === 'sennheiser') {
         if (!c.host) return { ok: false, message: 'Enter the receiver’s IP address' };
         const pw = secret('password', ['sennheiser', 'password']);
@@ -479,6 +505,7 @@ module.exports = function createAdmin(ctx) {
       if (route === 'options') return json(res, 200, { ...await options(), outputDevices: await ctx.outputDevices().catch(() => []),
                                                        campusLists: ctx.link && ctx.link.hub ? ctx.link.hub.lists() : {} }), true;
       if (route === 'test' && req.method === 'POST') { const b = await body(req); return json(res, 200, await test(b.what, b.config || {}, b.campus || null)), true; }
+      if (route === 'band-current') return json(res, 200, { sources: ctx.bandCurrent ? ctx.bandCurrent() : [] }), true;
       if (route === 'comms-levels') return json(res, 200, { levels: ctx.comms && ctx.comms.levels ? ctx.comms.levels() : [] }), true;
       if (route === 'link-status') {
         const L = ctx.link || {};

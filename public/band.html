@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1014">
+<title>Band director</title>
+<style>
+  :root { --bg: #0d1014; --panel: #151a21; --panel-2: #1c222b; --line: #2a313c; --text: #eef0f3; --muted: #95a0ae; --accent: #4ea1ff;
+          --ok: #34d17a; --warn: #ffb020; --bad: #ff4d4f; --resi: #c77dff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  main { max-width: 720px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 14px 40px; }
+  header { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0.2rem 0 0.4rem; }
+  h1 { font-size: 1.35rem; margin: 0; flex: 1; }
+  .pill { font-size: 0.8rem; padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+  .pill.ok { color: var(--ok); } .pill.bad { color: var(--bad); }
+  .own { font-size: 0.85rem; color: var(--muted); margin: 0 0 0.8rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 0.8rem; margin-bottom: 0.8rem; }
+  .lbl { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 0.45rem; }
+  button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.9rem; cursor: pointer; touch-action: manipulation; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.primary { background: var(--accent); color: #00142b; border-color: var(--accent); font-weight: 700; }
+  .presets { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .presets button { flex: 1 1 8rem; font-weight: 600; padding: 0.8rem 0.6rem; }
+  .presets button.on { background: var(--accent); color: #00142b; border-color: var(--accent); }
+  .strip { display: grid; grid-template-columns: 1fr auto; gap: 0.4rem 0.8rem; align-items: center; }
+  .strip + .strip { border-top: 1px solid var(--line); margin-top: 0.7rem; padding-top: 0.7rem; }
+  .nm { font-weight: 700; font-size: 1.1rem; }
+  .nm small { font-weight: 400; color: var(--muted); font-size: 0.8rem; margin-left: 0.35rem; }
+  .tag { font-size: 0.7rem; font-weight: 700; color: var(--resi); border: 1px solid var(--resi); border-radius: 6px; padding: 0 0.3rem; margin-left: 0.4rem; vertical-align: 2px; }
+  .val { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.15rem; text-align: right; min-width: 5.5rem; }
+  .meter { grid-column: 1 / -1; height: 10px; border-radius: 5px; background: var(--panel-2); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ok) 0 70%, var(--warn) 70% 88%, var(--bad) 88%); background-size: var(--full, 100%) 100%; transition: width 90ms linear; }
+  .fader { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto auto; gap: 0.5rem; align-items: center; }
+  .fader button { padding: 0.55rem 0.8rem; min-width: 2.8rem; }
+  .fader .mute { min-width: 5.2rem; font-weight: 700; }
+  .fader .mute.muted { background: var(--bad); border-color: var(--bad); color: #fff; }
+  input[type=range] { width: 100%; height: 2.6rem; accent-color: var(--accent); touch-action: pan-y; }
+  .rng { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin-top: -0.4rem; }
+  .warn { color: var(--warn); font-size: 0.85rem; grid-column: 1 / -1; }
+  .match p { margin: 0.5rem 0 0; }
+  .err { color: #ffb3b3; min-height: 1.2em; font-size: 0.9rem; }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+  form { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  form input { flex: 1 1 10rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.7rem; }
+  .foot { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
+  .foot button { font-size: 0.85rem; padding: 0.35rem 0.7rem; }
+  @media (max-width: 420px) { html, body { font-size: 16px; } .fader { grid-template-columns: auto 1fr auto; } .fader .mute { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Band director</h1><span id="conn" class="pill">…</span></header>
+  <p class="own">This page sets the band director inputs on the Yamaha TF (its input faders and mutes: the trims). The SQ’s band director channel stays the master.</p>
+  <div id="off" class="card muted hidden"></div>
+  <form id="pinForm" class="card hidden" autocomplete="off">
+    <div style="flex-basis:100%">Enter the Controls PIN to change levels from this device.</div>
+    <input id="pin" type="password" inputmode="numeric" placeholder="Controls PIN" aria-label="Controls PIN">
+    <button type="submit" class="primary">Unlock</button>
+    <div id="pinErr" class="err" style="flex-basis:100%"></div>
+  </form>
+  <section id="presetCard" class="card hidden"><div class="lbl">Presets</div><div id="presets" class="presets"></div></section>
+  <section id="stripCard" class="card hidden"><div id="strips"></div></section>
+  <section id="matchCard" class="card match hidden">
+    <div class="lbl">Match RESI to the room</div>
+    <button type="button" id="matchBtn">Match now</button>
+    <button type="button" id="applyBtn" class="primary hidden"></button>
+    <p id="matchMsg" class="muted">Listens for a few seconds while the RESI director and a local director talk, then suggests one change to RESI. Nothing changes until you tap Apply.</p>
+  </section>
+  <div id="err" class="err"></div>
+  <div class="foot"><span id="where"></span><button type="button" id="lock" class="hidden">Lock this device</button></div>
+</main>
+<script src="band-page.js"></script>
+</body>
+</html>

@@ -1379,6 +1379,12 @@
   }
   setInterval(applySignage, 30e3);
   document.addEventListener('dash:config', function () { setTimeout(applySignage, 0); });
+  // Band director: a button that opens /band in a window of its own
+  document.addEventListener('dash:config', function () {
+    var b = document.getElementById('bandOpen'); if (!b) return;
+    b.classList.toggle('hidden', !(cfg.bandEnabled && V().bandButton));
+    b.onclick = function () { var w = window.open('/band', 'dashboard-band', 'width=520,height=900'); if (w) w.focus(); };
+  });
   function onPCO(d) {
     schedPco = d;
     setTimeout(applySignage, 0);

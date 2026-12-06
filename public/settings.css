@@ -181,6 +181,13 @@ input.bad { border-color: var(--bad); }
 .rcard-f { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 .rcard-f.span2 { grid-column: span 2; }
 .rcard-f input, .rcard-f select { width: 100%; min-width: 0; }
+/* Band director presets: name and buttons on top, then service types, then a row per source */
+.rcard.band-preset { flex-direction: column; align-items: stretch; margin-bottom: 0.6rem; }
+.rcard.band-preset > .inline { flex-wrap: wrap; }
+.rcard.band-preset > .inline > input[type=text] { flex: 1 1 14rem; }
+.rcard.band-preset .rows-row .inline { flex-wrap: nowrap; }
+.rcard.band-preset .rows-row .inline input { width: 6.5rem; }
+.rcard.band-preset .rows-row select { min-width: 7rem; }
 .rcard-l { color: var(--muted); font-size: 0.8em; font-weight: 600; }
 .rcard-f .checks { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
 .rcard .acts { display: flex; flex-direction: column; gap: 0.2rem; }

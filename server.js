@@ -171,6 +171,13 @@ const defaults = {
       { type: 'leq', weighting: 'A', minutes: 15, limit: 96 },
     ],
   },
+  // Band director page (/band): Yamaha TF input faders for the band director mics and the RESI feed (band.js)
+  bandDirector: {
+    enabled: false,
+    tf: { host: '', port: 49280 },
+    sources: [],           // { id, name, channel (TF input 1-40), trim (± dB), home (dB), role: "local" | "resi" }
+    presets: [],           // { id, name, serviceTypes: [], levels: { <source id>: { level (dB, null = off), on } } }
+  },
 };
 
 function merge(a, b) {
@@ -250,7 +257,7 @@ const cfg = merge(defaults, userCfg);
 // With them, each campus has its own equipment settings and this computer uses the campus named in
 // "thisCampus" (or --campus=<id> / DASHBOARD_CAMPUS for testing). Everything else (chat, alerts,
 // pages, title, Planning Center sign-in) is shared.
-const CAMPUS_SECTIONS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl'];
+const CAMPUS_SECTIONS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl', 'bandDirector'];
 const CAMPUS_PCO_KEYS = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
 const campusList = (Array.isArray(cfg.campuses) ? cfg.campuses : [])
   .filter(c => c && c.id && /^[a-z0-9-]+$/.test(String(c.id)))
@@ -1379,6 +1386,7 @@ const VIEW_BASE = {
   commsMode: 'button',          // "button": a Comms button opens it; "background": listen only, always on, nothing on screen
   commsVolume: 100,             // background listening volume, percent
   // ProPresenter controls (needs controls.pin): a Controls button opens a drawer with these groups
+  bandButton: false,            // a Band button that opens the band director page (/band) in a window
   controls: false, controlGroups: [], controlMacros: [],   // [] = all groups / all macros
   controlLiveNotes: false, controlLiveNoteCategories: [],    // item notes under each item in Services Live controls ([] = all categories)
 };
@@ -2253,6 +2261,14 @@ const ppCtl = require('./ppcontrol').createControls({
   extra: a => (a.action === 'cue' ? cueAction(a) : liveControl(a)),   // Services Live controls, and cue alerts
 });
 
+// Band director page: Yamaha TF input faders (band.js, yamaha-tf.js). Uses the Controls PIN.
+const band = require('./band').createBand({
+  cfg: () => cfg.bandDirector, pin: () => cfg.controls && cfg.controls.pin, publish,
+  sendOnly: (event, data) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const res of clients) if (res.only && res.only.has(event)) res.write(msg); },
+  planStId: () => (plan && plan.stId) || '', log: m => console.log(m),
+});
+if (!DEMO) band.start();
+
 const admin = require('./admin')({
   root: ROOT, cfgPath, readConfig, merge, defaults, demo: DEMO, latest, fetchWithTimeout, pcoApi: PCO_API,
   pcoAll, serviceTypeList, canUsePco: () => !!(pco.appId && pco.secret),
@@ -2267,6 +2283,8 @@ const admin = require('./admin')({
   prodcomChannels: () => pcState.channels.map(c => c.name),
   shureChannels: () => ((latest.shure && latest.shure.channels) || []).map(c => ({ id: c.id, name: c.name })),
   sennTest: (host, password) => senn.test(host, password),
+  tfTest: (host, port, inputs) => band.test(host, port, inputs),
+  bandCurrent: () => band.current(),
   audioDevices: async () => parseAudioDevices(await SPL.listDevices(splCfg.ffmpegPath || 'ffmpeg')),
   outputDevices,
   // Stage layout and screen names, for the keyword alert editor
@@ -2399,6 +2417,8 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (linkHub && await linkHub.handle(req, res, url)) return;
   if (await ppCtl.handle(req, res, url)) return;
+  if (await band.handle(req, res, url)) return;
+  if (url.pathname === '/band' || url.pathname === '/band/') return serveFile(res, 'band.html');
   if (await handlePlanPick(req, res, url)) return;
   if (await handleAlertDismiss(req, res, url)) return;
   if (analytics && analytics.handle(req, res, url)) return;
@@ -2442,7 +2462,7 @@ const server = http.createServer(async (req, res) => {
       mainCampus: hubCampus && thisCampus && hubCampus.id !== thisCampus.id ? { id: hubCampus.id, name: hubCampus.name } : null,
       keywordAlerts: keywordAlerts(), keywordFlashSeconds: Number(cfg.keywordFlashSeconds) || 0,
       keywordChatSeconds: Number(cfg.keywordChatSeconds) || 30, keywordItemSeconds: Number(cfg.keywordItemSeconds) || 0, keywordTimerSeconds: Number(cfg.keywordTimerSeconds) || 0,
-      chatEnabled: !!(cfg.chat && cfg.chat.enabled), chatAlertSeconds: Number(cfg.chat && cfg.chat.alertSeconds) || 15, controlsEnabled: controlsOn(), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
+      chatEnabled: !!(cfg.chat && cfg.chat.enabled), chatAlertSeconds: Number(cfg.chat && cfg.chat.alertSeconds) || 15, controlsEnabled: controlsOn(), bandEnabled: !!(cfg.bandDirector && cfg.bandDirector.enabled), controlStagePresets: ((cfg.controls && cfg.controls.stagePresets) || []).map(String).map(t => t.trim().slice(0, 300)).filter(Boolean).slice(0, 24),
       intercomEnabled: !!(cfg.intercom && cfg.intercom.enabled), intercomNeedPin: !!(cfg.intercom && cfg.intercom.pin),
       secureUrl: cfg.https && cfg.https.enabled ? `https://${String(req.headers.host || 'localhost').replace(/:\d+$/, '')}:${Number(cfg.https.port) || 8443}` : null }));
   }

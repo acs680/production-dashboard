@@ -869,6 +869,49 @@ password. See **[signage-tool/README.md](signage-tool/README.md)** to install it
 - **Moving from the built-in signage:** your content in the `signage/` folder is kept; the signage tool copies it
   on its first start (see its README).
 
+## 4f. Band director (Yamaha TF)
+A page for balancing the band director and musician talkback mics (e.g. a keys or guitar BD mic, the drummer's
+mic) with the RESI band director feed. They all go into a Yamaha TF (TF1, TF3, TF5 or TF-RACK), which merges
+them into one channel for the SQ. **Who owns what:** the page moves the TF's input faders and mutes (the trims);
+the SQ's band director channel stays the master, and nothing here touches the SQ.
+
+**Set it up:** Settings → **Band director**.
+- **Yamaha TF:** the mixer's IP address (on the TF: SETUP → NETWORK). The TF must be on the same network as this
+  computer. **Test connection** asks the mixer its model and the names of your inputs, and changes nothing.
+  **Status** shows whether the dashboard is connected.
+- **Sources:** one row per TF input: a name, the TF input number (1-40), Local mic or RESI feed, a range (± dB)
+  and a home level. The input number can stay blank until you know it; that source shows on the page but can't
+  be moved. The dashboard only ever reads and changes the inputs listed here.
+- **Range:** the page can move a fader only this far either side of its level in the preset recalled last (its
+  home level before any preset). A level changed on the TF itself still shows, with a note when it's outside the
+  range.
+- **Presets** (e.g. Local only, Merge, RESI only): a level and On/Muted for each source; *Leave* doesn't change
+  that source. **Copy the TF now** fills a preset from the mixer as it is. Presets are saved per campus; pick
+  service types on a preset to offer it only for those services (none picked = every service).
+- **The page:** turn on *Band director page*, then open `http://<this computer>:8080/band` on a phone, tablet or
+  computer. Each change asks for the **Controls PIN** once per device (Settings → ProPresenter → Controls); *Lock
+  this device* forgets it. A page can also get a **Band ↗** button that opens it in a window (Settings → Pages →
+  Controls → *Band button*).
+
+**On the page:** a strip per source with its level, a meter (the input's level before the fader), a fader with
+−/+ half-dB buttons, and Mute; preset buttons across the top. Moving a fader on the TF shows up on the page
+within a moment.
+
+**Match now** (shown when there's a RESI feed and a local mic): tap it while the RESI director and a local director
+talk normally. It listens for 6 seconds, compares RESI with the loudest local mic (input level plus fader), and
+suggests one change to RESI, within its range. Nothing changes until you tap **Apply**. It never adjusts on its
+own. The TF's meter scale isn't published, so treat the suggestion as a starting point and trust your ears.
+
+**The protocol:** Yamaha's remote control text protocol on TCP port 49280 (`get`/`set`
+`MIXER:Current/InCh/Fader/Level`, `…/Fader/On`, `…/Label/Name`, meters with `mtrstart MIXER:Current/Meter/InCh`).
+The mixer announces changes made on it to connected programs, and the dashboard reads the values again every 8
+seconds in case it misses one. The TF allows a limited number of remote connections; close other remote apps
+(e.g. Companion) if the test says the connection was refused. Keep the TF's firmware up to date (Yamaha's TF
+firmware page).
+
+**Without the mixer:** `node tools/fake-tf.js` runs a stand-in TF on this computer (port 49280; its test controls
+are listed at the top of the file). Set the TF address to `127.0.0.1` to try the page.
+
 ## 5. Run it and point the TVs at it
 - Windows: double-click `start-windows.bat`. To start it at boot, add a shortcut to it in `shell:startup`.
 - Mac: double-click `start-mac.command`. To start it at login, add it under System Settings → General → Login Items.

@@ -12,9 +12,9 @@
   const rawGet = (p, o) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
   // Campuses: in the equipment sections, settings like "propresenter.host" belong to the campus picked at the
   // top of the section, so they read and write campuses.<n>.propresenter.host (falling back to the defaults).
-  const CAMPUS_SECS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl'];
+  const CAMPUS_SECS = ['propresenter', 'mics', 'shure', 'prodcom', 'comms', 'audio', 'spl', 'bandDirector'];
   const CAMPUS_PCO = ['serviceTypeId', 'serviceTypeIds', 'planId', 'planIds'];
-  const DEVICE_SECTIONS = ['propresenter', 'pco', 'mics', 'shure', 'prodcom', 'audio', 'spl'];
+  const DEVICE_SECTIONS = ['propresenter', 'pco', 'mics', 'shure', 'prodcom', 'audio', 'spl', 'band'];
   let editCampus = 0;
   const campusMode = () => !!(work && Array.isArray(work.campuses) && work.campuses.length);
   function cp(p) {
@@ -165,6 +165,12 @@
           .map(x => ({ ...x, name: String(x.name).trim(), id: slug(x.name) }));
         if (Array.isArray(d.comms.keywords)) d.comms.keywords = d.comms.keywords.filter(x => x && String(x.text || '').trim());
         if (Array.isArray(d.comms.replacements)) d.comms.replacements = d.comms.replacements.filter(x => x && String(x.from || '').trim());
+      }
+      if (d.bandDirector) {
+        const uniq = (list, pre) => { const used = new Set(); return list.map(x => { let id = x.id || bandSlug(x.name) || pre; while (used.has(id)) id += '-2'; used.add(id); return { ...x, id }; }); };
+        if (Array.isArray(d.bandDirector.sources)) d.bandDirector.sources = uniq(d.bandDirector.sources.filter(x => x && String(x.name || '').trim())
+          .map(x => ({ ...x, name: String(x.name).trim(), channel: x.channel === '' || x.channel == null ? null : x.channel })), 'source');
+        if (Array.isArray(d.bandDirector.presets)) d.bandDirector.presets = uniq(d.bandDirector.presets.filter(x => x && String(x.name || '').trim()).map(x => ({ ...x, name: String(x.name).trim() })), 'preset');
       }
       if (d.spl && Array.isArray(d.spl.inputs) && d.spl.inputs[0]) {
         const f = d.spl.inputs[0]; d.spl.device = f.device; d.spl.channel = f.channel; d.spl.calibration = f.calibration;
@@ -607,6 +613,7 @@
             { cards: true, max: 6, addLabel: '+ Add box', newRow: { type: 'slow', weighting: 'A', limit: 95 } });
         }, { wide: true })),
     ] },
+    { id: 'band', title: 'Band director', intro: 'A page (/band) for balancing the band director and musician talkback mics with the RESI band director feed, on a Yamaha TF mixer (TF1, TF3, TF5 or TF-RACK) that merges them into one channel for the SQ. The page moves the TF’s input faders and mutes (the trims); the SQ’s band director channel stays the master. It uses the Controls PIN.', render: renderBand },
     { id: 'alerts', title: 'Alerts', intro: 'Flash a colored border and a banner on the pages that show an alert. An alert is set off by keywords (in the notes or description of the item that is NOW or NEXT in Services Live, a chat message, or the comms transcript), by a ProPresenter timer reaching a time, or by a cue button the producer presses in the Controls (like a theatre cue light; the pages answer with Acknowledge).', render: () => [
       card('Alerts', 'Each page chooses which alerts it shows (under Pages). Note and description alerts appear while a Services Live session is running; chat and transcript alerts appear any time.',
         F('keywordAlerts', 'Alerts', 'Name: shown in the banner. Trigger: Keywords (below), Timer (a ProPresenter timer reaching the time in At: a countdown at or below it, an elapsed timer at or past it; up until the timer is stopped or reset), Cue (a button in the producer’s Controls → Cues that shows it and clears it; two-step cues show STANDBY, then GO, each in its own color; pages answer with Acknowledge, shown to the producer as a ✓), or Chat (an urgent chat message, or the Alert button beside Send, on the channels you list; blank = all; up as long as chat alerts stay up). Keywords: separate with commas; matching ignores capital letters. Look in: item notes and descriptions are checked on the NOW / NEXT item (When); chat messages and finished transcript lines set the alert off as they arrive. Note categories / channels: blank = all; a chat message or transcript line matches when its channel is listed. Stage message / layout (optional): while the alert is on, ProPresenter’s stage display shows this message and/or switches to this stage layout (on one stage screen, or all); both go back when the alert ends. In the message, {alert} is the alert’s name, {item} the item that set it off, {text} the chat or transcript line.', () => {
@@ -1200,6 +1207,7 @@
         F(viewPath('commsVolume'), 'Volume', null, () => textInput(viewPath('commsVolume'), { type: 'number', min: 0, max: 200, unit: '%' }), { showIf: () => v.commsMode === 'background' })),
       card('Controls', data.secretsSet['controls.pin'] || get('controls.pin') ? 'A Controls button on this page opens the controls. Best on a screen with a mouse or touch, like the producer’s computer or an iPad.' : 'Set a Controls PIN under ProPresenter first.',
         F(viewPath('controls'), 'Controls button', null, () => toggle(viewPath('controls'))),
+        F(viewPath('bandButton'), 'Band button', 'Opens the band director page (Settings → Band director) in a window of its own. It asks for the Controls PIN like the other controls.', () => toggle(viewPath('bandButton')), { showIf: () => !!get('bandDirector.enabled') || !!v.bandButton }),
         F(viewPath('cues'), 'Cues button', 'The producer’s cue lights (alerts with the trigger “Cue”), as tiles: tap to show, tap again to clear (two-step cues: STANDBY, then GO). A Cues button opens them; put Cues in a layout column to keep them on screen, or use Pop out for a window of their own. Uses the Controls PIN.', () => toggle(viewPath('cues'))),
         F(viewPath('controlGroups'), 'Controls shown', null, () => tags(viewPath('controlGroups'), { mode: 'allIfEmpty', allLabel: 'All', ordered: false,
           suggest: [['live', 'Services Live'], ['timers', 'Timers'], ['stage', 'Stage message'], ['layouts', 'Stage layouts'], ['slides', 'Slides'], ['messages', 'Messages'], ['groups', 'Groups'], ['media', 'Video & media'], ['audio', 'Audio'], ['macros', 'Macros'], ['looks', 'Looks'], ['props', 'Props'], ['clear', 'Clear']].map(([value, label]) => ({ value, label })), suggestLabel: 'Choose:' }), { showIf: () => !!v.controls }),
@@ -1306,6 +1314,89 @@
         } }, 'Restore'))) : [h('div', { class: 'muted' }, 'No backups yet. One is made every time you save.')]));
     }).catch(e => list.replaceChildren(h('div', { class: 'err' }, e.message)));
     return [pwCard, h('div', { class: 'card' }, h('h3', null, 'Backups'), h('div', { class: 'card-help' }, 'The 30 most recent saves are kept, newest first.'), list)];
+  }
+
+  // ------------------------------------------------------------ band director (Yamaha TF)
+  const bandSlug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  function renderBand() {
+    const sources = clone(get('bandDirector.sources') || []), presets = clone(get('bandDirector.presets') || []);
+    const named = sources.filter(x => x && String(x.name || '').trim());
+    // a source keeps its id when renamed, so presets keep its levels
+    const srcId = x => x.id || bandSlug(x.name);
+    const pinSet = !!(data.secretsSet['controls.pin'] || get('controls.pin'));
+    const here = !remoteCampus();
+    const setPresets = () => set('bandDirector.presets', presets);
+    const lvlRow = (p, x) => {
+      const id = srcId(x), lv = (p.levels = p.levels || {})[id] || {};
+      const lvl = h('input', { type: 'number', step: '0.5', min: -60, max: 10, value: typeof lv.level === 'number' ? lv.level : '', placeholder: lv.level === null ? '−∞' : 'leave',
+        oninput: e => { const o = (p.levels[id] = p.levels[id] || {}); if (e.target.value === '') delete o.level; else o.level = Number(e.target.value); setPresets(); } });
+      const on = h('select', { onchange: e => { const o = (p.levels[id] = p.levels[id] || {}); const v = e.target.value; if (v === '') delete o.on; else o.on = v === 'on'; setPresets(); } },
+        [['', 'Leave'], ['on', 'On'], ['off', 'Muted']].map(([v, l]) => h('option', { value: v, selected: (lv.on === undefined ? '' : lv.on ? 'on' : 'off') === v ? true : null }, l)));
+      return h('div', { class: 'rows-row', style: 'grid-template-columns:1.4fr 1fr 1fr' }, h('span', null, x.name + (x.channel ? ` (TF ${x.channel})` : ' (no input yet)')), h('span', { class: 'inline' }, lvl, h('span', { class: 'unit' }, 'dB')), on);
+    };
+    const copyNow = async (p, out) => {
+      out.textContent = 'Reading the TF…';
+      try {
+        const r = await api('band-current');
+        let n = 0;
+        for (const x of r.sources || []) {
+          if (x.level === undefined && x.on === undefined) continue;
+          const o = (p.levels = p.levels || {})[x.id] = {};
+          if (x.level !== undefined) o.level = x.level == null ? null : Math.round(x.level * 10) / 10;
+          if (x.on !== undefined) o.on = !!x.on;
+          n++;
+        }
+        setPresets(); render();
+        if (!n) alert('The TF isn’t connected (or no source has a TF input yet). Save first, then try again.');
+      } catch (e) { out.textContent = e.message; }
+    };
+    return [
+      card('Page', 'Open it on a phone, tablet or computer: http://<this computer>:' + get('port') + '/band. Every change on it asks for the Controls PIN once per device.' + (pinSet ? '' : ' Set a Controls PIN first (Settings → ProPresenter → Controls).'),
+        F('bandDirector.enabled', 'Band director page', null, () => toggle('bandDirector.enabled')),
+        F(null, 'Open it', null, () => h('a', { class: 'btn small', href: '/band', target: '_blank', rel: 'noopener' }, 'Open the band page ↗'), { showIf: () => !!get('bandDirector.enabled') })),
+      card('Yamaha TF', 'The TF and this computer must be on the same network. The TF answers on port 49280 (Yamaha’s remote control protocol). Only the inputs listed under Sources are ever changed.',
+        F('bandDirector.tf.host', 'TF address', 'The mixer’s IP address (on the TF: SETUP → NETWORK).', () => textInput('bandDirector.tf.host', { placeholder: '192.168.1.80' })),
+        F('bandDirector.tf.port', 'Port', 'Yamaha’s default is 49280.', () => textInput('bandDirector.tf.port', { type: 'number', min: 1, max: 65535 }), { advanced: true }),
+        F(null, 'Check it', 'Connects, asks the mixer its model and the names of the inputs below. Doesn’t change anything.', () => testButton('tf', () => ({ host: get('bandDirector.tf.host'), port: get('bandDirector.tf.port'), inputs: named.map(x => x.channel).filter(Boolean) }))),
+        F(null, 'Status', null, () => bandStatus(), { showIf: () => here && !!get('bandDirector.enabled') && !!String(get('bandDirector.tf.host') || '').trim() })),
+      card('Sources', 'One row per TF input: each band director or musician talkback mic, and the RESI band director feed. The TF input can be left blank until you know it; a source without one is shown but can’t be moved. The page can move each fader only this many dB either side of its level in the preset recalled last (its home level before any preset).',
+        F('bandDirector.sources', 'Sources', null, () => rows(sources, [
+          { key: 'name', label: 'Name', placeholder: 'e.g. Keys BD', width: '1.4fr' },
+          { key: 'channel', label: 'TF input (1-40)', type: 'number', width: '0.8fr', placeholder: 'later' },
+          { key: 'role', label: 'Type', type: 'select', width: '1fr', options: [['local', 'Local mic'], ['resi', 'RESI feed']] },
+          { key: 'trim', label: 'Range ± dB', type: 'number', width: '0.7fr', placeholder: '10' },
+          { key: 'home', label: 'Home level dB', type: 'number', width: '0.8fr', placeholder: '0' }],
+          (l, rr) => { set('bandDirector.sources', l); if (rr) render(); },
+          { addLabel: '+ Add source', newRow: { name: '', channel: null, role: 'local', trim: 10, home: 0 } }))),
+      card('Presets', 'One-tap balances on the page, e.g. “Local only”, “Merge”, “RESI only”. Each stores a level and on/mute for every source (Leave = don’t change it). Saved per campus. Pick service types to show a preset only when the plan is one of them.' + (here ? ' “Copy the TF now” fills a preset from the mixer as it is (save the sources first).' : ''),
+        F('bandDirector.presets', 'Presets', null, () => h('div', null,
+          presets.map((p, i) => {
+            const out = h('span', { class: 'help' });
+            const st = Array.isArray(p.serviceTypes) ? p.serviceTypes : [];
+            return h('div', { class: 'rcard band-preset' },
+              h('div', { class: 'inline' }, h('input', { type: 'text', value: p.name || '', placeholder: 'e.g. Merge', 'aria-label': 'Preset name', oninput: e => { p.name = e.target.value; setPresets(); } }),
+                here ? h('button', { type: 'button', class: 'btn small', onclick: () => copyNow(p, out) }, 'Copy the TF now') : null,
+                i > 0 ? h('button', { type: 'button', class: 'icon', title: 'Move up', onclick: () => { [presets[i - 1], presets[i]] = [presets[i], presets[i - 1]]; setPresets(); render(); } }, '↑') : null,
+                h('button', { type: 'button', class: 'icon del', title: 'Remove', onclick: () => { presets.splice(i, 1); setPresets(); render(); } }, '✕'), out),
+              (opts.serviceTypes || []).length ? h('div', { class: 'chips' }, h('span', { class: 'help' }, 'Service types: '),
+                h('button', { type: 'button', class: 'chip all' + (st.length ? '' : ' on'), onclick: () => { p.serviceTypes = []; setPresets(); render(); } }, 'All'),
+                (opts.serviceTypes || []).map(t => h('button', { type: 'button', class: 'chip' + (st.includes(String(t.id)) ? ' on' : ''), onclick: () => {
+                  const n = st.filter(x => x !== String(t.id)); if (!st.includes(String(t.id))) n.push(String(t.id)); p.serviceTypes = n; setPresets(); render(); } }, (st.includes(String(t.id)) ? '✓ ' : '') + t.name))) : null,
+              named.length ? h('div', { class: 'rows' }, h('div', { class: 'rows-head', style: 'grid-template-columns:1.4fr 1fr 1fr' }, h('span', null, 'Source'), h('span', null, 'Level (blank = leave)'), h('span', null, 'On / mute')), named.map(x => lvlRow(p, x)))
+                : h('div', { class: 'help' }, 'Add sources above first.'));
+          }),
+          h('button', { type: 'button', class: 'btn small', onclick: () => { presets.push({ name: '', serviceTypes: [], levels: {} }); setPresets(); render(); } }, '+ Add preset')))),
+    ];
+  }
+  // This computer's TF connection, as the band page sees it
+  function bandStatus() {
+    const el = h('span', { class: 'rx-stat' }, 'Checking…');
+    fetch('/api/band', { cache: 'no-store' }).then(r => r.json()).then(s => {
+      if (!s.configured) { el.textContent = 'Saved settings have no TF address or no source with an input yet.'; return; }
+      el.className = 'rx-stat ' + (s.connected ? 'ok' : 'bad');
+      el.textContent = s.connected ? `● Connected${s.model ? ' · ' + s.model : ''} (${s.host})` : `● Not connected${s.error ? ': ' + s.error : ''}`;
+    }).catch(e => { el.textContent = e.message; });
+    return el;
   }
 
   // ------------------------------------------------------------ campus link
