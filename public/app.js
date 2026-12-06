@@ -438,12 +438,15 @@
   // Slowly scroll panels whose content is taller than the screen, pausing at each end.
   // opts.enabled(): return false to stop scrolling (e.g. while following the live item)
   // opts.upSpeed: how much faster to scroll back to the top
+  // opts.speed(): optional { step: pixels per 40 ms, top / bottom: pauses in 40 ms ticks }
   // mode (optional): "bounce" (down, then back to the top), "loop" (keeps going; the list is shown twice in
   // a row, so the top comes around again), "manual" (no automatic scrolling)
   function autoScroll(wrap, opts) {
     opts = opts || {};
     var dir = 1, pause = 200, pos = 0, wasEnabled = true;
     setInterval(function () {
+      var sp = (opts.speed && opts.speed()) || SPEEDS.normal;
+      if (pause > sp.top) pause = sp.top;                       // the speed was just changed to a shorter pause
       var enabled = !opts.enabled || opts.enabled();
       var mode = opts.mode ? opts.mode() : 'bounce';
       if (!enabled || mode === 'manual') { wasEnabled = false; return; }
@@ -455,7 +458,7 @@
         var start = wrap.querySelector('.loop-start');
         if (start) {
           if (Math.abs(wrap.scrollTop - pos) > 4) pos = wrap.scrollTop;
-          pos += 1;
+          pos += sp.step;
           var len = start.offsetTop - wrap.firstElementChild.offsetTop;
           if (len > 0 && pos >= len) pos -= len;              // the copy has reached the top: jump back, seamlessly
           wrap.scrollTop = pos;
@@ -464,9 +467,9 @@
       }
       // Track position as a fraction: some TV browsers ignore 1px scroll steps
       if (Math.abs(wrap.scrollTop - pos) > 4) pos = wrap.scrollTop;
-      pos += dir > 0 ? 1 : -(opts.upSpeed || 1);
-      if (pos >= max) { pos = max; dir = -1; pause = 160; }
-      else if (pos <= 0) { pos = 0; dir = 1; pause = 200; }
+      pos += dir > 0 ? sp.step : -(opts.upSpeed || 1) * Math.max(1, sp.step);
+      if (pos >= max) { pos = max; dir = -1; pause = sp.bottom; }
+      else if (pos <= 0) { pos = 0; dir = 1; pause = sp.top; }
       wrap.scrollTop = pos;
     }, 40);
   }
@@ -1447,8 +1450,12 @@
 
   connect();
   // When Services Live isn't running, each page chooses how the order of service scrolls
+  // Settings → Pages → Scroll speed (pixels per 40 ms; pauses in 40 ms ticks: 200 = 8 s)
+  var SPEEDS = { slow: { step: 0.5, top: 200, bottom: 160 }, normal: { step: 1, top: 200, bottom: 160 },
+                 fast: { step: 2, top: 125, bottom: 100 }, faster: { step: 3, top: 75, bottom: 60 } };
+  function orderSpeed() { return SPEEDS[V().orderScrollSpeed] || SPEEDS.normal; }
   function orderScroll() { var m = V().orderScroll; return m === 'loop' || m === 'manual' ? m : 'bounce'; }
-  autoScroll($('itemsWrap'), { enabled: function () { return !itemsLive; }, upSpeed: 6, mode: orderScroll });
+  autoScroll($('itemsWrap'), { enabled: function () { return !itemsLive; }, upSpeed: 6, mode: orderScroll, speed: orderSpeed });
   autoScroll($('teamsWrap'), { mode: function () { return scrollModeOf('teamScroll'); } });
   autoScroll($('camWrap'), { mode: function () { return scrollModeOf('notesScroll'); } });
   autoScroll($('micsWrap'));
