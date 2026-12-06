@@ -1369,12 +1369,12 @@
       signageEl.id = 'signageFrame'; signageEl.src = signageSrc(); signageEl.setAttribute('allow', 'autoplay; fullscreen');
       signageEl.title = 'Signage';
       document.body.appendChild(signageEl);
-      toggleClass(document.body, 'signage-on', true);
+      toggleClass(document.body, 'signage-on', true); renderEmergency();
     } else if (on && signageEl && signageEl.getAttribute('src') !== signageSrc()) {
       signageEl.src = signageSrc();                                             // the tool's address or the playlist changed in Settings
     } else if (!on && signageEl) {
       signageEl.parentNode.removeChild(signageEl); signageEl = null;          // back to the dashboard; the player is gone
-      toggleClass(document.body, 'signage-on', false);
+      toggleClass(document.body, 'signage-on', false); renderEmergency();
     }
   }
   setInterval(applySignage, 30e3);
@@ -1406,6 +1406,104 @@
   }
   function onChat(d) { chat = d; renderChat(); renderCompose(); renderAlerts(); }
 
+  // ------------------------------------------------------------ text size per box (Settings → Pages)
+  function applyTextSize() {
+    var t = V().textSize || {}, boxes = ['order', 'notes', 'team', 'transcript', 'chat', 'mics', 'timers'];
+    for (var i = 0; i < boxes.length; i++) {
+      var n = Number(t[boxes[i]]);
+      if (n > 0 && n !== 100) document.body.style.setProperty('--k-' + boxes[i], String(n / 100));
+      else document.body.style.removeProperty('--k-' + boxes[i]);
+    }
+  }
+
+  // ------------------------------------------------------------ emergency alerts (from the signage tool)
+  // Settings → Pages → Emergency alerts: "strip" puts every alert in a strip along the top; "full" also fills the
+  // screen for the ones the signage tool fills its screens with (warnings happening now, the tool's "always" list,
+  // SRP actions). While the page shows off-hours signage, the signage player shows them instead.
+  var em = { alerts: [], srp: null, base: '' }, emSig = '', emBig = 0, emSmall = 0, emHidden = {};
+  var SRP_NAMES = { hold: 'Hold', secure: 'Secure', lockdown: 'Lockdown', evacuate: 'Evacuate', shelter: 'Shelter' };
+  function emMode() { var m = V().emergencyAlerts; return m === 'strip' || m === 'full' ? m : 'off'; }
+  function emList() { var n = now(); return (em.alerts || []).filter(function (a) { return !a.expires || a.expires > n; }); }
+  function emUntil(a) {
+    if (!a.expires) return '';
+    var d = new Date(a.expires), h = d.getHours() % 12 || 12, m = d.getMinutes();
+    return 'Until ' + h + ':' + (m < 10 ? '0' : '') + m + ' ' + (d.getHours() >= 12 ? 'PM' : 'AM');
+  }
+  function emFlow(t) { return String(t || '').replace(/\n{2,}/g, '\u2029').replace(/\n/g, ' ').replace(/\u2029/g, '\n').replace(/ {2,}/g, ' ').trim(); }
+  function emEl(id, cls, first) {
+    var el = $(id);
+    if (!el) { el = document.createElement('div'); el.id = id; el.className = cls; if (first) document.body.insertBefore(el, document.body.firstChild); else document.body.appendChild(el); }
+    return el;
+  }
+  function renderEmergency() {
+    var mode = emMode(), list = mode === 'off' || document.body.className.indexOf('signage-on') >= 0 ? [] : emList();
+    var big = mode === 'full' ? list.filter(function (a) { return a.takeover && !emHidden[a.id]; }) : [];
+    var small = list.filter(function (a) { return big.indexOf(a) < 0; });
+    var S = emEl('emStrip', 'em-strip hidden', true), F = emEl('emFull', 'em-full hidden');
+    // the whole screen
+    if (big.length) {
+      var a = big[emBig % big.length], sf = a.srp && em.srp && em.srp[a.srp], html;
+      if (a.srp) {
+        var icon = sf && sf.icon === 'none' ? '' : !sf || !sf.icon || sf.icon === 'official' ? em.base + '/signage/srp/' + a.srp + '.png' : em.base + '/signage/media/' + encodeURIComponent(sf.icon);
+        html = '<div class="em-srp" style="--srp:' + esc((sf && sf.color) || '#c62828') + '">' +
+          '<div class="em-top">' + (a.test ? '<span class="em-tag">TEST</span>' : '') + (big.length > 1 ? '<span>' + (emBig % big.length + 1) + ' of ' + big.length + '</span>' : '') + '</div>' +
+          '<div class="em-srp-main">' + (icon && em.base ? '<img src="' + esc(icon) + '" alt="" onerror="this.remove()">' : '') + '<div><h1>' + esc(SRP_NAMES[a.srp] || a.srp) + '</h1>' +
+          (sf && sf.text ? '<p class="em-dir">' + esc(sf.text) + '</p>' : '') + (sf && sf.local ? '<p class="em-local">' + esc(sf.local) + '</p>' : '') + '</div></div>' +
+          '<div class="em-foot">' + esc([a.area, a.sender].filter(Boolean).join(' · ')) + '</div></div>';
+      } else {
+        var text = (a.instruction || '') + (a.description || '');
+        html = '<div class="em-box sev-' + esc(a.severity) + (text.length > 700 ? ' long' : '') + '">' +
+          '<div class="em-head"><span class="em-tag">' + (a.test ? 'TEST' : '\u26a0 ALERT') + '</span><h1>' + esc(a.event) + '</h1>' +
+          (big.length > 1 ? '<span class="em-cnt">' + (emBig % big.length + 1) + ' of ' + big.length + '</span>' : '') + '</div>' +
+          '<div class="em-body">' + (a.instruction ? '<p class="em-ins">' + esc(emFlow(a.instruction)) + '</p>' : '') +
+          (a.headline ? '<h2>' + esc(a.headline) + '</h2>' : '') +
+          '<div class="em-meta">' + (a.area ? '<span><b>Area:</b> ' + esc(a.area.length > 200 ? a.area.slice(0, 200) + '\u2026' : a.area) + '</span>' : '') +
+          (a.expires ? '<span><b>' + esc(emUntil(a)) + '</b></span>' : '') + '</div>' +
+          (a.description ? '<p class="em-desc">' + esc(emFlow(a.description)) + '</p>' : '') + '</div>' +
+          '<div class="em-foot">' + esc(a.sender || '') + '</div></div>';
+      }
+      html += '<button type="button" class="em-min" data-em-min="' + esc(a.id) + '" title="Show the page; the alert stays in the strip along the top">Show the page</button>';
+      if (F.innerHTML !== html) F.innerHTML = html;
+      F.className = 'em-full';
+    } else { F.className = 'em-full hidden'; F.innerHTML = ''; }
+    // the strip along the top
+    if (small.length) {
+      var b = small[emSmall % small.length];
+      var line = '<b>' + esc(String(b.event || '').toUpperCase()) + '</b>' + (b.srp ? ' \u2014 ' + esc(SRP_NAMES[b.srp] || '') : b.headline ? ' \u2014 ' + esc(b.headline) : '') +
+        (b.expires ? ' \u00b7 ' + esc(emUntil(b)) : '') + (b.area ? ' \u00b7 ' + esc(b.area) : '');
+      var sig = b.id + '|' + line + '|' + small.length + '|' + emSmall;
+      if (sig !== emSig) {
+        emSig = sig;
+        S.className = 'em-strip sev-' + (b.srp ? 'Extreme' : b.severity);
+        S.innerHTML = '<span class="em-ico">' + (b.test ? 'TEST' : '\u26a0') + '</span><div class="em-run"><span>' + line + '</span></div>' +
+          (small.length > 1 ? '<span class="em-cnt">' + (emSmall % small.length + 1) + '/' + small.length + '</span>' : '');
+        var run = S.querySelector('.em-run'), sp = run.firstChild;
+        if (sp.offsetWidth > run.clientWidth) {      // too long: crawl (two copies, so it loops)
+          sp.innerHTML = line + '<span class="em-gap"></span>' + line; sp.className = 'em-move';
+          sp.style.animationDuration = Math.max(12, sp.offsetWidth / 2 / (window.innerWidth / 14)) + 's';
+        }
+      }
+    } else if (S.className.indexOf('hidden') < 0) { S.className = 'em-strip hidden'; S.innerHTML = ''; emSig = ''; }
+  }
+  function onEmergency(d) {
+    var before = (em.alerts || []).map(function (a) { return a.id; }).join('|');
+    em = d || { alerts: [] };
+    if ((em.alerts || []).map(function (a) { return a.id; }).join('|') !== before) { emBig = 0; emSmall = 0; }
+    renderEmergency();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-em-min]');
+    if (b) { emHidden[b.getAttribute('data-em-min')] = true; renderEmergency(); }
+  });
+  setInterval(function () {   // several at once: take turns; drop the ones that have ended
+    var l = emList(), big = 0, small = 0;
+    for (var i = 0; i < l.length; i++) { if (l[i].takeover && emMode() === 'full' && !emHidden[l[i].id]) big++; else small++; }
+    if (big > 1) emBig++;
+    if (small > 1) emSmall++;
+    renderEmergency();
+  }, 12000);
+  document.addEventListener('dash:config', function () { setTimeout(renderEmergency, 0); });
+
   function connect() {
     if (window.EventSource) {
       var es = new EventSource('/events');
@@ -1414,6 +1512,7 @@
       es.addEventListener('pco', function (e) { onPCO(JSON.parse(e.data)); });
       es.addEventListener('live', function (e) { onLive(JSON.parse(e.data)); });
       es.addEventListener('planOverride', function (e) { onPlanOverride(JSON.parse(e.data)); });
+      es.addEventListener('emergency', function (e) { onEmergency(JSON.parse(e.data)); });
       es.addEventListener('alertState', function (e) { alertState = JSON.parse(e.data) || {}; renderAlerts(); emit('dash:alertState', alertState); });
       es.addEventListener('shure', function (e) { onShure(JSON.parse(e.data)); });
       es.addEventListener('prodcom', function (e) { onProdcom(JSON.parse(e.data)); });
@@ -1427,7 +1526,7 @@
       es.addEventListener('mainstatus', function (e) { onMain('st', JSON.parse(e.data)); });
     } else {
       // Very old browsers: poll instead
-      var lastPP = '', lastPCO = '', lastLive = '', lastShure = '', lastPC = '', lastSpl = '', lastChat = '';
+      var lastPP = '', lastPCO = '', lastLive = '', lastShure = '', lastPC = '', lastSpl = '', lastChat = '', lastEm = '';
       setInterval(function () {
         var x = new XMLHttpRequest();
         x.open('GET', '/api/state');
@@ -1441,6 +1540,7 @@
           var f = JSON.stringify(s.prodcom); if (s.prodcom && f !== lastPC) { lastPC = f; onProdcom(s.prodcom); }
           var g = JSON.stringify(s.spl); if (s.spl && g !== lastSpl) { lastSpl = g; onSpl(s.spl); }
           var hc = JSON.stringify(s.chat); if (s.chat && hc !== lastChat) { lastChat = hc; onChat(s.chat); }
+          var he = JSON.stringify(s.emergency); if (s.emergency && he !== lastEm) { lastEm = he; onEmergency(s.emergency); }
           if (s.mainpp) onMain('pp', s.mainpp); if (s.mainlive) mainLive = s.mainlive; if (s.mainpco) mainPco = s.mainpco;
           if (s.mainprodcom) mainPC = s.mainprodcom; if (s.mainstatus) mainSt = s.mainstatus;
         };
@@ -1451,7 +1551,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyMobile(); applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); emit('dash:config', { cfg: cfg, view: V() }); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyMobile(); applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); applyTextSize(); emit('dash:config', { cfg: cfg, view: V() }); };
   x.send();
 
   connect();
@@ -1460,10 +1560,11 @@
   var SPEEDS = { slow: { step: 0.5, top: 200, bottom: 160 }, normal: { step: 1, top: 200, bottom: 160 },
                  fast: { step: 2, top: 125, bottom: 100 }, faster: { step: 3, top: 75, bottom: 60 } };
   function orderSpeed() { return SPEEDS[V().orderScrollSpeed] || SPEEDS.normal; }
+  function speedOf(k) { return function () { return SPEEDS[V()[k]] || SPEEDS.normal; }; }
   function orderScroll() { var m = V().orderScroll; return m === 'loop' || m === 'manual' ? m : 'bounce'; }
   autoScroll($('itemsWrap'), { enabled: function () { return !itemsLive; }, upSpeed: 6, mode: orderScroll, speed: orderSpeed });
-  autoScroll($('teamsWrap'), { mode: function () { return scrollModeOf('teamScroll'); } });
-  autoScroll($('camWrap'), { mode: function () { return scrollModeOf('notesScroll'); } });
+  autoScroll($('teamsWrap'), { mode: function () { return scrollModeOf('teamScroll'); }, speed: speedOf('teamScrollSpeed') });
+  autoScroll($('camWrap'), { mode: function () { return scrollModeOf('notesScroll'); }, speed: speedOf('notesScrollSpeed') });
   autoScroll($('micsWrap'));
   setInterval(function () { renderClock(); renderTimers(); renderStatus(); renderMain(); }, 200);
   applyLayout(); renderClock(); renderTimers(); renderItems();

@@ -201,7 +201,14 @@ with a mouse, trackpad or touch). While Live runs, the list always follows the l
 **Plan notes** boxes have the same three choices (under their own cards on the Pages tab).
 **Scroll speed** (just under Scrolling) sets how fast the order of service moves on that page: **Slow**,
 **Normal** (the default), **Fast** (twice as fast) or **Faster** (three times). Fast and Faster also shorten
-the pause at the top and bottom, so a long plan comes around sooner.
+the pause at the top and bottom, so a long plan comes around sooner. The **Team** and **Plan notes** cards
+have their own **Scroll speed** too (hidden when that box scrolls by hand).
+
+**Text size:** each box has its own **Text size** on its card (Settings → Pages): Order of service, Team,
+Plan notes, Mics, Comms transcript and Chat, plus **Timers text size** under *Header & clocks*. Choose 75% to
+200%; 100% is the normal size. It changes that box only, on that page only, so the transcript can be larger
+without changing the order of service. In `config.json` it's the page's `"textSize"`, e.g.
+`{ "transcript": 150, "order": 90 }` (missing boxes are 100).
 
 ## 4a-1a. Page layout
 
@@ -868,6 +875,24 @@ password. See **[signage-tool/README.md](signage-tool/README.md)** to install it
 - **Old addresses:** `http://<server-IP>:8080/signage` and `/signage/admin` go on to the tool.
 - **Moving from the built-in signage:** your content in the `signage/` folder is kept; the signage tool copies it
   on its first start (see its README).
+
+### Emergency alerts during services
+Off-hours signage gives the screen back before a service, but emergency alerts can still show on a page
+during the service. Settings → Pages → *Emergency alerts* (per page):
+
+- **Off** (the default): nothing.
+- **Strip along the top:** every alert the signage tool has (weather warnings, CAP feeds, Emergent E3, SRP
+  actions, its Test alerts) shows in a colored strip across the top of the page: red for extreme, orange for
+  severe, yellow for moderate, blue for the rest. Several alerts take turns; long text crawls.
+- **Strip and full screen:** the alerts the signage tool fills its screens with (warnings happening now, its
+  "always full screen" list, SRP actions like Lockdown or Shelter) fill this page instead; the rest go in
+  the strip. On a screen with a mouse or touch, **Show the page** moves a full-screen alert to the strip on
+  that screen only.
+
+It needs the **Signage tool address** (above), even if no page uses off-hours signage; the dashboard server
+checks the tool every 15 seconds, so an alert appears within about 15 seconds. When the page is showing
+off-hours signage, the signage tool shows the alert itself. Alerts go away by themselves when the tool
+clears them or they expire. Use the signage tool's Test buttons to try it.
 
 ## 4f. Band director (Yamaha TF)
 A page for balancing the band director and musician talkback mics (e.g. a keys or guitar BD mic, the drummer's
