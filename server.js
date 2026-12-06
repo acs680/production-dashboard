@@ -1373,6 +1373,7 @@ const VIEW_BASE = {
   alertDismissAll: false,   // this page's alert Dismiss button clears the alert on every page (and the stage display), not just this page
   // What the order of service shows under / beside each item
   orderDetails: ['description', 'key', 'length'],   // also: bpm, meter, arrangement, sequence, author, ccli
+  orderScrollSpeed: 'normal',   // how fast the order of service scrolls: "slow", "normal", "fast", "faster"
   orderScroll: 'bounce', teamScroll: 'bounce', notesScroll: 'bounce',   // the team and plan notes boxes too        // when Services Live isn't running: "bounce" (down and back), "loop" (continuous), "manual" (by hand)
   commsStation: '',             // intercom station this page uses ('' = no intercom on this page)
   commsMode: 'button',          // "button": a Comms button opens it; "background": listen only, always on, nothing on screen

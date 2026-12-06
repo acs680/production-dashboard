@@ -199,6 +199,9 @@ Each page also chooses how a long order of service **scrolls when Services Live 
 loop: the top comes around again after the last item), or **By hand** (no automatic scrolling; scroll
 with a mouse, trackpad or touch). While Live runs, the list always follows the live item. The **Team** and
 **Plan notes** boxes have the same three choices (under their own cards on the Pages tab).
+**Scroll speed** (just under Scrolling) sets how fast the order of service moves on that page: **Slow**,
+**Normal** (the default), **Fast** (twice as fast) or **Faster** (three times). Fast and Faster also shorten
+the pause at the top and bottom, so a long plan comes around sooner.
 
 ## 4a-1a. Page layout
 
