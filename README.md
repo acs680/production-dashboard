@@ -363,8 +363,11 @@ Set them up in Settings → Alerts, or in `config.json`:
 - Each page picks which alerts it shows with `"alerts"` in its `views` section: `["*"]` = all (the
   default), `[]` = none, or a list of alert names.
 
-Matching ignores capital letters and also finds the keyword inside longer words ("baptism" matches
-"baptisms"). Note and description alerts only appear while a Services Live session is running; chat
+**Matching** ignores capital letters and finds **whole words**: "sound" matches "sound" and "Sound," but not
+"sounds" or "soundcheck". Add `*` for more: `sound*` matches words starting with sound (sounds, soundcheck),
+`*check` words ending in check (soundcheck, mic check), `*sound*` sound anywhere in a word. A phrase like
+`stand by` matches with any spacing. The same rule applies to the comms transcript's highlighted and hidden
+words (a hidden name that should also hide its plural needs `name*`). Note and description alerts only appear while a Services Live session is running; chat
 and ProdCom alerts appear any time.
 
 ### Alerts on ProPresenter's stage display

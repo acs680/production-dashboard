@@ -17,6 +17,7 @@ const net = require('net');
 const SPL = require('./spl');
 const fs = require('fs');
 const path = require('path');
+const KW = require('./public/keyword-match');   // keyword matching: whole words, "word*" for partial
 
 const ROOT = __dirname;
 const ARGS = process.argv.slice(2);
@@ -1192,13 +1193,11 @@ function pcUpsert(e) {
 // Hide words ProdCom marks as sensitive (same asterisks ProdCom shows in its own app).
 // Applied on every channel, even for channel-specific keywords, because these screens are public.
 function pcMask(text) {
-  let out = text;
-  for (const k of pcState.keywords) {
-    if (!k.isSensitive || !k.text) continue;
-    const re = new RegExp(k.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-    out = out.replace(re, m => '*'.repeat(m.length));
-  }
-  return out;
+  const words = pcState.keywords.filter(k => k.isSensitive && k.text).map(k => k.text);
+  if (!words.length || !text) return text;
+  let out = '', at = 0;
+  for (const m of KW.find(text, words)) { out += text.slice(at, m.start) + '*'.repeat(m.end - m.start); at = m.end; }
+  return out + text.slice(at);
 }
 
 function pcPublishSoon() {
@@ -1854,7 +1853,7 @@ function alertHits(a) {
     }
     return null;
   }
-  const has = t => { t = String(t || '').toLowerCase(); return !!t && a.keywords.some(k => k && t.includes(String(k).toLowerCase())); };
+  const has = t => KW.hasAny(t, a.keywords);   // whole words; "sound*" for words starting with sound
   const cats = a.categories.map(akey), chans = a.channels.map(akey);
   const noteHit = it => {
     if (!it) return false;

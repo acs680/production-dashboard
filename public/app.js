@@ -690,17 +690,15 @@
   // Escape text, then color any ProdCom highlight keywords inside it
   function highlight(text, channelId) {
     var kws = ((prodcom && prodcom.highlights) || []).filter(function (k) { return !k.channelId || k.channelId === channelId; });
-    if (!kws.length) return esc(text);
-    var colors = {};
-    var re = new RegExp('(' + kws.map(function (k) {
-      colors[k.text.toLowerCase()] = safeColor(k.color);
-      return k.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }).join('|') + ')', 'gi');
-    return text.split(re).map(function (part, i) {
-      if (i % 2 === 0) return esc(part);
-      var c = colors[part.toLowerCase()];
-      return '<mark' + (c ? ' style="color:' + c + ';border-color:' + c + '"' : '') + '>' + esc(part) + '</mark>';
-    }).join('');
+    if (!kws.length || !window.keywordMatch) return esc(text);
+    // whole words ("sound" isn't in "sounds"); "sound*" for words starting with sound (keyword-match.js)
+    var out = '', at = 0;
+    window.keywordMatch.find(text, kws.map(function (k) { return k.text; })).forEach(function (m) {
+      var c = safeColor(kws[m.index].color);
+      out += esc(text.slice(at, m.start)) + '<mark' + (c ? ' style="color:' + c + ';border-color:' + c + '"' : '') + '>' + esc(text.slice(m.start, m.end)) + '</mark>';
+      at = m.end;
+    });
+    return out + esc(text.slice(at));
   }
 
   var txSig = '';
@@ -1012,8 +1010,7 @@
     return (cfg.keywordAlerts || []).filter(function (a) { return all || want.indexOf(key(a.name)) >= 0; });
   }
   function hasKeyword(text, a) {
-    text = String(text || '').toLowerCase();
-    return !!text && a.keywords.some(function (k) { return k && text.indexOf(String(k).toLowerCase()) >= 0; });
+    return !!text && !!window.keywordMatch && window.keywordMatch.hasAny(String(text), a.keywords);   // whole words; "word*" for partial
   }
   function looksIn(a, s) { return (a.sources || ['notes']).indexOf(s) >= 0; }
   function noteHits(item, a) {
