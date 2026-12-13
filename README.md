@@ -233,6 +233,14 @@ than 900 pixels), that page becomes one column that scrolls up and down: the clo
 panel at its full length, in the layout's order. TVs and computers are unchanged. Add `?mobile=1` to an
 address to see it on any screen, or `?mobile=0` to turn it off for one screen.
 
+**Fits the window:** a page sizes itself from the screen's width, or from its height when the window is wider
+than a TV (a browser window with its tabs, address bar and bookmarks), so everything fits without zooming. A chat
+strip with no messages takes one line. **Page size** in a page's Layout card makes everything on that page larger or
+smaller (e.g. a TV far away). On a screen with a keyboard, **⌘− / ⌘+** (Ctrl on Windows) on a dashboard page changes
+that page's size on that screen only, and **⌘0** puts it back. Use these instead of the browser's zoom: Chrome zooms
+every page on the same address together, so zooming a dashboard out also shrinks Settings. (If a page or Settings
+looks tiny, press ⌘0 on it to reset Chrome's zoom.)
+
 **Small screens:** a column never gets narrower than about 220 pixels. When a row's columns don't fit
 (a phone or small laptop), that row scrolls left and right. On a TV, the columns fit as before.
 

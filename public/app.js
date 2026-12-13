@@ -830,6 +830,8 @@
     var oneChannel = !all && want.length === 1;
     var limit = mode === 'panel' ? 60 : (V().chatLines || 3);
     var list = (chat.messages || []).filter(function (m) { return all || want.indexOf(key(m.channel)) >= 0; }).slice(-limit);
+    // a chat strip is only as tall as its messages (one line when there are none), up to its line count
+    document.documentElement.style.setProperty('--chat-shown', mode === 'strip' ? Math.max(1, list.length) : limit);
     var n = now();
     var html = list.length ? list.map(function (m) {
       var c = colors[key(m.channel)] || CHAT_COLORS.blue;
@@ -1407,6 +1409,37 @@
   function onChat(d) { chat = d; renderChat(); renderCompose(); renderAlerts(); }
 
   // ------------------------------------------------------------ text size per box (Settings → Pages)
+  // Page size: the page's own (Settings → Pages → Layout) times this screen's. On a dashboard page, ⌘− / ⌘+ / ⌘0
+  // (Ctrl on Windows) change this screen's size instead of the browser's zoom, which would also shrink Settings
+  // and every other page on this address. ⌘0 at 100% is left to the browser, so it also resets its zoom.
+  var SIZE_KEY = 'dash.pageSize.' + location.pathname.replace(/\/+$/, '').toLowerCase();
+  function screenSize() { try { var n = Number(localStorage.getItem(SIZE_KEY)); return n >= 0.5 && n <= 2 ? n : 1; } catch (e) { return 1; } }
+  function applyPageSize() {
+    var k = (Number(V().pageSize) || 100) / 100 * screenSize();
+    if (Math.abs(k - 1) < 0.001) document.documentElement.style.removeProperty('--page-k');
+    else document.documentElement.style.setProperty('--page-k', String(Math.round(k * 1000) / 1000));
+  }
+  var sizeToastT = null;
+  function sizeToast(n) {
+    var t = document.getElementById('sizeToast');
+    if (!t) { t = document.createElement('div'); t.id = 'sizeToast'; t.className = 'size-toast'; document.body.appendChild(t); }
+    t.textContent = 'This screen: ' + Math.round(n * 100) + '%' + (n === 1 ? '' : '  ·  ⌘0 resets');
+    t.classList.remove('hidden');
+    clearTimeout(sizeToastT); sizeToastT = setTimeout(function () { t.classList.add('hidden'); }, 1800);
+  }
+  document.addEventListener('keydown', function (e) {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    var k = e.key, cur = screenSize(), next;
+    if (k === '-' || k === '_') next = Math.max(0.5, Math.round((cur - 0.05) * 100) / 100);
+    else if (k === '=' || k === '+') next = Math.min(2, Math.round((cur + 0.05) * 100) / 100);
+    else if (k === '0') { if (cur === 1) return; next = 1; }
+    else return;
+    e.preventDefault();
+    try { if (next === 1) localStorage.removeItem(SIZE_KEY); else localStorage.setItem(SIZE_KEY, String(next)); } catch (err) { /* private mode */ }
+    applyPageSize(); sizeToast(next);
+    setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
+  });
+
   function applyTextSize() {
     var t = V().textSize || {}, boxes = ['order', 'notes', 'team', 'transcript', 'chat', 'mics', 'timers'];
     for (var i = 0; i < boxes.length; i++) {
@@ -1551,7 +1584,7 @@
 
   var x = new XMLHttpRequest();
   x.open('GET', '/api/config');
-  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyMobile(); applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); applyTextSize(); emit('dash:config', { cfg: cfg, view: V() }); };
+  x.onload = function () { try { var c = JSON.parse(x.responseText); for (var k in c) cfg[k] = c[k]; } catch (e) {} layoutSig = ''; timerSig = ''; applyMobile(); applyLayout(); renderHeader(); renderItems(); renderTeams(); renderMics(); renderTranscript(); renderSpl(); renderAlerts(); renderChat(); renderCompose(); renderMain(); applyTextSize(); applyPageSize(); emit('dash:config', { cfg: cfg, view: V() }); };
   x.send();
 
   connect();

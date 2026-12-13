@@ -1383,6 +1383,7 @@ const VIEW_BASE = {
   orderScrollSpeed: 'normal',   // how fast the order of service scrolls: "slow", "normal", "fast", "faster"
   teamScrollSpeed: 'normal', notesScrollSpeed: 'normal',   // the same for the team and plan notes boxes
   textSize: {},                 // text size per box, in %: { order, notes, team, transcript, chat, mics, timers } (missing = 100)
+  pageSize: 100,                // the whole page's size in % (each screen can change its own with ⌘− / ⌘+)
   emergencyAlerts: 'off',       // the signage tool's emergency alerts on this page: "off", "strip" (along the top), "full" (strip, and
                                 // the whole screen for the alerts the tool fills the screen with)
   orderScroll: 'bounce', teamScroll: 'bounce', notesScroll: 'bounce',   // the team and plan notes boxes too        // when Services Live isn't running: "bounce" (down and back), "loop" (continuous), "manual" (by hand)
@@ -1439,6 +1440,7 @@ const VIEWS = {};
     v.textSize = {};
     for (const k of TEXT_BOXES) { const n = Number(ts[k]); if (Number.isFinite(n) && n !== 100) v.textSize[k] = Math.max(50, Math.min(250, Math.round(n))); }
     v.emergencyAlerts = ['strip', 'full'].includes(v.emergencyAlerts) ? v.emergencyAlerts : 'off';
+    { const n = Number(v.pageSize); v.pageSize = Number.isFinite(n) ? Math.max(50, Math.min(200, Math.round(n))) : 100; }
     const DETAILS = ['description', 'key', 'length', 'bpm', 'meter', 'arrangement', 'sequence', 'author', 'ccli'];
     v.orderDetails = Array.isArray(v.orderDetails) ? v.orderDetails.map(String).filter(d => DETAILS.includes(d)) : ['description', 'key', 'length'];
     const PANELS = ['order', 'notes', 'team', 'mics', 'transcript', 'chat', 'comms', 'controls', 'cues'];
