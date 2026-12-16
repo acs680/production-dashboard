@@ -76,7 +76,7 @@
         return '<div class="strip" data-id="' + esc(s.id) + '">' +
           '<div class="nm">' + esc(s.name) + (s.role === 'resi' ? '<span class="tag">RESI</span>' : '') + '<small>' + (s.channel ? 'TF input ' + s.channel : 'no TF input yet') + '</small></div>' +
           '<div class="val" data-val></div>' +
-          '<div class="meter"><i data-meter></i></div>' +
+          '<div class="mrow"><div class="meter"><i data-meter></i></div><span class="mdb" data-mdb></span></div>' +
           '<div class="fader"><button type="button" data-step="-0.5"' + dis + ' aria-label="Down half a dB">−</button>' +
           '<input type="range" data-fader min="' + s.min + '" max="' + s.max + '" step="0.5"' + dis + ' aria-label="' + esc(s.name) + ' level">' +
           '<button type="button" data-step="0.5"' + dis + ' aria-label="Up half a dB">+</button>' +
@@ -148,8 +148,11 @@
   function onState(s) { st = s; render(); }
   function onMeter(m) {
     for (var id in m) {
-      var el = document.querySelector('.strip[data-id="' + cssEsc(id) + '"] [data-meter]'); if (!el) continue;
-      var v = m[id] == null ? 0 : Math.max(0, Math.min(1, m[id]));
+      var strip = document.querySelector('.strip[data-id="' + cssEsc(id) + '"]'); if (!strip) continue;
+      var el = strip.querySelector('[data-meter]'), num = strip.querySelector('[data-mdb]');
+      // dB from the TF (0 = full scale). The bar shows -60 to 0 dB, like the TF's own meters; below that is dark.
+      var db = m[id], v = db == null ? 0 : Math.max(0, Math.min(1, (db + 60) / 60));
+      num.textContent = db == null ? '' : db <= -60 ? '< −60' : (db < 0 ? '−' + (-db) : db > 0 ? '+' + db : '0');
       el.style.width = (v * 100) + '%'; el.style.setProperty('--full', (v > 0 ? 100 / v : 100) + '%');
     }
   }

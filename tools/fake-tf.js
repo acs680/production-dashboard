@@ -16,7 +16,8 @@
 const net = require('net'), http = require('http');
 const arg = (k, d) => { const a = process.argv.find(x => x.startsWith('--' + k + '=')); return a ? a.split('=')[1] : d; };
 const PORT = Number(arg('port', 49280)), HTTP = Number(arg('http', 49281)), MODEL = arg('model', 'TF-RACK');
-const N = 40, LEVEL = 'MIXER:Current/InCh/Fader/Level', ON = 'MIXER:Current/InCh/Fader/On', NAME = 'MIXER:Current/InCh/Label/Name', METER = 'MIXER:Current/Meter/InCh';
+const N = 40, LEVEL = 'MIXER:Current/InCh/Fader/Level', ON = 'MIXER:Current/InCh/Fader/On', NAME = 'MIXER:Current/InCh/Label/Name';
+const METER_RX = /^MIXER:Current\/InCh\/(PreHPF|PreFader|PostOn)$/;   // as a TF takes it: no "/Meter", point at the end
 
 const ch = Array.from({ length: N }, (_, i) => ({ level: -32768, on: 1, name: `ch ${i + 1}`, talk: -24 }));
 const clients = new Set(), log = [];
@@ -36,8 +37,13 @@ function handle(s, line) {
   if (cmd === 'devinfo') return s.write(addr === 'productname' ? `OK devinfo productname "${MODEL}"\n` : addr === 'version' ? 'OK devinfo version "V4.56"\n' : `ERROR devinfo ${addr} UnknownAddress\n`);
   if (cmd === 'devstatus') return s.write('OK devstatus runmode "normal"\n');
   if (cmd === 'scpmode') return s.write(`OK ${line}\n`);
-  if (cmd === 'mtrstart') { if (addr !== METER) return s.write(`ERROR mtrstart ${addr} UnknownAddress\n`); s.meterUntil = Date.now() + 10000; s.meterMs = Math.max(50, Number(w[2]) || 100); return s.write(`OK mtrstart ${METER} ${s.meterMs}\n`); }
-  if (cmd === 'mtrstop') { s.meterUntil = 0; return s.write(`OK mtrstop ${addr}\n`); }
+  if (cmd === 'mtrstart') {
+    const m = METER_RX.exec(addr || '');
+    if (!m) return s.write(`ERROR mtrstart ${addr} UnknownAddress\n`);
+    s.meters = s.meters || {}; s.meters[m[1]] = Date.now() + 10000; s.meterMs = Math.max(50, Number(w[2]) || 100);
+    return s.write(`OK mtrstart ${addr} ${s.meterMs}\n`);
+  }
+  if (cmd === 'mtrstop') { s.meters = {}; return s.write(`OK mtrstop ${addr}\n`); }
   if (cmd !== 'get' && cmd !== 'set') return s.write(`ERROR ${cmd} UnknownCommand\n`);
   if (![LEVEL, ON, NAME].includes(addr)) return s.write(`ERROR ${cmd} ${addr} UnknownAddress\n`);
   const i = Number(w[2]), y = Number(w[3]);   // set/get <address> <ch> <0> [value]
@@ -54,7 +60,8 @@ function handle(s, line) {
   notify(s, addr, i);
 }
 
-// Meters: 0-127 per input (127 = 0 dB, one step per dB), talking in bursts so Match now has something to hear
+// Meters: 0-127 per input (126 = 0 dB, one step per dB), talking in bursts so Match now has something to hear.
+// One line per requested point: NOTIFY mtr MIXER:Current/InCh/<point> mtr <40 hex values>
 const t0 = Date.now();
 function meterLine(type) {
   const t = (Date.now() - t0) / 1000;
@@ -63,14 +70,16 @@ function meterLine(type) {
     const speaking = Math.sin(t * 1.3 + i) > -0.2;                    // talking about 60% of the time
     const db = speaking ? c.talk + (Math.random() * 4 - 3) : -75 + Math.random() * 3;
     const post = type === 'PostOn' ? (c.on ? db + (c.level <= -13800 ? -200 : c.level / 100) : -200) : db;
-    return Math.max(0, Math.min(127, Math.round(127 + post)));
+    return Math.max(0, Math.min(127, Math.round(126 + post)));
   });
-  return `NOTIFY mtr ${METER} ${type} ${vals.map(v => v.toString(16).padStart(2, '0')).join(' ')}\n`;
+  return `NOTIFY mtr MIXER:Current/InCh/${type} mtr ${vals.map(v => v.toString(16).padStart(2, '0')).join(' ')}\n`;
 }
 setInterval(() => {
   const now = Date.now();
-  for (const s of clients) if (s.meterUntil > now && now - (s.meterAt || 0) >= s.meterMs) {
-    s.meterAt = now; s.write(meterLine('PreHPF')); s.write(meterLine('PreFader')); s.write(meterLine('PostOn'));
+  for (const s of clients) {
+    const pts = Object.keys(s.meters || {}).filter(p => s.meters[p] > now);
+    if (!pts.length || now - (s.meterAt || 0) < s.meterMs) continue;
+    s.meterAt = now; for (const p of pts) s.write(meterLine(p));
   }
 }, 25);
 

@@ -13,9 +13,9 @@ const { createTf, testTf } = require('./yamaha-tf');
 
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 const round = (v, step = 0.5) => Math.round(v / step) * step;
-// Meter steps (0-127) to dB: 127 = 0 dB, one step per dB (0 = silent). Approximate: Yamaha doesn't document the
-// TF's meter scale, so Match now only ever suggests a change, and a person applies it.
-const meterDb = v => (v == null || v <= 0 ? null : v - 127);
+// Meter steps (0-127) to dB: 126 = 0 dB, one step per dB (0 = silent), as Companion's yamaha-rcp module reads a TF.
+// Yamaha doesn't document the TF's meter scale, so Match now only ever suggests a change, and a person applies it.
+const meterDb = v => (v == null || v <= 0 ? null : v - 126);
 
 function normalize(bd) {
   bd = bd && typeof bd === 'object' ? bd : {};
@@ -76,13 +76,13 @@ function createBand(o) {
   }
   function pub() { o.publish('band', state()); }
 
-  // Meters: straight to the band pages only (ten times a second at most), and into Match now's samples
+  // Meters (in dB): straight to the band pages only (ten times a second at most), and into Match now's samples
   function meterTick() {
     const c = conf(), t = tf.state(), now = Date.now();
     if (samples) for (const s of c.sources) { const m = s.channel && t.channels[s.channel] && t.channels[s.channel].meter; if (m != null) (samples[s.id] = samples[s.id] || []).push(m); }
     if (now - meterT < 100) return;
     meterT = now;
-    o.sendOnly('bandMeter', Object.fromEntries(c.sources.map(s => { const m = s.channel && t.channels[s.channel] ? t.channels[s.channel].meter : null; return [s.id, m == null ? null : Math.round(m / 1.27) / 100]; })));
+    o.sendOnly('bandMeter', Object.fromEntries(c.sources.map(s => { const m = s.channel && t.channels[s.channel] ? t.channels[s.channel].meter : null; return [s.id, m == null ? null : m - 126]; })));   // dB, 0 dB = full scale
   }
 
   // Match now: listen for a few seconds, compare RESI with the local mics, suggest one change to RESI
@@ -101,7 +101,7 @@ function createBand(o) {
     const c = conf(), t = tf.state(), got = samples || {};
     samples = null;
     const loud = id => {   // the level while talking: the 90th percentile of the readings above the noise floor
-      const v = (got[id] || []).filter(x => x > 127 - 60).sort((a, b) => a - b);
+      const v = (got[id] || []).filter(x => x > 126 - 60).sort((a, b) => a - b);
       return v.length >= 5 ? meterDb(v[Math.floor(v.length * 0.9)]) : null;
     };
     const eff = s => {      // what reaches the SQ: the pre-fader level plus the TF fader
