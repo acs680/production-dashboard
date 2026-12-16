@@ -76,13 +76,13 @@ function createBand(o) {
   }
   function pub() { o.publish('band', state()); }
 
-  // Meters: straight to the band pages only (ten times a second at most), and into Match now's samples
+  // Meters (in dB): straight to the band pages only (ten times a second at most), and into Match now's samples
   function meterTick() {
     const c = conf(), t = tf.state(), now = Date.now();
     if (samples) for (const s of c.sources) { const m = s.channel && t.channels[s.channel] && t.channels[s.channel].meter; if (m != null) (samples[s.id] = samples[s.id] || []).push(m); }
     if (now - meterT < 100) return;
     meterT = now;
-    o.sendOnly('bandMeter', Object.fromEntries(c.sources.map(s => { const m = s.channel && t.channels[s.channel] ? t.channels[s.channel].meter : null; return [s.id, m == null ? null : Math.min(1, Math.round(m / 1.26) / 100)]; })));
+    o.sendOnly('bandMeter', Object.fromEntries(c.sources.map(s => { const m = s.channel && t.channels[s.channel] ? t.channels[s.channel].meter : null; return [s.id, m == null ? null : m - 126]; })));   // dB, 0 dB = full scale
   }
 
   // Match now: listen for a few seconds, compare RESI with the local mics, suggest one change to RESI
