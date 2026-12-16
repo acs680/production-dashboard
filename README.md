@@ -939,8 +939,13 @@ suggests one change to RESI, within its range. Nothing changes until you tap **A
 own. The TF's meter scale isn't published, so treat the suggestion as a starting point and trust your ears.
 
 **The protocol:** Yamaha's remote control text protocol on TCP port 49280 (`get`/`set`
-`MIXER:Current/InCh/Fader/Level`, `…/Fader/On`, `…/Label/Name`, meters with `mtrstart MIXER:Current/Meter/InCh`).
-The mixer announces changes made on it to connected programs, and the dashboard reads the values again every 8
+`MIXER:Current/InCh/Fader/Level`, `…/Fader/On`, `…/Label/Name`, meters with `mtrstart MIXER:Current/InCh/PreFader 100`,
+the same request Bitfocus Companion uses; 126 on the meter is 0 dB).
+
+**If the meters stay empty** while the faders work, look in the dashboard's log window. "Yamaha TF: meters
+arriving" means the meters are working. If it says "no meter readings after asking for them", the message also
+quotes the last line the mixer sent that the dashboard didn't use. Send that line to whoever maintains the
+dashboard. The mixer announces changes made on it to connected programs, and the dashboard reads the values again every 8
 seconds in case it misses one. The TF allows a limited number of remote connections; close other remote apps
 (e.g. Companion) if the test says the connection was refused. Keep the TF's firmware up to date (Yamaha's TF
 firmware page).

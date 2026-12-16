@@ -8,8 +8,11 @@
  *   ERROR ...                                              the mixer refused a command
  *   Fader/Level: dB x 100, -32768 = -inf, up to 1000 (+10 dB).   Fader/On: 1 = on, 0 = off (muted).
  *   Label/Name: the channel name in quotes.   <ch> is 0-based (input 1 = 0); TF input channels 1-40.
- *   mtrstart MIXER:Current/Meter/InCh <ms>  -> NOTIFY mtr MIXER:Current/Meter/InCh <type> <hex> <hex> ...
- *     (0-127 per channel; types PreHPF, PreFader, PostOn; the mixer stops after about 10 s, so it is renewed)
+ *   mtrstart MIXER:Current/InCh/PreFader <ms>  -> NOTIFY mtr MIXER:Current/InCh/PreFader <word> <hex> <hex> ...
+ *     The meter point (PreHPF, PreFader, PostOn) goes at the end of the address, and the address leaves out the
+ *     "/Meter" that the parameter list shows (MIXER:Current/Meter/InCh). One hex value per input, input 1 first,
+ *     after one extra word. 126 = 0 dB, one step per dB. The mixer stops after about 10 s, so it is renewed.
+ *     (This is how Bitfocus Companion's yamaha-rcp module asks a TF for meters and reads them.)
  *
  * Sources: Yamaha's RCP specifications for its other products (same text format), the Bitfocus Companion
  * "yamaha-rcp" module's TF parameter list (the TF's own prminfo/mtrinfo answers), and community TF notes.
@@ -23,7 +26,9 @@
 const net = require('net');
 
 const LEVEL = 'MIXER:Current/InCh/Fader/Level', ON = 'MIXER:Current/InCh/Fader/On', NAME = 'MIXER:Current/InCh/Label/Name';
-const METER = 'MIXER:Current/Meter/InCh';
+// Meter requests to try, in order: Companion's form first, then the parameter list's spelling
+const METER_REQ = ['MIXER:Current/InCh/PreFader', 'MIXER:Current/Meter/InCh/PreFader'];
+const METER_RX = /^MIXER:Current\/(?:Meter\/)?InCh(?:\/(\w+))?$/;
 const MAX_CH = 40;
 const NEG_INF = -32768;
 
@@ -48,13 +53,22 @@ function createTf(o) {
   const ch = new Map();           // 1-based input -> { level (dB|null), on (bool), name, meter (0-127), meterAt }
   const allowed = () => new Set(o.channels().filter(n => Number.isInteger(n) && n >= 1 && n <= MAX_CH));
   let meterType = '';             // which meter the mixer sends us ('PreFader' preferred)
+  let meterReq = 0, meterSeen = false, meterAsked = 0, meterWarned = false, lastOdd = '';
 
   function send(line) { if (sock && connected) { sock.write(line + '\n'); return true; } return false; }
 
   function readAll() {
     for (const n of allowed()) { send(`get ${LEVEL} ${n - 1} 0`); send(`get ${ON} ${n - 1} 0`); send(`get ${NAME} ${n - 1} 0`); }
   }
-  function startMeters() { if (allowed().size) send(`mtrstart ${METER} 100`); }
+  function startMeters() {
+    if (!allowed().size) return;
+    if (send(`mtrstart ${METER_REQ[meterReq]} 100`) && !meterAsked) meterAsked = Date.now();
+    // Say once, in the log, if no meters come back (with the last line the mixer sent that we didn't use)
+    if (!meterSeen && !meterWarned && meterAsked && Date.now() - meterAsked > 15e3) {
+      meterWarned = true;
+      o.log(`Yamaha TF: no meter readings after asking for them (“mtrstart ${METER_REQ[meterReq]} 100”).` + (lastOdd ? ` Last line from the mixer we didn’t use: “${lastOdd.slice(0, 160)}”` : ' The mixer sent nothing else either.'));
+    }
+  }
 
   function handle(line) {
     lastRx = Date.now();
@@ -64,15 +78,20 @@ function createTf(o) {
     if (status === 'ERROR') {
       // e.g. "ERROR set MIXER:... InvalidArgument": shown in Settings, never fatal
       const msg = w.slice(1).join(' ');
+      // A refused meter request: try the other spelling before reporting it
+      if (w[1] === 'mtrstart' && !meterSeen && meterReq < METER_REQ.length - 1) { o.log(`Yamaha TF: the mixer refused “${msg}”, trying ${METER_REQ[meterReq + 1]}`); meterReq++; startMeters(); return; }
       if (!/^devinfo/.test(w[1] || '')) { if (msg !== refused) o.log(`Yamaha TF: the mixer refused “${msg}”`); refused = msg; refusedAt = Date.now(); o.onChange(); }
       return;
     }
-    if (!['OK', 'OKM', 'NOTIFY'].includes(status)) return;
+    const odd = () => { lastOdd = line.trim(); };
+    if (!['OK', 'OKM', 'NOTIFY'].includes(status)) return odd();
     const action = w[1], addr = w[2];
     if (action === 'devinfo' && addr === 'productname') { model = w[3] || model; o.onChange(); return; }
-    if (action === 'mtr' && addr === METER) return meters(w.slice(3));
-    if (action !== 'get' && action !== 'set') return;
-    if (addr !== LEVEL && addr !== ON && addr !== NAME) return;
+    if (action === 'mtrstart') return;
+    const mm = action === 'mtr' && METER_RX.exec(addr || '');
+    if (mm) return meters(mm[1] || '', w.slice(3), line);
+    if (action !== 'get' && action !== 'set') return odd();
+    if (addr !== LEVEL && addr !== ON && addr !== NAME) return odd();
     const n = Number(w[3]) + 1;
     if (!Number.isInteger(n) || !allowed().has(n) || w[5] == null) return;
     const c = ch.get(n) || {};
@@ -83,17 +102,21 @@ function createTf(o) {
     ch.set(n, c);
     o.onChange();
   }
-  // "NOTIFY mtr MIXER:Current/Meter/InCh PreFader 1a 2b ..." (one line per type), or every type in one line
-  function meters(rest) {
-    let type = '';
-    if (rest.length && !/^[0-9a-f]{1,2}$/i.test(rest[0])) type = rest.shift();
-    const vals = rest.map(x => parseInt(x, 16)).filter(Number.isFinite);
+  // "NOTIFY mtr MIXER:Current/InCh/PreFader <word> 1a 2b ..." (the meter point in the address; the word before
+  // the values is skipped, as Companion does). Also accepted: the point as that word, or as a separate field.
+  function meters(point, rest, line) {
+    if (!meterSeen) { meterSeen = true; o.log(`Yamaha TF: meters arriving (“${line.trim().slice(0, 120)}${line.length > 120 ? '…' : ''}”)`); }
+    let type = point;
+    const hex = x => /^[0-9a-f]{1,2}$/i.test(x);
+    // the extra word: always there in Companion's reading; skip it when it isn't a value, or when there's one too many
+    if (rest.length && (!hex(rest[0]) || rest.length === MAX_CH + 1)) { const word = rest.shift(); if (!type && !hex(word) && /^(Pre|Post)/.test(word)) type = word; }
+    const vals = rest.filter(hex).map(x => parseInt(x, 16));
     if (!vals.length) return;
     if (type) {
       if (!meterType || type === 'PreFader') meterType = type;   // use pre-fader when the mixer sends it
       if (type !== meterType) return;
     }
-    // without a type name: one value per channel, or the three types one after another (pre-fader = the second block)
+    // without a meter point: one value per channel, or the three points one after another (pre-fader = the second block)
     const per = vals.length >= MAX_CH * 3 && !type ? MAX_CH : 0;
     const now = Date.now();
     for (const n of allowed()) {
@@ -110,7 +133,7 @@ function createTf(o) {
     const host = String(o.host() || '').trim(), port = Number(o.port()) || 49280;
     wantKey = host + ':' + port;
     if (!host || !allowed().size) { connected = false; error = ''; return; }
-    buf = ''; meterType = '';
+    buf = ''; meterType = ''; meterReq = 0; meterSeen = false; meterAsked = 0; meterWarned = false; lastOdd = '';
     const s = net.createConnection({ host, port });
     sock = s;
     s.setNoDelay(true);
